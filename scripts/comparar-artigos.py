@@ -6,6 +6,7 @@ from http.cookiejar import CookieJar
 import json
 import re
 import subprocess
+from uuid import uuid4
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlparse
 from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, Request, build_opener, urlopen
@@ -284,7 +285,7 @@ def comparar_formulario(portas):
     finally:
         if criados:
             lista = ", ".join("N'" + t.replace("'", "''") + "'" for t in criados)
-            sqlcmd_sa("vereda_cms", f"DELETE FROM articles WHERE title IN ({lista});")
+            sqlcmd_sa(f"DELETE FROM articles WHERE title IN ({lista});")
             print(f"Artigos de teste removidos: {', '.join(criados)}.")
 
 
@@ -315,7 +316,7 @@ def comparar_crud(portas):
             if lidos[0] != lidos[1] or lidos[0]["title"] != titulo or str(lidos[0]["user_id"]) != autor:
                 raise SystemExit(f"Leitura depois da edição feita por {nome}: {lidos!r}")
     finally:
-        sqlcmd_sa("vereda_cms", "UPDATE articles SET title = N'Mapa da feira', user_id = 9 WHERE slug = N'mapa-da-feira';")
+        sqlcmd_sa("UPDATE articles SET title = N'Mapa da feira', user_id = 9 WHERE slug = N'mapa-da-feira';")
     print("Go e CakePHP: tela de edição e erro iguais; a edição feita por um aparece igual no outro, e o slug não muda.")
 
     # Quem não é o autor recebe 403 na tela, no envio e na exclusão.
@@ -360,7 +361,7 @@ def comparar_crud(portas):
                     raise SystemExit(f"Porta {n.porta}: {caso} recebeu HTTP {obtido}, esperava {esperado}")
     finally:
         if criados:
-            sqlcmd_sa("vereda_cms", "DELETE FROM articles WHERE slug IN (" + ", ".join(f"N'{s}'" for s in criados) + ");")
+            sqlcmd_sa("DELETE FROM articles WHERE slug IN (" + ", ".join(f"N'{s}'" for s in criados) + ");")
     consultar(portas[0][1], "/articles/primeira-pauta")
     print("Go e CakePHP: exclusão com Flash; 405 em GET, 404 para slug inexistente e 403 vindo de outro site.")
 
@@ -372,16 +373,30 @@ def mesmo_json(a, b):
 SERVIDOR = "sqlserver"  # trocado por --banco
 
 
-def sqlcmd_sa(banco, sql):
+def sqlcmd_sa(sql):
     """Executa SQL como administrador dentro do contêiner do laboratório (sa ou root)."""
     if SERVIDOR == "mysql":
-        comando = "export MYSQL_PWD=$MYSQL_ROOT_PASSWORD; exec mysql -uroot -h127.0.0.1 " + banco
+        comando = 'export MYSQL_PWD=$MYSQL_ROOT_PASSWORD; exec mysql -uroot -h127.0.0.1 "$1"'
         conteiner = "vereda-mysql-1"
     else:
-        comando = "export SQLCMDPASSWORD=$MSSQL_SA_PASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -U sa -S localhost -C -b -d " + banco
+        comando = 'export SQLCMDPASSWORD=$MSSQL_SA_PASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -U sa -S localhost -C -b -d "$1"'
         conteiner = "vereda-sqlserver-1"
-    subprocess.run(["docker", "exec", "-i", conteiner, "sh", "-c", comando],
-                   input=sql.encode("utf-8"), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["docker", "exec", "-i", conteiner, "sh", "-c", comando, "sh", args.base_teste],
+                   input=sql.encode("utf-8"), check=True, stdout=subprocess.DEVNULL)
+
+
+def conferir_base_teste(portas):
+    """Confirma que ambas as aplicações leem a base de teste antes de escrever via HTTP."""
+    marca = f"vereda-prova-{uuid4().hex}"
+    sqlcmd_sa(f"INSERT INTO tags (title) VALUES ('{marca}');")
+    try:
+        for nome, porta in portas:
+            status, _, corpo = Navegador(porta).pedir("/tags")
+            if status != 200 or not any(len(linha) > 1 and linha[1] == marca for linha in linhas(corpo)[1]):
+                raise SystemExit(f"{nome} na porta {porta} não está lendo a base {args.base_teste}.")
+    finally:
+        sqlcmd_sa(f"DELETE FROM tags WHERE title = '{marca}';")
+    print(f"Go e CakePHP: conexão com a base de teste {args.base_teste} confirmada.")
 
 
 OBRIGATORIO = {"_required": "Campo obrigatório"}
@@ -448,7 +463,7 @@ def comparar_tags(portas):
                 raise SystemExit(f"Edição de tags '{tag_string}': HTTP {status}, {lidos!r}")
     finally:
         if criados:
-            sqlcmd_sa("vereda_cms", "DELETE FROM articles WHERE slug IN (" + ", ".join(f"N'{s}'" for s in criados) + ");" + RESTAURA_TAGS)
+            sqlcmd_sa("DELETE FROM articles WHERE slug IN (" + ", ".join(f"N'{s}'" for s in criados) + ");" + RESTAURA_TAGS)
     print(f"Go e CakePHP: {len(caminhos)} listas por tag iguais em JSON e HTML; tags criadas e editadas por um aparecem iguais no outro.")
 
 
@@ -558,7 +573,7 @@ def comparar_bake(portas):
             iguais(caminho, [n.pedir(caminho) for n in navegadores], lambda r: r[0])
     finally:
         if criados:
-            sqlcmd_sa("vereda_cms", "DELETE FROM tags WHERE title IN (" + ", ".join(f"N'{t}'" for t in criados) + ");" + RESTAURA_TAGS)
+            sqlcmd_sa("DELETE FROM tags WHERE title IN (" + ", ".join(f"N'{t}'" for t in criados) + ");" + RESTAURA_TAGS)
     print("Go e CakePHP: tag criada por um é vista, editada e excluída pelo outro; 404 para id inexistente.")
 
 
@@ -670,7 +685,7 @@ def comparar_escrita(portas):
     finally:
         if criados:
             lista = ", ".join("N'" + s + "'" for s in criados)
-            sqlcmd_sa("vereda_cms", f"DELETE FROM articles WHERE slug IN ({lista});")
+            sqlcmd_sa(f"DELETE FROM articles WHERE slug IN ({lista});")
             print(f"Artigos de teste removidos: {', '.join(criados)}.")
 
 
@@ -695,7 +710,13 @@ parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
 parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver",
                     help="Banco dos servidores comparados, usado para restaurar os dados ao final")
+parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
+grava_dados = args.formulario or args.tags or args.bake or args.crud or args.escrita or args.auth
+if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
+    parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
+if grava_dados and (not args.base_teste or args.vazia):
+    parser.error("Os cenários de escrita precisam de --base-teste com dados fictícios, sem --vazia")
 SERVIDOR = args.banco
 portas = [("Go", args.go), ("CakePHP", args.cake)]
 
@@ -741,35 +762,26 @@ for consulta in PAGINAS:
         raise SystemExit(f"Paginação divergente em {consulta}: Go {respostas[0]!r}, CakePHP {respostas[1]!r}")
 print(f"Go e CakePHP: {len(PAGINAS)} combinações de page e limit com o mesmo status, artigos e paginação.")
 
+if grava_dados:
+    conferir_base_teste(portas)
+
 if args.html and not args.vazia:
     comparar_html(portas)
 
 if args.formulario:
-    if args.vazia:
-        raise SystemExit("--formulario usa os autores de vereda_cms; rode sem --vazia.")
     comparar_formulario(portas)
 
 if args.auth:
-    if args.vazia:
-        raise SystemExit("--auth usa os usuários de vereda_cms; rode sem --vazia.")
     comparar_auth(portas)
 
 if args.tags:
-    if args.vazia:
-        raise SystemExit("--tags usa os artigos de vereda_cms; rode sem --vazia.")
     comparar_tags(portas)
 
 if args.bake:
-    if args.vazia:
-        raise SystemExit("--bake usa os dados de vereda_cms; rode sem --vazia.")
     comparar_bake(portas)
 
 if args.crud:
-    if args.vazia:
-        raise SystemExit("--crud usa os artigos de vereda_cms; rode sem --vazia.")
     comparar_crud(portas)
 
 if args.escrita:
-    if args.vazia:
-        raise SystemExit("--escrita usa os autores de vereda_cms; rode sem --vazia.")
     comparar_escrita(portas)

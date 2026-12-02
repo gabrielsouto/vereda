@@ -1,7 +1,11 @@
 # Prepara o MySQL 8.4 do laboratório no Docker Desktop e configura as conexões
 # na sessão atual: CMS_MYSQL_DSN para o Go e CMS_MYSQL_URL para o CakePHP.
 # As senhas ficam protegidas pelo usuário Windows, fora do repositório.
-param([switch] $ListaVazia)
+param(
+    [switch] $ListaVazia,
+    [ValidatePattern('(?-i:\Avereda_teste_[0-9a-f]{12}\z)')]
+    [string] $BancoTeste
+)
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot
@@ -52,7 +56,7 @@ try {
     } while ($true)
 
     $app = Get-LabPassword 'mysql_app'
-    $database = if ($ListaVazia) { 'vereda_cms_empty' } else { 'vereda_cms' }
+    $database = if ($BancoTeste) { $BancoTeste } elseif ($ListaVazia) { 'vereda_cms_empty' } else { 'vereda_cms' }
     Invoke-LabMySql '' @"
 CREATE DATABASE IF NOT EXISTS $database CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 CREATE USER IF NOT EXISTS 'vereda_app'@'%' IDENTIFIED BY '$app';

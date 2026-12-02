@@ -23,7 +23,7 @@ go vet ./... ; go test ./...                           # framework
 go -C examples/cms vet ./... ; go -C examples/cms test ./...
 .\scripts\sqlserver-local.ps1                          # SQL Server 2025 no Docker (porta 11433)
 .\scripts\mysql-local.ps1                              # MySQL 8.4 no Docker (porta 13306)
-python scripts/comparar-artigos.py --detalhe --html --escrita --formulario --crud --tags --bake --auth
+python scripts/comparar-artigos.py --detalhe --html      # comparação somente de leitura
 go -C examples/cms run ./cmd/bake all <tabela>        # gerador estilo Bake
 ```
 
@@ -31,6 +31,10 @@ O README descreve como subir o CMS Go e o CakePHP de referência (em
 `%LOCALAPPDATA%\Vereda\cake-cms`) contra cada banco. Esta máquina usa o
 Windows PowerShell 5.1: comandos passados ao `docker` não podem ter aspas
 duplas internas.
+
+A comparação que envia formulários, testa login ou faz CRUD exige
+`--base-teste`. Prepare uma base fictícia com `-BancoTeste` e inicie ali os
+dois servidores em portas próprias. Veja “Comparação com escrita” no README.
 
 ## Agent handoff
 

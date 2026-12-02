@@ -1,6 +1,10 @@
 # Prepara o laboratório no Docker Desktop e configura o DSN na sessão atual.
 # As credenciais ficam protegidas pelo usuário Windows, fora do repositório.
-param([switch] $ListaVazia)
+param(
+    [switch] $ListaVazia,
+    [ValidatePattern('(?-i:\Avereda_teste_[0-9a-f]{12}\z)')]
+    [string] $BancoTeste
+)
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot
@@ -45,7 +49,7 @@ try {
 
     # As aplicações conectam como vereda_app: leitura de users e leitura e escrita em articles.
     $app = Get-LabPassword 'vereda_app'
-    $database = if ($ListaVazia) { 'vereda_cms_empty' } else { 'vereda_cms' }
+    $database = if ($BancoTeste) { $BancoTeste } elseif ($ListaVazia) { 'vereda_cms_empty' } else { 'vereda_cms' }
     Invoke-LabSql 'master' @"
 IF DB_ID('$database') IS NULL CREATE DATABASE [$database];
 GO

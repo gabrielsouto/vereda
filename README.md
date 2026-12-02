@@ -429,7 +429,7 @@ go -C examples/cms run .
 O CakePHP lê `CMS_MYSQL_URL` no `app_local.php` e usa o driver `Mysql`; sem ela, continua no SQL Server. Para a referência, inicie o PHP com `-d extension=pdo_mysql` (porta 8766 no laboratório) e compare:
 
 ```powershell
-python scripts/comparar-artigos.py --go 8082 --cake 8766 --banco mysql --detalhe --html --escrita --formulario --crud --tags --bake --auth
+python scripts/comparar-artigos.py --go 8082 --cake 8766 --banco mysql --detalhe --html
 ```
 
 **O que mudou no framework.**
@@ -525,14 +525,9 @@ Use PHP com `pdo_sqlsrv`, `intl` e `mbstring` e o driver Microsoft ODBC 18. A ve
 $cake = Join-Path $env:LOCALAPPDATA 'Vereda/cake-cms'
 composer create-project cakephp/app $cake '5.4.0' --no-install --no-scripts
 composer --working-dir="$cake" config platform.php 8.2.23
-composer --working-dir="$cake" require cakephp/cakephp:5.4.5 --update-no-dev --no-scripts
-Copy-Item reference/cakephp/src/Application.php "$cake/src"
-Copy-Item reference/cakephp/src/Controller/*.php "$cake/src/Controller"
-New-Item -ItemType Directory -Force "$cake/src/Model/Entity" | Out-Null
-Copy-Item reference/cakephp/src/Model/Entity/*.php "$cake/src/Model/Entity"
-Copy-Item reference/cakephp/src/Model/Table/*.php "$cake/src/Model/Table"
-Copy-Item reference/cakephp/config/app_local.php "$cake/config"
-Copy-Item reference/cakephp/config/routes.php "$cake/config"
+composer --working-dir="$cake" require cakephp/cakephp:5.4.5 cakephp/authentication:3.3.7 cakephp/authorization:3.5.3 --update-no-dev --no-scripts
+Copy-Item reference/cakephp/src/* "$cake/src" -Recurse -Force
+Copy-Item reference/cakephp/config/*.php "$cake/config" -Force
 Copy-Item reference/cakephp/templates/* "$cake/templates" -Recurse -Force
 ```
 
@@ -555,12 +550,32 @@ $dll = "$env:LOCALAPPDATA/Vereda/php-drivers512/Windows/php_pdo_sqlsrv_82_ts_x64
 Com as duas aplicações em execução, rode na raiz:
 
 ```powershell
-python scripts/comparar-artigos.py --detalhe --html --escrita --formulario --crud --tags --bake --auth
+python scripts/comparar-artigos.py --detalhe --html
 ```
 
-Com `--escrita`, o comparador envia sete corpos inválidos às duas aplicações e exige o mesmo `422` com os mesmos erros. Depois, cada aplicação cria um artigo. A outra lê esse artigo pelo slug e recusa o mesmo título com `_isUnique`. Ao final, o comparador apaga os dois artigos como `sa`, pelo `docker exec`, e o banco volta aos três artigos fictícios.
-
 O comparador confere HTTP 200, tipo JSON e a lista esperada, incluindo ordem, IDs numéricos, títulos, e-mails e paginação nas duas respostas. Em seguida, pede dez combinações de `page` e `limit`, inclusive valores inválidos e páginas além da última, e exige o mesmo status e o mesmo JSON nas duas aplicações. Com `--detalhe`, ele também abre `/articles/{slug}` para os três artigos e exige `404` com `{"error":"Recurso não encontrado"}` para um slug inexistente. Para o cenário vazio, prepare cada servidor com `.\scripts\sqlserver-local.ps1 -ListaVazia` antes de iniciá-lo e use `python scripts/comparar-artigos.py --vazia --detalhe`. Essa opção usa `vereda_cms_empty`, um segundo banco com o mesmo esquema. O comparador aceita `--go` e `--cake` para testar portas alternativas.
+
+### Comparação com escrita
+
+Crie uma base descartável com o esquema e os dados fictícios. Use um nome novo por rodada se um teste anterior foi interrompido.
+
+```powershell
+$base = 'vereda_teste_' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+.\scripts\sqlserver-local.ps1 -BancoTeste $base
+$base
+$env:CMS_HTTP_ADDR = '127.0.0.1:18083'
+go -C examples/cms run .
+```
+
+Em outro terminal, atribua o nome mostrado acima a `$base`, rode `.\scripts\sqlserver-local.ps1 -BancoTeste $base` e inicie o CakePHP com os comandos desta seção, na porta `18767`. Com as duas aplicações rodando, use o mesmo nome no terminal do comparador.
+
+```powershell
+python scripts/comparar-artigos.py --go 18083 --cake 18767 --base-teste $base --detalhe --html --escrita --formulario --crud --tags --bake --auth
+```
+
+Para testar no MySQL, prepare os dois servidores com `.\scripts\mysql-local.ps1 -BancoTeste $base`, carregue `pdo_mysql` no PHP e passe `--banco mysql` ao comparador. Antes dos pedidos que enviam dados, o comparador insere uma tag com nome único na base indicada, exige que os dois servidores a mostrem e a remove. Durante as verificações, a limpeza de artigos e tags também usa só essa base. As bases de teste ficam disponíveis no contêiner para inspeção.
+
+Com `--escrita`, o comparador envia seis corpos inválidos às duas aplicações e exige o mesmo `422` com os mesmos erros. Depois, cada aplicação cria um artigo. A outra lê esse artigo pelo slug e recusa o mesmo título com `_isUnique`. Ao final, o comparador remove os artigos que criou.
 
 **Resultado observado.** Em SQL Server, as duas actions passaram com os três artigos e também com `[]`. Na listagem com dados, uma requisição Go acrescentou uma execução do SELECT com JOIN ao contador do SQL Server. No CakePHP, o log registrou consultas de metadados no primeiro acesso e um único SELECT com JOIN na requisição seguinte. Os testes HTTP existentes em SQLite também passaram.
 
