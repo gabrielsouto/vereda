@@ -414,7 +414,7 @@ Com `CMS_SQLSERVER_DSN` definido, o esquema vem do SQL Server. Os dois bancos ge
 - **CRUD cruzado.** Uma tag criada com dois artigos em uma aplicação foi vista, editada (outro título e outro artigo) e excluída pela outra, com os Flash do Bake ("The tag has been saved.", "The tag has been deleted.").
 - **Id inexistente.** `/tags/view/999999` e `/tags/edit/999999` responderam `404` nas duas.
 
-**O que o Bake gera e o gerador do Vereda reproduz, mesmo sem ser ideal.** A lista de artigos relacionados aponta para `/articles/view/{id}` e `/articles/delete/{id}`. No CMS, os artigos usam o slug nessas rotas, e esses links dão `404` nas duas versões. É a convenção do Bake, que não conhece rotas personalizadas.
+**O que o Bake gera e o gerador do Vereda reproduz, mesmo sem ser ideal.** A lista de artigos relacionados monta os links com o id do artigo. No CMS, as rotas de artigo usam o slug, e esses links dão `404` nas duas versões. O Cake resolve o link de visualização pela rota de slug e gera `/articles/10`. O Vereda gera `/articles/view/10`. Os links de edição (`/articles/edit/10`) e de exclusão (`/articles/delete/10`) são iguais nas duas. É a convenção do Bake, que não conhece rotas personalizadas.
 
 ## Onde editar
 
