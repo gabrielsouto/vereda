@@ -1,0 +1,15 @@
+name: vereda
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${VEREDA_SA_PASSWORD:?Execute scripts/sqlserver-local.ps1}
+    ports:
+      - "127.0.0.1:11433:1433"
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+
+volumes:
+  sqlserver-data:

@@ -1,0 +1,70 @@
+# Benchmark local de GET /articles
+
+## Com paginação, 1º de dezembro de 2026
+
+A partir do passo 5, `GET /articles` devolve `{"articles": [...], "paging": {...}}` e faz duas consultas por pedido: a página e o `COUNT(*)`. A medição foi repetida com o mesmo método, a mesma máquina e a mesma massa de dados. O corpo JSON passou de 267 para 435 bytes nas duas aplicações. [Resultados por rodada e eventos SQL](resultado-paginado.json)
+
+| Métrica | Vereda em Go | CakePHP |
+| --- | ---: | ---: |
+| Respostas válidas nas quatro rodadas | 8.078 | 1.583 |
+| Erros HTTP ou divergências de corpo | 0 | 0 |
+| Mediana dos p95 | 25,83 ms (antes 22,93) | 53,84 ms (antes 43,41) |
+| Mediana das vazões | 135,51 req/s (antes 193,56) | 26,25 req/s (antes 37,06) |
+| Memória residente, mediana das rodadas | 32,15 MiB | 34,59 MiB |
+| Consultas por requisição auditada | página + `COUNT(*)` | página + `COUNT(*)` |
+
+Neste cenário, a mediana dos p95 do Go foi 52,0% menor, com 5,16 vezes a vazão. A segunda consulta reduziu a vazão em cerca de 30% nas duas aplicações. O p95 subiu 2,9 ms no Go e 10,4 ms no CakePHP.
+
+**Operações no SQL Server.** Em 20 pedidos, o Go executou a página com `sp_executesql` e o `COUNT(*)` como lote simples, sem parâmetros. O banco registrou também duas chamadas a `sp_reset_connection` por pedido, uma para cada consulta, porque cada uma tomou a conexão do pool. São quatro eventos por pedido. O CakePHP preparou e executou cada consulta com `sp_prepexec` e liberou cada uma com `sp_unprepare`. Também houve um `sp_reset_connection` por pedido. São cinco eventos por pedido. A comparação com o resultado anterior vale como ordem de grandeza: as duas medições usam o mesmo método, mas foram feitas em momentos diferentes.
+
+## Sem paginação, 1º de dezembro de 2026
+
+| Métrica | Vereda em Go | CakePHP |
+| --- | ---: | ---: |
+| Respostas válidas nas quatro rodadas | 11.758 | 2.214 |
+| Erros HTTP ou divergências de corpo | 0 | 0 |
+| Mediana dos p95 | 22,93 ms | 43,41 ms |
+| Mediana das vazões | 193,56 req/s | 37,06 req/s |
+| Memória residente, mediana das rodadas | 34,93 MiB | 34,75 MiB |
+| Faixa das medianas de memória por rodada | 32,23–65,03 MiB | 34,02–37,18 MiB |
+| SELECTs de listagem por requisição auditada | 1 | 1 |
+
+Em quatro rodadas, o p95 do Go ficou entre 22,72 e 23,41 ms. O do CakePHP ficou entre 42,80 e 44,53 ms. A mediana dos p95 foi 47,2% menor para Go, com 5,22 vezes a vazão neste cenário serial. A primeira rodada do Go teve memória residente mais alta. Os maiores valores amostrados foram 65,32 MiB em Go e 37,20 MiB em PHP. A mediana de memória ao longo das rodadas foi próxima nas duas aplicações. [Resultados por rodada e eventos SQL](resultado.json)
+
+**Operações no SQL Server.** Em 20 pedidos por aplicação, ambos executaram 20 consultas que trouxeram artigos e autores em um JOIN. Em Go, o banco registrou também 20 chamadas a `sp_reset_connection`. No CakePHP, o driver preparou e executou o SELECT com `sp_prepexec`; o banco registrou também 20 chamadas a `sp_reset_connection` e 20 a `sp_unprepare`. Isso corresponde a dois eventos de lote/RPC por pedido em Go e três em PHP. O ensaio não isolou o custo de cada operação.
+
+**Ambiente.** Windows 11 Pro build 26300, Intel Core i7-1065G7 (4 núcleos, 8 processadores lógicos), 7,75 GiB de RAM visível ao Windows. Docker Engine 29.9.3 em WSL2, com 8 processadores lógicos e 2,84 GiB visíveis ao Docker. SQL Server 2025 Enterprise Developer CU11, build 17.0.5065.9, compatibilidade 170. Go 1.27.4 para Windows/amd64 e biblioteca HTTP padrão. CakePHP 5.4.5 no servidor embutido do PHP 8.2.23 com OPcache. Cliente Python 3.14.7 e psutil 7.1.3 na mesma máquina. A resposta JSON de cada aplicação teve 267 bytes. O resultado caracteriza esses servidores de desenvolvimento, com cache aquecido e um cliente local. Concorrência de produção, outros volumes e outras versões do SQL Server exigem medições próprias.
+
+## Carga
+
+Um cliente faz uma requisição por vez, lê a resposta inteira e inicia a próxima. O cenário mede a listagem completa dos três artigos fictícios e dois autores do [seed](../examples/cms/data/seed.sql). As duas aplicações leem o mesmo banco `vereda_cms` do SQL Server, com as mesmas chaves primárias, a restrição de unicidade do e-mail e o índice `ix_articles_user_id`. Ambas usam `INNER JOIN` e ordenação crescente pelo ID do artigo, sem filtro. Desde o passo 5, o pedido usa a primeira página padrão (20 itens), que contém os três artigos, e soma o `COUNT(*)`.
+
+Antes de cronometrar, o [comparador](../scripts/comparar-artigos.py) valida o status 200, o tipo JSON, os campos, os valores e a ordem nas duas aplicações. Cada resposta posterior é comparada, byte a byte, à resposta já validada daquela aplicação. Um erro HTTP, falha de conexão ou corpo diferente interrompe o ensaio.
+
+- **HTTP.** Loopback, HTTP/1.1 no cliente, `Connection: close`, sem compressão e sem pausas entre requisições. O relógio do cliente inclui a abertura da conexão TCP e a leitura integral do corpo. A concorrência 1 permite comparar o executável Go ao servidor de desenvolvimento do PHP no Windows.
+- **Rodadas.** Cinco segundos de aquecimento por aplicação. Quatro pares de rodadas, com 15 segundos por aplicação em cada par. A ordem dos pares é Go/PHP, PHP/Go, Go/PHP e PHP/Go. Os dois processos permanecem vivos entre rodadas. O cliente usa um relógio monotônico e conclui a última requisição de cada janela.
+- **Métricas.** Em cada rodada, o p95 é a amostra na posição `ceil(0,95 × N)` das latências ordenadas. A vazão é o total de respostas válidas dividido pelo tempo real. A cada aproximadamente 250 ms, o cliente lê o working set do processo servidor (RSS). O resumo usa a mediana dos quatro resultados por aplicação. A memória apresentada cobre o processo da aplicação, incluindo as páginas residentes do OPcache no caso do PHP. SQL Server, Docker, cliente de carga e outros processos ficam fora desse número.
+- **Contagem de SQL.** Após o aquecimento e antes das rodadas, SQL Server Extended Events observa 20 requisições por aplicação. A sessão captura lotes e RPCs concluídos e identifica cada aplicação por um nome de conexão exclusivo. O arquivo de resultados registra os comandos observados e separa o SELECT da listagem de eventuais operações do driver. A sessão é removida antes da cronometragem.
+- **Banco e runtimes.** Go usa `database/sql` com os padrões do pool (máximo de conexões abertas ilimitado e até duas ociosas) e `go-mssqldb` 1.12.0. A requisição serial precisa de uma conexão por vez. O CakePHP usa PDO_SQLSRV 5.12.0, pooling ODBC habilitado e cache de metadados aquecido. O PHP roda com OPcache ativo na CLI e debug desativado. O log de consultas do CakePHP está desligado durante o benchmark.
+
+## Reproduzir no laboratório Windows
+
+Use o SQL Server e o esqueleto CakePHP preparados no [guia do projeto](../README.md). A partir da raiz, execute no PowerShell 7:
+
+```powershell
+.\scripts\sqlserver-local.ps1
+$lab = Join-Path $env:LOCALAPPDATA 'Vereda'
+$cake = Join-Path $lab 'cake-cms'
+Copy-Item reference/cakephp/config/app_local.php "$cake/config/app_local.php"
+python -m venv "$lab/bench-python"
+$python = "$lab/bench-python/Scripts/python.exe"
+& $python -m pip install psutil==7.1.3
+$dll = "$lab/php-drivers512/Windows/php_pdo_sqlsrv_82_ts_x64.dll"
+& $python benchmark/medir.py --cake $cake --php D:/php/php8223/php.exe `
+    --php-arg=-n --php-arg=-dextension_dir=D:/php/php8223/ext `
+    --php-arg=-dzend_extension=opcache --php-arg=-dextension=intl `
+    --php-arg=-dextension=mbstring --php-arg=-dextension=openssl `
+    "--php-arg=-dextension=$dll" --output "$lab/nova-medicao.json"
+```
+
+Em outra instalação do PHP com as extensões já habilitadas no `php.ini`, passe o executável em `--php` e omita os argumentos de carregamento de extensões. O [script de medição](medir.py) compila o Go em um diretório temporário, inicia os dois processos em portas locais exclusivas (18082 e 18766) e os encerra ao terminar. O JSON da nova execução é gravado no caminho indicado por `--output`.

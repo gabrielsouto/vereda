@@ -1,0 +1,135 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controller;
+
+use Cake\Http\Exception\NotFoundException;
+use Cake\Http\Response;
+use Cake\View\JsonView;
+
+class ArticlesController extends AppController
+{
+    // slug entra na consulta para os links HTML e fica fora do JSON por $_hidden na Entity.
+    private const FIELDS = ['Articles.id', 'Articles.title', 'Articles.slug', 'Articles.user_id', 'Users.id', 'Users.email'];
+
+    // Subconjunto de pagingParams() publicado no JSON, igual ao orm.Paging da versão Go.
+    private const PAGING = [
+        'count', 'totalCount', 'perPage', 'pageCount', 'currentPage',
+        'requestedPage', 'start', 'end', 'hasPrevPage', 'hasNextPage',
+    ];
+
+    protected array $paginate = ['limit' => 20, 'maxLimit' => 100];
+
+    /**
+     * Accept: application/json escolhe JsonView; os demais pedidos recebem o
+     * template HTML da action dentro do layout.
+     */
+    public function viewClasses(): array
+    {
+        return [JsonView::class];
+    }
+
+    public function index(): void
+    {
+        $query = $this->Articles->find()
+            ->contain(['Users'])
+            ->select(self::FIELDS)
+            ->orderBy(['Articles.id' => 'ASC']);
+
+        try {
+            $articles = $this->paginate($query);
+        } catch (NotFoundException) {
+            // Página além da última: o Cake lança NotFoundException.
+            $this->notFound();
+
+            return;
+        }
+
+        $this->set('articles', $articles);
+        $this->set('paging', array_intersect_key($articles->pagingParams(), array_flip(self::PAGING)));
+        $this->viewBuilder()->setOption('serialize', ['articles', 'paging']);
+    }
+
+    public function view(string $slug): void
+    {
+        $article = $this->Articles->findBySlug($slug)
+            ->contain(['Users'])
+            ->select(self::FIELDS)
+            ->first();
+
+        if ($article === null) {
+            $this->notFound();
+
+            return;
+        }
+        $this->set('article', $article);
+        $this->viewBuilder()->setOption('serialize', 'article');
+    }
+
+    /**
+     * POST /articles com corpo JSON é a API: 201 ou 422 em JSON.
+     * GET e POST em /articles/add são o formulário do tutorial: Flash e redirect.
+     */
+    public function add(): ?Response
+    {
+        $article = $this->Articles->newEmptyEntity();
+        $api = $this->isJsonBody();
+        if ($api) {
+            $this->viewBuilder()->setClassName(JsonView::class);
+        }
+
+        if ($this->request->is('post')) {
+            $article = $this->Articles->patchEntity($article, $this->request->getData());
+            if ($this->Articles->save($article)) {
+                if (!$api) {
+                    $this->Flash->success('Artigo salvo.');
+
+                    return $this->redirect(['action' => 'index']);
+                }
+                // Relê com o autor, na mesma forma de view().
+                $saved = $this->Articles->findBySlug($article->slug)
+                    ->contain(['Users'])
+                    ->select(self::FIELDS)
+                    ->firstOrFail();
+                $this->setResponse($this->getResponse()
+                    ->withStatus(201)
+                    ->withLocation('/articles/' . rawurlencode($article->slug)));
+                $this->set('article', $saved);
+                $this->viewBuilder()->setOption('serialize', 'article');
+
+                return null;
+            }
+            if ($api) {
+                $this->setResponse($this->getResponse()->withStatus(422));
+                $this->set('errors', $article->getErrors());
+                $this->viewBuilder()->setOption('serialize', ['errors']);
+
+                return null;
+            }
+            $this->Flash->error('Não foi possível salvar o artigo.');
+        }
+
+        $users = $this->Articles->Users->find('list', keyField: 'id', valueField: 'email')
+            ->orderBy(['Users.email' => 'ASC'])
+            ->all();
+        $this->set(compact('article', 'users'));
+
+        return null;
+    }
+
+    private function isJsonBody(): bool
+    {
+        return str_starts_with(strtolower($this->request->getHeaderLine('Content-Type')), 'application/json');
+    }
+
+    /**
+     * 404 em JSON ({"error": ...}) ou HTML (templates/Error/not_found.php).
+     */
+    private function notFound(): void
+    {
+        $this->setResponse($this->getResponse()->withStatus(404));
+        $this->set('error', 'Recurso não encontrado');
+        $this->viewBuilder()->setOption('serialize', ['error']);
+        $this->render('/Error/not_found');
+    }
+}

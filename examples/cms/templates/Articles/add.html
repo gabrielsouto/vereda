@@ -1,0 +1,13 @@
+{{define "title"}}Novo artigo{{end}}
+{{define "content"}}
+<h1>Novo artigo</h1>
+{{with form .}}
+<form method="post" accept-charset="utf-8" action="/articles/add">
+    {{.Text "title" "Título" 200}}
+    {{.Error "slug"}}
+    {{.Select "user_id" "Autor" "Escolha o autor" $.Data.Users}}
+    <button type="submit">Salvar artigo</button>
+</form>
+{{end}}
+<p><a href="/articles">Voltar para a lista</a></p>
+{{end}}

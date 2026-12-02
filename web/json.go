@@ -1,0 +1,122 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"net/url"
+
+	"example.org/vereda/validation"
+	"example.org/vereda/view"
+)
+
+var ErrNotFound = errors.New("recurso não encontrado")
+
+var errBadRequest = errors.New("corpo JSON inválido")
+
+// Limite do corpo JSON aceito por uma action de criação.
+const maxBody = 1 << 20
+
+// Action é uma action já ligada à forma como lê a requisição.
+type Action[T any] func(*http.Request) (T, error)
+
+// Query entrega à action a query string, como $this->request->getQueryParams() no Cake.
+func Query[T any](action func(context.Context, url.Values) (T, error)) Action[T] {
+	return func(r *http.Request) (T, error) { return action(r.Context(), r.URL.Query()) }
+}
+
+// Param entrega à action o parâmetro nomeado no padrão do ServeMux.
+func Param[T any](param string, action func(context.Context, string) (T, error)) Action[T] {
+	return func(r *http.Request) (T, error) { return action(r.Context(), r.PathValue(param)) }
+}
+
+// Render responde HTML com o template indicado ou JSON, conforme o cabeçalho
+// Accept, como viewClasses() devolvendo [JsonView::class] num controller do Cake.
+// Um ErrNotFound usa o template Error/not_found; outro erro, Error/error500.
+func Render[T any](v *view.View, template string, action Action[T]) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		value, err := action(r)
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusOK, value, err)
+			return
+		}
+		writeHTML(w, r, v, template, value, err)
+	}
+}
+
+// Created decodifica o corpo JSON em In, chama a action e responde 201 com o
+// cabeçalho Location indicado por location. Campos do corpo que In não declara
+// são ignorados, como os campos fora de $_accessible numa Entity do Cake.
+// Uma action que devolve validation.Errors gera 422 com {"errors": ...}.
+func Created[In, Out any](action func(context.Context, In) (Out, error), location func(Out) string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in In
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil {
+			var out Out
+			writeJSON(w, http.StatusCreated, out, errBadRequest)
+			return
+		}
+		out, err := action(r.Context(), in)
+		if err == nil {
+			w.Header().Set("Location", location(out))
+		}
+		writeJSON(w, http.StatusCreated, out, err)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any, err error) {
+	var body []byte
+	if err == nil {
+		body, err = json.Marshal(value)
+	}
+	var invalid validation.Errors
+	if errors.As(err, &invalid) {
+		body, err = json.Marshal(map[string]validation.Errors{"errors": invalid})
+		status = http.StatusUnprocessableEntity
+	}
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case err == nil:
+	case errors.Is(err, ErrNotFound):
+		status = http.StatusNotFound
+		body = []byte(`{"error":"Recurso não encontrado"}`)
+	case errors.Is(err, errBadRequest):
+		status = http.StatusBadRequest
+		body = []byte(`{"error":"JSON inválido"}`)
+	default:
+		log.Print(err)
+		w.Header().Del("Location")
+		status = http.StatusInternalServerError
+		body = []byte(`{"error":"Erro interno"}`)
+	}
+	w.WriteHeader(status)
+	w.Write(body)
+}
+
+// writeHTML renderiza a página com as mensagens Flash pendentes da requisição
+// anterior e as desta resposta.
+func writeHTML(w http.ResponseWriter, r *http.Request, v *view.View, template string, value any, err error, flashes ...view.Flash) {
+	flashes = append(takeFlash(w, r), flashes...)
+	status := http.StatusOK
+	switch {
+	case err == nil:
+	case errors.Is(err, ErrNotFound):
+		status, template, value = http.StatusNotFound, "Error/not_found", nil
+	default:
+		log.Print(err)
+		status, template, value = http.StatusInternalServerError, "Error/error500", nil
+	}
+	// Renderiza antes de escrever, para uma falha do template virar 500 e não uma página pela metade.
+	var body bytes.Buffer
+	if err := v.Render(&body, r, template, value, flashes...); err != nil {
+		log.Print(err)
+		http.Error(w, "Erro interno", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	w.Write(body.Bytes())
+}

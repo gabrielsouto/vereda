@@ -1,0 +1,10 @@
+# Executáveis gerados por go build
+*.exe
+/examples/cms/cms
+
+# Python
+__pycache__/
+
+# Ferramentas locais
+/HANDOFF.md
+/.handoff/

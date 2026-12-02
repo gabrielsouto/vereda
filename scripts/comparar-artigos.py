@@ -1,0 +1,407 @@
+"""Compara as respostas HTTP locais do Go e do CakePHP com a fixture esperada."""
+
+import argparse
+from html.parser import HTMLParser
+from http.cookiejar import CookieJar
+import json
+import re
+import subprocess
+from urllib.error import HTTPError
+from urllib.parse import quote, urlencode, urlparse
+from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, Request, build_opener, urlopen
+
+
+def chamar(porta, caminho="/articles", status=200, corpo=None):
+    """Faz a requisição e devolve (JSON, cabeçalhos). POST quando há corpo."""
+    dados = None if corpo is None else corpo.encode("utf-8")
+    pedido = Request(f"http://127.0.0.1:{porta}{caminho}", data=dados, method="GET" if dados is None else "POST")
+    pedido.add_header("Accept", "application/json")
+    if dados is not None:
+        pedido.add_header("Content-Type", "application/json")
+    try:
+        resposta = urlopen(pedido, timeout=15)
+    except HTTPError as erro:
+        resposta = erro
+    with resposta:
+        tipo = resposta.headers.get_content_type()
+        if resposta.status != status or tipo != "application/json":
+            raise SystemExit(f"Resposta HTTP inesperada em {porta} {caminho}: {resposta.status} {tipo}, esperava {status}")
+        return json.load(resposta), resposta.headers
+
+
+def consultar(porta, caminho="/articles", status=200):
+    return chamar(porta, caminho, status)[0]
+
+
+class Tokens(HTMLParser):
+    """Reduz o HTML a tags, atributos e texto, sem espaços de indentação e com entidades decodificadas.
+    Assim o &#39; do Go e o &#039; do PHP, ou a quebra de linha entre <li>, não contam como diferença."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.saida = []
+
+    def handle_decl(self, decl):
+        self.saida.append(("decl", decl.lower()))
+
+    def handle_starttag(self, tag, attrs):
+        self.saida.append(("abre", tag, tuple(sorted(attrs))))
+
+    def handle_endtag(self, tag):
+        self.saida.append(("fecha", tag))
+
+    def handle_data(self, data):
+        texto = " ".join(data.split())
+        if texto:
+            self.saida.append(("texto", texto))
+
+
+def pagina(porta, caminho, accept=None):
+    """GET com o Accept indicado; devolve (status, tipo, conteúdo normalizado)."""
+    pedido = Request(f"http://127.0.0.1:{porta}{caminho}")
+    if accept is not None:
+        pedido.add_header("Accept", accept)
+    try:
+        resposta = urlopen(pedido, timeout=15)
+    except HTTPError as erro:
+        resposta = erro
+    with resposta:
+        tipo = resposta.headers.get_content_type()
+        corpo = resposta.read().decode("utf-8")
+    if tipo == "application/json":
+        return resposta.status, tipo, json.loads(corpo)
+    tokens = Tokens()
+    tokens.feed(corpo)
+    return resposta.status, tipo, tokens.saida
+
+
+NAVEGADOR = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+
+# Caminho, Accept e status esperado. Sem Accept explícito, o pedido sai sem o cabeçalho.
+PAGINAS_HTML = [
+    ("/articles", NAVEGADOR, 200), ("/articles", None, 200), ("/articles", "*/*", 200),
+    ("/articles?limit=1", NAVEGADOR, 200), ("/articles?page=2&limit=1", NAVEGADOR, 200),
+    ("/articles?page=3&limit=1", NAVEGADOR, 200), ("/articles?page=4&limit=1", NAVEGADOR, 404),
+    ("/articles/primeira-pauta", NAVEGADOR, 200), ("/articles/mapa-da-feira", None, 200),
+    ("/articles/artigo-inexistente", NAVEGADOR, 404),
+    ("/articles", "text/html, application/json;q=0.9", 200),
+    ("/articles", "text/html;q=0.9, application/json", 200),
+    ("/articles/notas-de-campo", "application/json", 200),
+]
+
+
+def comparar_html(portas, casos=PAGINAS_HTML):
+    for caminho, accept, status in casos:
+        respostas = [pagina(porta, caminho, accept) for _, porta in portas]
+        if respostas[0][0] != status:
+            raise SystemExit(f"Go: HTTP {respostas[0][0]} em {caminho} com Accept {accept!r}, esperava {status}")
+        if respostas[0] != respostas[1]:
+            raise SystemExit(f"HTML divergente em {caminho} com Accept {accept!r}:\nGo {respostas[0]!r}\nCakePHP {respostas[1]!r}")
+    tipos = {r for r in (pagina(portas[0][1], c, a)[1] for c, a, _ in casos)}
+    print(f"Go e CakePHP: {len(casos)} pedidos por navegador ou API com o mesmo status, tipo ({', '.join(sorted(tipos))}) e conteúdo.")
+
+
+class Formulario(HTMLParser):
+    """Extrai o que o usuário vê e envia num formulário, sem os atributos de marcação
+    que cada framework escolhe (o FormHelper acrescenta data-validity-message e oninvalid,
+    e o token CSRF do Cake é um campo oculto que o Go não usa)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.itens = []
+        self._texto = None
+        self._opcao = None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        classes = a.get("class", "")
+        if tag == "form":
+            self.itens.append(("form", a.get("method"), a.get("action")))
+        elif tag == "div" and classes.startswith("input "):
+            self.itens.append(("campo", classes))
+        elif tag == "div" and classes in ("error-message", "message success", "message error"):
+            self._texto = [classes, a.get("id"), ""]
+        elif tag == "input" and a.get("type") != "hidden":
+            self.itens.append(("input", a.get("name"), a.get("type"), a.get("value") or "", "form-error" in classes))
+        elif tag == "select":
+            self.itens.append(("select", a.get("name"), "form-error" in classes))
+        elif tag == "option":
+            self._opcao = [a.get("value"), "selected" in a, ""]
+        elif tag == "button":
+            self._texto = ["button", None, ""]
+
+    def handle_data(self, data):
+        if self._texto is not None:
+            self._texto[2] += data
+        if self._opcao is not None:
+            self._opcao[2] += data
+
+    def handle_endtag(self, tag):
+        if tag in ("div", "button") and self._texto is not None:
+            self.itens.append(("texto", self._texto[0], self._texto[1], " ".join(self._texto[2].split())))
+            self._texto = None
+        elif tag == "option" and self._opcao is not None:
+            self.itens.append(("option", *self._opcao[:2], " ".join(self._opcao[2].split())))
+            self._opcao = None
+
+
+class SemRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+class Navegador:
+    """Um cliente com cookies próprios, que não segue redirects e envia os
+    cabeçalhos Sec-Fetch-Site e Origin de um navegador."""
+
+    def __init__(self, porta):
+        self.porta = porta
+        self.abrir = build_opener(HTTPCookieProcessor(CookieJar()), SemRedirect).open
+
+    def pedir(self, caminho, campos=None, site="same-origin"):
+        dados = None if campos is None else urlencode(campos).encode()
+        pedido = Request(f"http://127.0.0.1:{self.porta}{caminho}", data=dados)
+        pedido.add_header("Accept", NAVEGADOR)
+        if dados is not None:
+            pedido.add_header("Sec-Fetch-Site", site)
+            origem = f"http://127.0.0.1:{self.porta}" if site == "same-origin" else "http://outro-site.example"
+            pedido.add_header("Origin", origem)
+        try:
+            resposta = self.abrir(pedido, timeout=15)
+        except HTTPError as erro:
+            resposta = erro
+        with resposta:
+            return resposta.status, resposta.headers, resposta.read().decode("utf-8")
+
+    def formulario(self):
+        """GET /articles/add; devolve os itens do formulário e o token CSRF, se houver."""
+        status, _, corpo = self.pedir("/articles/add")
+        if status != 200:
+            raise SystemExit(f"GET /articles/add na porta {self.porta}: HTTP {status}")
+        token = re.search(r'name="_csrfToken"[^>]*value="([^"]+)"', corpo)
+        return itens(corpo), (token.group(1) if token else None)
+
+    def enviar(self, campos, site="same-origin"):
+        _, token = self.formulario()
+        if token and site == "same-origin":
+            campos = {**campos, "_csrfToken": token}
+        return self.pedir("/articles/add", campos, site)
+
+
+def itens(corpo):
+    f = Formulario()
+    f.feed(corpo)
+    return f.itens
+
+
+FORMULARIOS_INVALIDOS = [
+    ("campos vazios", {"title": "", "user_id": ""}),
+    ("campos ausentes", {}),
+    ("título curto com aspas", {"title": 'Nota "x"', "user_id": "9"}),
+    ("slug repetido", {"title": "Mapa da Feira!", "user_id": "7"}),
+    ("autor inválido", {"title": "Roteiro da Água", "user_id": "sete"}),
+    ("autor inexistente", {"title": "Roteiro da Água", "user_id": "99"}),
+]
+
+
+def comparar_formulario(portas):
+    navegadores = [Navegador(porta) for _, porta in portas]
+    vazios = [n.formulario()[0] for n in navegadores]
+    if vazios[0] != vazios[1]:
+        raise SystemExit(f"Formulário vazio divergente:\nGo {vazios[0]!r}\nCakePHP {vazios[1]!r}")
+
+    for caso, campos in FORMULARIOS_INVALIDOS:
+        respostas = [n.enviar(campos) for n in navegadores]
+        if [r[0] for r in respostas] != [200, 200]:
+            raise SystemExit(f"'{caso}': HTTP {[r[0] for r in respostas]}, esperava 200 nas duas")
+        a, b = (itens(r[2]) for r in respostas)
+        if a != b:
+            raise SystemExit(f"Formulário divergente em '{caso}':\nGo {a!r}\nCakePHP {b!r}")
+        if ("texto", "message error", None, "Não foi possível salvar o artigo.") not in a:
+            raise SystemExit(f"'{caso}': faltou o Flash de erro: {a!r}")
+    print(f"Go e CakePHP: formulário vazio e {len(FORMULARIOS_INVALIDOS)} envios inválidos com os mesmos campos, valores, erros e Flash.")
+
+    for n in navegadores:
+        status, _, _ = n.enviar({"title": "Envio de outro site", "user_id": "9"}, site="cross-site")
+        if status != 403:
+            raise SystemExit(f"Porta {n.porta}: POST de outro site recebeu HTTP {status}, esperava 403")
+    print("Go e CakePHP: POST vindo de outro site recusado com HTTP 403.")
+
+    criados = []
+    try:
+        for (nome, _), n, titulo in zip(portas, navegadores, ["Formulário do Go", "Formulário do Cake"]):
+            status, cabecalhos, _ = n.enviar({"title": titulo, "user_id": "9"})
+            criados.append(titulo)
+            if status != 302 or urlparse(cabecalhos.get("Location", "")).path != "/articles":
+                raise SystemExit(f"{nome}: envio válido recebeu HTTP {status} {cabecalhos.get('Location')!r}")
+        # As duas listas mostram os dois artigos novos e o Flash de sucesso de cada aplicação.
+        paginas = [n.pedir("/articles") for n in navegadores]
+        tokens = []
+        for status, _, corpo in paginas:
+            t = Tokens()
+            t.feed(corpo)
+            tokens.append(t.saida)
+        if tokens[0] != tokens[1] or ("texto", "Artigo salvo.") not in tokens[0]:
+            raise SystemExit(f"Lista depois do redirect divergente:\nGo {tokens[0]!r}\nCakePHP {tokens[1]!r}")
+        repetida = [n.pedir("/articles")[2] for n in navegadores]
+        if any("Artigo salvo." in corpo for corpo in repetida):
+            raise SystemExit("O Flash apareceu de novo na segunda visita")
+        print("Go e CakePHP: envio válido redireciona com 302, a lista mostra 'Artigo salvo.' uma única vez.")
+    finally:
+        if criados:
+            lista = ", ".join("N'" + t.replace("'", "''") + "'" for t in criados)
+            sqlcmd_sa("vereda_cms", f"DELETE FROM articles WHERE title IN ({lista});")
+            print(f"Artigos de teste removidos: {', '.join(criados)}.")
+
+
+def mesmo_json(a, b):
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def sqlcmd_sa(banco, sql):
+    """Executa SQL como sa dentro do contêiner do laboratório."""
+    subprocess.run(
+        ["docker", "exec", "-i", "vereda-sqlserver-1", "sh", "-c",
+         "export SQLCMDPASSWORD=$MSSQL_SA_PASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -U sa -S localhost -C -b -d " + banco],
+        input=sql.encode("utf-8"), check=True, stdout=subprocess.DEVNULL,
+    )
+
+
+OBRIGATORIO = {"_required": "Campo obrigatório"}
+
+# Corpo enviado e resposta 422 esperada. Nenhum destes casos grava no banco.
+INVALIDOS = [
+    ("sem campos", {}, {"title": OBRIGATORIO, "user_id": OBRIGATORIO}),
+    ("título vazio e autor nulo", {"title": "", "user_id": None},
+     {"title": {"_empty": "Informe o título"}, "user_id": {"_empty": "Informe o autor"}}),
+    ("título curto", {"title": "Nota", "user_id": 9},
+     {"title": {"minLength": "O título precisa de pelo menos 10 caracteres"}}),
+    ("título longo", {"title": "á" * 201, "user_id": 9},
+     {"title": {"maxLength": "O título pode ter no máximo 200 caracteres"}}),
+    ("tipos errados", {"title": ["x"], "user_id": "nove"},
+     {"title": {"scalar": "Informe um texto"}, "user_id": {"integer": "Informe um número inteiro"}}),
+    ("autor inexistente", {"title": "Roteiro da Água", "user_id": 99},
+     {"user_id": {"_existsIn": "Autor inexistente"}}),
+    ("slug repetido", {"title": "Mapa da Feira!", "user_id": 7},
+     {"slug": {"_isUnique": "Já existe um artigo com este slug"}}),
+]
+
+
+def comparar_escrita(portas):
+    for caso, corpo, erros in INVALIDOS:
+        for nome, porta in portas:
+            obtido, cabecalhos = chamar(porta, status=422, corpo=json.dumps(corpo))
+            if not mesmo_json(obtido, {"errors": erros}) or cabecalhos.get("Location"):
+                raise SystemExit(f"{nome}: 422 inesperado em '{caso}': {obtido!r}")
+    print(f"Go e CakePHP: {len(INVALIDOS)} corpos inválidos receberam o mesmo HTTP 422 e os mesmos erros.")
+
+    # Cada aplicação cria um artigo; a outra o lê e recusa o mesmo título.
+    criados = []
+    try:
+        for (nome, porta), (titulo, slug, autor) in zip(portas, [
+            ("Diário de bordo do Go", "diario-de-bordo-do-go", (9, "rui@example.org")),
+            ("Diário de bordo do Cake", "diario-de-bordo-do-cake", (7, "lia@example.org")),
+        ]):
+            corpo = json.dumps({"id": 1, "slug": "ignorado", "title": titulo, "user_id": autor[0]})
+            artigo, cabecalhos = chamar(porta, status=201, corpo=corpo)
+            criados.append(slug)
+            esperado = {"id": artigo.get("id"), "title": titulo, "user_id": autor[0],
+                        "user": {"id": autor[0], "email": autor[1]}}
+            if not isinstance(artigo.get("id"), int) or artigo["id"] <= 30 or not mesmo_json(artigo, esperado):
+                raise SystemExit(f"{nome}: artigo criado inesperado: {artigo!r}")
+            if cabecalhos.get("Location") != f"/articles/{quote(slug)}":
+                raise SystemExit(f"{nome}: Location inesperado: {cabecalhos.get('Location')!r}")
+            for outro, porta_outra in portas:
+                if not mesmo_json(consultar(porta_outra, f"/articles/{slug}"), artigo):
+                    raise SystemExit(f"{outro}: leitura divergente do artigo criado por {nome}")
+                repetido, _ = chamar(porta_outra, status=422, corpo=json.dumps({"title": titulo, "user_id": 7}))
+                if not mesmo_json(repetido, {"errors": {"slug": {"_isUnique": "Já existe um artigo com este slug"}}}):
+                    raise SystemExit(f"{outro}: título repetido aceito: {repetido!r}")
+            print(f"{nome}: HTTP 201 com id {artigo['id']}, Location e autor; as duas aplicações leem o artigo e recusam o título repetido.")
+
+        if args.html:
+            # Um título com marcação precisa sair escapado no HTML das duas aplicações.
+            titulo = "<b>Negrito</b> & \"aspas\" 'simples'"
+            _, cabecalhos = chamar(portas[0][1], status=201, corpo=json.dumps({"title": titulo, "user_id": 9}))
+            caminho = cabecalhos["Location"]
+            criados.append(caminho.rsplit("/", 1)[1])
+            comparar_html(portas, [(caminho, NAVEGADOR, 200), ("/articles", NAVEGADOR, 200)])
+            _, _, tokens = pagina(portas[0][1], caminho, NAVEGADOR)
+            if ("texto", titulo) not in tokens or any(t[0] == "abre" and t[1] == "b" for t in tokens):
+                raise SystemExit(f"Título com marcação não foi escapado: {tokens!r}")
+            print("Go e CakePHP: título com <b>, & e aspas aparece como texto nas duas páginas.")
+    finally:
+        if criados:
+            lista = ", ".join("N'" + s + "'" for s in criados)
+            sqlcmd_sa("vereda_cms", f"DELETE FROM articles WHERE slug IN ({lista});")
+            print(f"Artigos de teste removidos: {', '.join(criados)}.")
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--go", type=int, default=8081)
+parser.add_argument("--cake", type=int, default=8765)
+parser.add_argument("--vazia", action="store_true")
+parser.add_argument("--detalhe", action="store_true", help="Verifica também a busca por slug")
+parser.add_argument("--html", action="store_true",
+                    help="Compara também as páginas HTML e a escolha entre HTML e JSON pelo Accept")
+parser.add_argument("--formulario", action="store_true",
+                    help="Compara o formulário HTML de criação: erros, CSRF, redirect e Flash; remove os artigos criados")
+parser.add_argument("--escrita", action="store_true",
+                    help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
+args = parser.parse_args()
+portas = [("Go", args.go), ("CakePHP", args.cake)]
+
+esperado = []
+if not args.vazia:
+    for artigo, titulo, autor, email in [
+        (10, "Primeira pauta", 7, "lia@example.org"),
+        (20, "Mapa da feira", 9, "rui@example.org"),
+        (30, "Notas de campo", 7, "lia@example.org"),
+    ]:
+        esperado.append({"id": artigo, "title": titulo, "user_id": autor, "user": {"id": autor, "email": email}})
+
+total = len(esperado)
+paginacao = {"count": total, "totalCount": total, "perPage": 20, "pageCount": 1, "currentPage": 1,
+             "requestedPage": 1, "start": 1 if total else 0, "end": total, "hasPrevPage": False, "hasNextPage": False}
+for nome, porta in portas:
+    obtido = consultar(porta)
+    if not mesmo_json(obtido, {"articles": esperado, "paging": paginacao}):
+        raise SystemExit(f"{nome} divergiu da fixture: {obtido!r}")
+    print(f"{nome}: HTTP 200, application/json, {len(obtido['articles'])} artigo(s), campos, ordem e paginação conferidos.")
+    if args.detalhe:
+        ausente = {"error": "Recurso não encontrado"}
+        for slug, artigo in zip(("primeira-pauta", "mapa-da-feira", "notas-de-campo"), esperado):
+            detalhe = consultar(porta, f"/articles/{slug}")
+            if not mesmo_json(detalhe, artigo):
+                raise SystemExit(f"{nome}: artigo inesperado em {slug}: {detalhe!r}")
+        slug_ausente = "primeira-pauta" if args.vazia else "artigo-inexistente"
+        if consultar(porta, f"/articles/{slug_ausente}", 404) != ausente:
+            raise SystemExit(f"{nome}: JSON de artigo ausente inesperado")
+        print(f"{nome}: busca por slug conferida, inclusive HTTP 404 em JSON.")
+
+# Combinações de page e limit, inclusive valores que o Cake converte com (int).
+PAGINAS = ["?limit=2", "?limit=2&page=2", "?limit=2&page=3", "?page=2abc&limit=%201", "?page=abc&limit=0",
+           "?limit=500", "?page=0", "?page=-1&limit=-5", "?page=2", "?page=99999999999999999999"]
+for consulta in PAGINAS:
+    respostas = []
+    for nome, porta in portas:
+        try:
+            respostas.append((200, consultar(porta, "/articles" + consulta)))
+        except SystemExit:
+            respostas.append((404, consultar(porta, "/articles" + consulta, 404)))
+    if respostas[0] != respostas[1]:
+        raise SystemExit(f"Paginação divergente em {consulta}: Go {respostas[0]!r}, CakePHP {respostas[1]!r}")
+print(f"Go e CakePHP: {len(PAGINAS)} combinações de page e limit com o mesmo status, artigos e paginação.")
+
+if args.html and not args.vazia:
+    comparar_html(portas)
+
+if args.formulario:
+    if args.vazia:
+        raise SystemExit("--formulario usa os autores de vereda_cms; rode sem --vazia.")
+    comparar_formulario(portas)
+
+if args.escrita:
+    if args.vazia:
+        raise SystemExit("--escrita usa os autores de vereda_cms; rode sem --vazia.")
+    comparar_escrita(portas)

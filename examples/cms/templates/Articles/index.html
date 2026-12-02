@@ -1,0 +1,26 @@
+{{define "title"}}Artigos{{end}}
+{{define "content"}}
+<h1>Artigos</h1>
+<p><a href="/articles/add">Novo artigo</a></p>
+<table>
+    <thead>
+        <tr><th>Título</th><th>Autor</th></tr>
+    </thead>
+    <tbody>
+    {{range .Articles}}
+        <tr>
+            <td><a href="/articles/{{.Slug}}">{{.Title}}</a></td>
+            <td>{{.User.Email}}</td>
+        </tr>
+    {{end}}
+    </tbody>
+</table>
+{{with paginator .Paging}}
+<ul class="pagination">
+    {{.Prev "« Anterior"}}
+    {{.Numbers}}
+    {{.Next "Próxima »"}}
+</ul>
+<p>{{.Counter "Página {{page}} de {{pages}}, {{count}} artigos no total"}}</p>
+{{end}}
+{{end}}

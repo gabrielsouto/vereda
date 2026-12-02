@@ -1,0 +1,322 @@
+{
+  "inicio_utc": "2026-12-02T00:46:33.950804+00:00",
+  "concorrencia": 1,
+  "aquecimento_s_por_app": 5,
+  "segundos_por_rodada": 15,
+  "pedidos_auditados_por_app": 20,
+  "bytes_json": {
+    "Go": 267,
+    "CakePHP": 267
+  },
+  "eventos_sql": {
+    "Go": [
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_reset_connection",
+        "vezes": 20
+      },
+      {
+        "evento": "sql_batch_completed",
+        "sql": "SELECT articles.id, articles.title, articles.user_id, users.id, users.email FROM articles INNER JOIN users ON articles.user_id = users.id ORDER BY articles.id ASC",
+        "vezes": 20
+      }
+    ],
+    "CakePHP": [
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_reset_connection",
+        "vezes": 20
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=182 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 182",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=183 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 183",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=184 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 184",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=185 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 185",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=186 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 186",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=187 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 187",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=188 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 188",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=189 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 189",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=190 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 190",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=191 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 191",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=192 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 192",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=193 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 193",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=194 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 194",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=195 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 195",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=196 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 196",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=197 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 197",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=198 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 198",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=199 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 199",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=200 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 200",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=201 exec sp_prepexec @p1 output,NULL,N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.user_id AS Articles__user_id, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id ORDER BY Articles.id ASC' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 201",
+        "vezes": 1
+      }
+    ]
+  },
+  "rodadas": [
+    {
+      "par": 1,
+      "app": "Go",
+      "pedidos": 2910,
+      "segundos": 15.0072,
+      "p95_ms": 22.994,
+      "req_s": 193.906,
+      "rss_mediana_MiB": 65.027,
+      "rss_max_amostrado_MiB": 65.316,
+      "amostras_rss": 59
+    },
+    {
+      "par": 1,
+      "app": "CakePHP",
+      "pedidos": 556,
+      "segundos": 15.0171,
+      "p95_ms": 42.802,
+      "req_s": 37.024,
+      "rss_mediana_MiB": 37.184,
+      "rss_max_amostrado_MiB": 37.199,
+      "amostras_rss": 58
+    },
+    {
+      "par": 2,
+      "app": "CakePHP",
+      "pedidos": 572,
+      "segundos": 15.0162,
+      "p95_ms": 43.668,
+      "req_s": 38.092,
+      "rss_mediana_MiB": 34.738,
+      "rss_max_amostrado_MiB": 34.773,
+      "amostras_rss": 57
+    },
+    {
+      "par": 2,
+      "app": "Go",
+      "pedidos": 2903,
+      "segundos": 15.0253,
+      "p95_ms": 22.721,
+      "req_s": 193.208,
+      "rss_mediana_MiB": 35.734,
+      "rss_max_amostrado_MiB": 41.812,
+      "amostras_rss": 59
+    },
+    {
+      "par": 3,
+      "app": "Go",
+      "pedidos": 2856,
+      "segundos": 15.0131,
+      "p95_ms": 23.413,
+      "req_s": 190.233,
+      "rss_mediana_MiB": 34.125,
+      "rss_max_amostrado_MiB": 35.301,
+      "amostras_rss": 59
+    },
+    {
+      "par": 3,
+      "app": "CakePHP",
+      "pedidos": 557,
+      "segundos": 15.0169,
+      "p95_ms": 43.161,
+      "req_s": 37.092,
+      "rss_mediana_MiB": 34.016,
+      "rss_max_amostrado_MiB": 34.043,
+      "amostras_rss": 57
+    },
+    {
+      "par": 4,
+      "app": "CakePHP",
+      "pedidos": 529,
+      "segundos": 15.0116,
+      "p95_ms": 44.528,
+      "req_s": 35.239,
+      "rss_mediana_MiB": 34.754,
+      "rss_max_amostrado_MiB": 34.754,
+      "amostras_rss": 56
+    },
+    {
+      "par": 4,
+      "app": "Go",
+      "pedidos": 3089,
+      "segundos": 15.0011,
+      "p95_ms": 22.857,
+      "req_s": 205.918,
+      "rss_mediana_MiB": 32.227,
+      "rss_max_amostrado_MiB": 33.988,
+      "amostras_rss": 59
+    }
+  ]
+}

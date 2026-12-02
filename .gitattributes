@@ -1,0 +1,3 @@
+# Fim de linha LF em todos os sistemas, como o gofmt e os scripts esperam.
+* text=auto eol=lf
+*.ps1 text eol=crlf
