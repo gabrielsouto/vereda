@@ -416,6 +416,38 @@ Com `CMS_SQLSERVER_DSN` definido, o esquema vem do SQL Server. Os dois bancos ge
 
 **O que o Bake gera e o gerador do Vereda reproduz, mesmo sem ser ideal.** A lista de artigos relacionados monta os links com o id do artigo. No CMS, as rotas de artigo usam o slug, e esses links dão `404` nas duas versões. O Cake resolve o link de visualização pela rota de slug e gera `/articles/10`. O Vereda gera `/articles/view/10`. Os links de edição (`/articles/edit/10`) e de exclusão (`/articles/delete/10`) são iguais nas duas. É a convenção do Bake, que não conhece rotas personalizadas.
 
+## MySQL como segundo banco
+
+O CMS também roda em **MySQL 8.4**, num segundo contêiner do mesmo `compose.yaml`. A comparação completa com o CakePHP passou nos dois bancos com os mesmos casos.
+
+```powershell
+.\scripts\mysql-local.ps1                    # sobe o MySQL e configura CMS_MYSQL_DSN e CMS_MYSQL_URL
+$env:CMS_HTTP_ADDR = '127.0.0.1:8082'
+go -C examples/cms run .
+```
+
+O CakePHP lê `CMS_MYSQL_URL` no `app_local.php` e usa o driver `Mysql`; sem ela, continua no SQL Server. Para a referência, inicie o PHP com `-d extension=pdo_mysql` (porta 8766 no laboratório) e compare:
+
+```powershell
+python scripts/comparar-artigos.py --go 8082 --cake 8766 --banco mysql --detalhe --html --escrita --formulario --crud --tags --bake
+```
+
+**O que mudou no framework.**
+- **Parâmetros.** O driver `go-sql-driver/mysql` não aceita parâmetros nomeados. O ORM continua escrevendo `@title` com `sql.Named`, e `orm.Positional(db)` troca cada `@nome` por `?` e ordena os valores. É a mesma ideia do Cake, que prepara a consulta para cada driver. O `main.go` só aplica o adaptador quando a conexão é MySQL. As transações continuam passando por ele.
+- **Dialeto.** `orm.MySQL` usa `LIMIT`/`OFFSET`, como o SQLite.
+- **Bake.** O `bake all` também lê o esquema do MySQL (`information_schema`). Os arquivos gerados para `tags` saíram idênticos aos gerados a partir do SQLite e do SQL Server.
+
+**Esquema e migrações.**
+- **Arquivos compartilhados.** O `schema.sql` e o `seed.sql` são os mesmos. O MySQL aceita `NVARCHAR` e o `INTEGER PRIMARY KEY` deles.
+- **Chave estrangeira na coluna.** O MySQL ignora o `REFERENCES` escrito na própria coluna. A migração `data/mysql/002_article_auto_increment.sql` cria a chave estrangeira e põe `AUTO_INCREMENT` em `articles.id`. A `003_tags.sql` cria as tags.
+- **Migração aplicada uma vez.** No MySQL, o `ALTER TABLE ... ADD CONSTRAINT` não pode rodar duas vezes. Por isso o `mysql-local.ps1` registra cada migração aplicada na tabela `vereda_migrations`, e a próxima execução a pula.
+- **Colação.** O banco usa `utf8mb4_0900_ai_ci`, que não diferencia maiúsculas nem acentos. Os índices únicos tratam "go" e "Go" como iguais, como no SQL Server. O SQLite diferencia.
+
+**Ajustes no laboratório.**
+- **Duas senhas no compose.** O `compose.yaml` exige as senhas dos dois serviços. Por isso cada script de preparação carrega as duas, mesmo subindo um só.
+- **Uma conexão por sessão.** O script do SQL Server apaga `CMS_MYSQL_DSN` e `CMS_MYSQL_URL` da sessão, e o do MySQL apaga `CMS_SQLSERVER_DSN`.
+- **Cache de esquema do Cake.** O Cake guarda o esquema pelo nome da conexão, e os dois servidores de referência usam a mesma cópia do esqueleto. O `app_local.php` dá ao cache um prefixo por banco (`mysql_cake_model_`, `sqlserver_cake_model_`).
+
 ## Onde editar
 
 | Parte | Responsabilidade |

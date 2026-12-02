@@ -10,6 +10,7 @@ import (
 
 	"example.org/vereda-cms/data"
 	"example.org/vereda/orm"
+	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/microsoft/go-mssqldb"
 )
 
@@ -22,10 +23,13 @@ func run() error {
 	var db *sql.DB
 	var err error
 	// O dialeto acompanha o driver, como o 'driver' da configuração Datasources do Cake.
-	dialect := orm.SQLite
+	dialect, mysql := orm.SQLite, false
 	if dsn := os.Getenv("CMS_SQLSERVER_DSN"); dsn != "" {
 		db, err = sql.Open("sqlserver", dsn)
 		dialect = orm.SQLServer
+	} else if dsn := os.Getenv("CMS_MYSQL_DSN"); dsn != "" {
+		db, err = sql.Open("mysql", dsn)
+		dialect, mysql = orm.MySQL, true
 	} else {
 		db, err = demoDB(ctx)
 	}
@@ -40,7 +44,12 @@ func run() error {
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
-	server := http.Server{Addr: addr, Handler: routes(db, dialect), ReadHeaderTimeout: 5 * time.Second}
+	// O driver do MySQL só aceita parâmetros posicionais (?).
+	var conn orm.Queryer = db
+	if mysql {
+		conn = orm.Positional(db)
+	}
+	server := http.Server{Addr: addr, Handler: routes(conn, dialect), ReadHeaderTimeout: 5 * time.Second}
 	log.Printf("CMS em http://%s/articles", server.Addr)
 	return server.ListenAndServe()
 }

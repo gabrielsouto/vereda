@@ -11,5 +11,15 @@ services:
     volumes:
       - sqlserver-data:/var/opt/mssql
 
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${VEREDA_MYSQL_ROOT_PASSWORD:?Execute scripts/mysql-local.ps1}
+    ports:
+      - "127.0.0.1:13306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+
 volumes:
   sqlserver-data:
+  mysql-data:

@@ -3,7 +3,7 @@
 //	go run ./cmd/bake all tags          # lê o esquema do SQLite da demonstração
 //	go run ./cmd/bake all tags -force   # sobrescreve arquivos existentes
 //
-// Com CMS_SQLSERVER_DSN definido, o esquema vem do SQL Server.
+// Com CMS_SQLSERVER_DSN ou CMS_MYSQL_DSN definido, o esquema vem do SQL Server ou do MySQL.
 // O gerador fica no framework (example.org/vereda/bake); este comando só abre a
 // conexão com os drivers da aplicação e grava os arquivos.
 package main
@@ -19,6 +19,7 @@ import (
 
 	"example.org/vereda-cms/data"
 	"example.org/vereda/bake"
+	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/microsoft/go-mssqldb"
 )
 
@@ -51,6 +52,9 @@ func run(args []string) error {
 	if dsn := os.Getenv("CMS_SQLSERVER_DSN"); dsn != "" {
 		db, err = sql.Open("sqlserver", dsn)
 		dialect = "sqlserver"
+	} else if dsn := os.Getenv("CMS_MYSQL_DSN"); dsn != "" {
+		db, err = sql.Open("mysql", dsn)
+		dialect = "mysql"
 	} else {
 		db, err = data.Demo(ctx)
 	}

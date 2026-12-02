@@ -30,6 +30,8 @@ function Invoke-LabSql([string] $database, [string] $batch) {
 }
 
 $env:VEREDA_SA_PASSWORD = Get-LabPassword 'sa'
+# O compose exige as senhas de todos os serviços, mesmo subindo só o SQL Server.
+$env:VEREDA_MYSQL_ROOT_PASSWORD = Get-LabPassword 'mysql_root'
 try {
     docker compose -f $compose up -d sqlserver
     if ($LASTEXITCODE -ne 0) { throw 'Falha ao iniciar SQL Server.' }
@@ -82,6 +84,9 @@ SELECT CAST(SERVERPROPERTY('Edition') AS varchar(80)) AS edition,
     # Salt fixo do CakePHP de referência. O Cake assina o cookie csrfToken com ele;
     # um salt novo a cada início invalida o cookie que o navegador já guardou.
     $env:SECURITY_SALT = Get-LabPassword 'cake_salt'
+    # Na mesma sessão, a conexão do MySQL teria prioridade no CakePHP.
+    Remove-Item Env:CMS_MYSQL_DSN, Env:CMS_MYSQL_URL -ErrorAction SilentlyContinue
 } finally {
     Remove-Item Env:VEREDA_SA_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:VEREDA_MYSQL_ROOT_PASSWORD -ErrorAction SilentlyContinue
 }

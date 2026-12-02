@@ -1,17 +1,31 @@
 <?php
 declare(strict_types=1);
 
+use Cake\Database\Driver\Mysql;
 use Cake\Database\Driver\Sqlserver;
 
-// Configuração exclusiva para o contêiner de desenvolvimento do Vereda.
-$dsn = parse_url((string)getenv('CMS_SQLSERVER_DSN'));
-parse_str($dsn['query'], $options);
+// Configuração exclusiva para os contêineres de desenvolvimento do Vereda.
+// CMS_MYSQL_URL (scripts/mysql-local.ps1) escolhe o MySQL; sem ela, vale
+// CMS_SQLSERVER_DSN (scripts/sqlserver-local.ps1).
 $benchmark = getenv('VEREDA_BENCH_APP');
+$mysql = getenv('CMS_MYSQL_URL');
 
-return [
-    'debug' => false,
-    'Security' => ['salt' => getenv('SECURITY_SALT')],
-    'Datasources' => ['default' => [
+if ($mysql) {
+    $url = parse_url($mysql);
+    $datasource = [
+        'driver' => Mysql::class,
+        'host' => $url['host'],
+        'port' => $url['port'],
+        'username' => $url['user'],
+        'password' => $url['pass'],
+        'database' => ltrim($url['path'], '/'),
+        'encoding' => 'utf8mb4',
+        'log' => !$benchmark,
+    ];
+} else {
+    $dsn = parse_url((string)getenv('CMS_SQLSERVER_DSN'));
+    parse_str($dsn['query'], $options);
+    $datasource = [
         'driver' => Sqlserver::class,
         'host' => $dsn['host'],
         'port' => $dsn['port'],
@@ -24,5 +38,14 @@ return [
         'app' => $benchmark ?: null,
         'connectionPooling' => $benchmark ? '1' : null,
         'log' => !$benchmark,
-    ]],
+    ];
+}
+
+return [
+    'debug' => false,
+    'Security' => ['salt' => getenv('SECURITY_SALT')],
+    'Datasources' => ['default' => $datasource],
+    // O cache de esquema usa o nome da conexão; um prefixo por banco evita que o
+    // servidor do MySQL leia o esquema guardado pelo do SQL Server, e vice-versa.
+    'Cache' => ['_cake_model_' => ['prefix' => ($mysql ? 'mysql' : 'sqlserver') . '_cake_model_']],
 ];

@@ -61,7 +61,7 @@ func (t Table) DisplayField() string {
 	return "id"
 }
 
-// Introspect lê o esquema da tabela. dialect é "sqlite" ou "sqlserver".
+// Introspect lê o esquema da tabela. dialect é "sqlite", "sqlserver" ou "mysql".
 func Introspect(ctx context.Context, db *sql.DB, dialect, table string) (Table, error) {
 	if !regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(table) {
 		return Table{}, fmt.Errorf("bake: nome de tabela inválido %q", table)
@@ -72,6 +72,8 @@ func Introspect(ctx context.Context, db *sql.DB, dialect, table string) (Table, 
 		s = sqliteReader{db}
 	case "sqlserver":
 		s = sqlserverReader{db}
+	case "mysql":
+		s = mysqlReader{db}
 	default:
 		return Table{}, fmt.Errorf("bake: dialeto desconhecido %q", dialect)
 	}
@@ -292,4 +294,61 @@ func stringList(ctx context.Context, db *sql.DB, query string) ([]string, error)
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+type mysqlReader struct{ db *sql.DB }
+
+func (r mysqlReader) columns(ctx context.Context, table string) ([]Column, error) {
+	rows, err := r.db.QueryContext(ctx, `
+SELECT c.COLUMN_NAME, c.DATA_TYPE, c.IS_NULLABLE = 'NO', COALESCE(c.CHARACTER_MAXIMUM_LENGTH, 0), c.COLUMN_KEY = 'PRI',
+       EXISTS (SELECT 1 FROM information_schema.STATISTICS s
+               WHERE s.TABLE_SCHEMA = c.TABLE_SCHEMA AND s.TABLE_NAME = c.TABLE_NAME AND s.COLUMN_NAME = c.COLUMN_NAME
+                 AND s.NON_UNIQUE = 0 AND s.INDEX_NAME <> 'PRIMARY'
+                 AND (SELECT COUNT(*) FROM information_schema.STATISTICS x
+                      WHERE x.TABLE_SCHEMA = s.TABLE_SCHEMA AND x.TABLE_NAME = s.TABLE_NAME AND x.INDEX_NAME = s.INDEX_NAME) = 1)
+FROM information_schema.COLUMNS c
+WHERE c.TABLE_SCHEMA = DATABASE() AND c.TABLE_NAME = ?
+ORDER BY c.ORDINAL_POSITION`, table)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var cols []Column
+	for rows.Next() {
+		var c Column
+		var typ string
+		if err := rows.Scan(&c.Name, &typ, &c.NotNull, &c.MaxLength, &c.PrimaryKey, &c.Unique); err != nil {
+			return nil, err
+		}
+		c.Kind = kindOf(typ)
+		if c.Kind != "string" {
+			c.MaxLength = 0
+		}
+		cols = append(cols, c)
+	}
+	return cols, rows.Err()
+}
+
+func (r mysqlReader) foreignKeys(ctx context.Context, table string) ([]BelongsTo, error) {
+	rows, err := r.db.QueryContext(ctx, `
+SELECT COLUMN_NAME, REFERENCED_TABLE_NAME FROM information_schema.KEY_COLUMN_USAGE
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND REFERENCED_TABLE_NAME IS NOT NULL
+ORDER BY ORDINAL_POSITION`, table)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BelongsTo
+	for rows.Next() {
+		var b BelongsTo
+		if err := rows.Scan(&b.Column, &b.Target); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+func (r mysqlReader) tables(ctx context.Context) ([]string, error) {
+	return stringList(ctx, r.db, `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'vereda_migrations' ORDER BY TABLE_NAME`)
 }

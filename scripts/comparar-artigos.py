@@ -332,13 +332,19 @@ def mesmo_json(a, b):
     return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 
+SERVIDOR = "sqlserver"  # trocado por --banco
+
+
 def sqlcmd_sa(banco, sql):
-    """Executa SQL como sa dentro do contêiner do laboratório."""
-    subprocess.run(
-        ["docker", "exec", "-i", "vereda-sqlserver-1", "sh", "-c",
-         "export SQLCMDPASSWORD=$MSSQL_SA_PASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -U sa -S localhost -C -b -d " + banco],
-        input=sql.encode("utf-8"), check=True, stdout=subprocess.DEVNULL,
-    )
+    """Executa SQL como administrador dentro do contêiner do laboratório (sa ou root)."""
+    if SERVIDOR == "mysql":
+        comando = "export MYSQL_PWD=$MYSQL_ROOT_PASSWORD; exec mysql -uroot -h127.0.0.1 " + banco
+        conteiner = "vereda-mysql-1"
+    else:
+        comando = "export SQLCMDPASSWORD=$MSSQL_SA_PASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -U sa -S localhost -C -b -d " + banco
+        conteiner = "vereda-sqlserver-1"
+    subprocess.run(["docker", "exec", "-i", conteiner, "sh", "-c", comando],
+                   input=sql.encode("utf-8"), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 OBRIGATORIO = {"_required": "Campo obrigatório"}
@@ -590,7 +596,10 @@ parser.add_argument("--crud", action="store_true",
                     help="Compara edição e exclusão pelo navegador; restaura os dados ao final")
 parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
+parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver",
+                    help="Banco dos servidores comparados, usado para restaurar os dados ao final")
 args = parser.parse_args()
+SERVIDOR = args.banco
 portas = [("Go", args.go), ("CakePHP", args.cake)]
 
 esperado = []
