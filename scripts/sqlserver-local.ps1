@@ -87,6 +87,8 @@ SELECT CAST(SERVERPROPERTY('Edition') AS varchar(80)) AS edition,
     # Salt fixo do CakePHP de referência. O Cake assina o cookie csrfToken com ele;
     # um salt novo a cada início invalida o cookie que o navegador já guardou.
     $env:SECURITY_SALT = Get-LabPassword 'cake_salt'
+    # Chave da sessão do Go: fixa, para o login sobreviver a reinícios do servidor.
+    $env:SESSION_KEY = Get-LabPassword 'session_key'
     # Na mesma sessão, a conexão do MySQL teria prioridade no CakePHP.
     Remove-Item Env:CMS_MYSQL_DSN, Env:CMS_MYSQL_URL -ErrorAction SilentlyContinue
 } finally {

@@ -10,6 +10,7 @@
     <title><?= h($this->fetch('title')) ?> · CMS</title>
 </head>
 <body>
+    <?php if ($this->Identity->isLoggedIn()): ?><p class="session">Logado como <?= h($this->Identity->get('email')) ?> · <?= $this->Html->link('Sair', ['controller' => 'Users', 'action' => 'logout']) ?></p><?php else: ?><p class="session"><?= $this->Html->link('Entrar', ['controller' => 'Users', 'action' => 'login']) ?></p><?php endif; ?>
     <main><?= $this->Flash->render() ?><?= $this->fetch('content') ?></main>
 </body>
 </html>

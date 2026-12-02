@@ -10,7 +10,6 @@ class Article extends Entity
     // id e slug não podem vir do corpo da requisição.
     protected array $_accessible = [
         'title' => true,
-        'user_id' => true,
         'tag_string' => true,
     ];
 

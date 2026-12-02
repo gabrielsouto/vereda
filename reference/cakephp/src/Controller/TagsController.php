@@ -11,6 +11,15 @@ namespace App\Controller;
 class TagsController extends AppController
 {
     /**
+     * Ajuste depois do bake: listar e ver tags não exige login.
+     */
+    public function beforeFilter(\Cake\Event\EventInterface $event): void
+    {
+        parent::beforeFilter($event);
+        $this->Authentication->allowUnauthenticated(['index', 'view']);
+    }
+
+    /**
      * Index method
      *
      * @return \Cake\Http\Response|null|void Renders view

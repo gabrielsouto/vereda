@@ -67,11 +67,16 @@ func (a Auth[I]) Middleware(next http.Handler) http.Handler {
 }
 
 // Require exige login, como uma action fora de allowUnauthenticated(): sem
-// identidade, redireciona ao login com ?redirect= para voltar depois.
+// identidade, redireciona ao login. Como no Cake, só um GET leva ?redirect=
+// para voltar depois; um POST perderia o corpo de qualquer forma.
 func (a Auth[I]) Require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := Identity[I](r.Context()); !ok {
-			http.Redirect(w, r, a.LoginURL+"?redirect="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
+			target := a.LoginURL
+			if r.Method == http.MethodGet {
+				target += "?redirect=" + url.QueryEscape(r.URL.RequestURI())
+			}
+			http.Redirect(w, r, target, http.StatusFound)
 			return
 		}
 		next.ServeHTTP(w, r)

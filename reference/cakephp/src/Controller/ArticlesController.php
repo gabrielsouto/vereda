@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use Cake\Event\EventInterface;
 use Cake\Http\Exception\NotFoundException;
 use Cake\Http\Response;
 use Cake\View\JsonView;
@@ -19,6 +20,13 @@ class ArticlesController extends AppController
     ];
 
     protected array $paginate = ['limit' => 20, 'maxLimit' => 100];
+
+    public function beforeFilter(EventInterface $event): void
+    {
+        parent::beforeFilter($event);
+        // A leitura é aberta; criar, editar e excluir exigem login.
+        $this->Authentication->allowUnauthenticated(['index', 'view', 'tags']);
+    }
 
     /**
      * Accept: application/json escolhe JsonView; os demais pedidos recebem o
@@ -94,6 +102,8 @@ class ArticlesController extends AppController
 
         if ($this->request->is('post')) {
             $article = $this->Articles->patchEntity($article, $this->request->getData());
+            // O autor é o usuário logado, como no capítulo de autenticação do tutorial.
+            $article->user_id = $this->request->getAttribute('identity')->getIdentifier();
             if ($this->Articles->save($article)) {
                 if (!$api) {
                     $this->Flash->success('Artigo salvo.');
@@ -123,10 +133,7 @@ class ArticlesController extends AppController
             $this->Flash->error('Não foi possível salvar o artigo.');
         }
 
-        $users = $this->Articles->Users->find('list', keyField: 'id', valueField: 'email')
-            ->orderBy(['Users.email' => 'ASC'])
-            ->all();
-        $this->set(compact('article', 'users'));
+        $this->set(compact('article'));
 
         return null;
     }
@@ -137,6 +144,8 @@ class ArticlesController extends AppController
     public function edit(string $slug): ?Response
     {
         $article = $this->Articles->findBySlug($slug)->contain(['Tags'])->firstOrFail();
+        // A ArticlePolicy: só o autor edita (ForbiddenException, 403, para os outros).
+        $this->Authorization->authorize($article);
         if ($this->request->is(['post', 'put'])) {
             $this->Articles->patchEntity($article, $this->request->getData());
             if ($this->Articles->save($article)) {
@@ -147,10 +156,7 @@ class ArticlesController extends AppController
             $this->Flash->error('Não foi possível atualizar o artigo.');
         }
 
-        $users = $this->Articles->Users->find('list', keyField: 'id', valueField: 'email')
-            ->orderBy(['Users.email' => 'ASC'])
-            ->all();
-        $this->set(compact('article', 'users'));
+        $this->set(compact('article'));
 
         return null;
     }
@@ -162,6 +168,7 @@ class ArticlesController extends AppController
     {
         $this->request->allowMethod(['post', 'delete']);
         $article = $this->Articles->findBySlug($slug)->firstOrFail();
+        $this->Authorization->authorize($article);
         if ($this->Articles->delete($article)) {
             $this->Flash->success('O artigo ' . $article->title . ' foi excluído.');
         }

@@ -81,6 +81,8 @@ CREATE TABLE IF NOT EXISTS $database.vereda_migrations (name VARCHAR(191) NOT NU
     $env:CMS_MYSQL_DSN = "vereda_app:${app}@tcp(127.0.0.1:13306)/${database}?parseTime=true"
     $env:CMS_MYSQL_URL = "mysql://vereda_app:${app}@127.0.0.1:13306/$database"
     $env:SECURITY_SALT = Get-LabPassword 'cake_salt'
+    # Chave da sessão do Go: fixa, para o login sobreviver a reinícios do servidor.
+    $env:SESSION_KEY = Get-LabPassword 'session_key'
 } finally {
     Remove-Item Env:VEREDA_SA_PASSWORD -ErrorAction SilentlyContinue
     Remove-Item Env:VEREDA_MYSQL_ROOT_PASSWORD -ErrorAction SilentlyContinue

@@ -429,7 +429,7 @@ go -C examples/cms run .
 O CakePHP lê `CMS_MYSQL_URL` no `app_local.php` e usa o driver `Mysql`; sem ela, continua no SQL Server. Para a referência, inicie o PHP com `-d extension=pdo_mysql` (porta 8766 no laboratório) e compare:
 
 ```powershell
-python scripts/comparar-artigos.py --go 8082 --cake 8766 --banco mysql --detalhe --html --escrita --formulario --crud --tags --bake
+python scripts/comparar-artigos.py --go 8082 --cake 8766 --banco mysql --detalhe --html --escrita --formulario --crud --tags --bake --auth
 ```
 
 **O que mudou no framework.**
@@ -448,6 +448,37 @@ python scripts/comparar-artigos.py --go 8082 --cake 8766 --banco mysql --detalhe
 - **Uma conexão por sessão.** O script do SQL Server apaga `CMS_MYSQL_DSN` e `CMS_MYSQL_URL` da sessão, e o do MySQL apaga `CMS_SQLSERVER_DSN`.
 - **Cache de esquema do Cake.** O Cake guarda o esquema pelo nome da conexão, e os dois servidores de referência usam a mesma cópia do esqueleto. O `app_local.php` dá ao cache um prefixo por banco (`mysql_cake_model_`, `sqlserver_cake_model_`).
 
+## Login e autorização
+
+Os capítulos de autenticação e autorização do tutorial também foram feitos. Ler continua aberto. Criar, editar e excluir exigem login, e só o autor edita ou exclui o próprio artigo.
+
+**Para entrar no laboratório,** use `lia@example.org` (autora de "Primeira pauta" e "Notas de campo") ou `rui@example.org` (autor de "Mapa da feira"). Os dois têm a senha de laboratório `vereda-lab`, gravada como hash bcrypt pelas migrações `004_users_password.sql` dos três bancos.
+
+| CakePHP 5.4.5 (plugins Authentication 3.3 e Authorization 3.5) | Vereda |
+| --- | --- |
+| `AuthenticationMiddleware` com os autenticadores Session e Form | `web.Auth.Middleware`, que lê a sessão e põe o usuário no contexto |
+| `allowUnauthenticated(['index', 'view', 'tags'])`; as demais actions exigem login | `protect(...)` nas rotas de escrita, com `web.Auth.Require` |
+| `unauthenticatedRedirect` com `queryParam => 'redirect'` | `/users/login?redirect=/articles/add`. Como no Cake, só um `GET` leva o `redirect` |
+| `UsersController::login()` com `getResult()` e `getLoginRedirect()` | `UsersController.Login`, com `web.SafeRedirect`, que só aceita caminhos locais |
+| `DefaultPasswordHasher` (`password_hash` do PHP) | `auth.CheckPassword` (bcrypt), que lê os hashes `$2y$` gravados pelo PHP |
+| `$article->user_id = $this->request->getAttribute('identity')->getIdentifier()` | `web.Identity[entity.User](ctx)` em `Add` |
+| `ArticlePolicy::canEdit()` e `canDelete()` com `$this->Authorization->authorize($article)` | `ArticlesController.owned`, que devolve `web.ErrForbidden` (403) |
+| `$this->Identity->get('email')` no layout | `{{identity}}` no layout |
+
+**A sessão é um cookie assinado.** O Cake guarda a identidade na sessão do PHP. O Go não tem sessão na biblioteca padrão, então o `web.Auth` grava um cookie `HttpOnly` com o id do usuário e a hora do login, assinado com HMAC-SHA256. Um cookie alterado vale como anônimo, e a sessão vence em 8 horas. A chave vem de `SESSION_KEY`, que os scripts de preparação guardam em `%LOCALAPPDATA%\Vereda`. Sem ela, o servidor sorteia uma chave a cada início. Um banco fora do ar responde `500`, e não "deslogado".
+
+**O autor saiu do formulário e da API.** `user_id` deixou o `$_accessible` (no Go, o `ArticleInput`), e o autor é sempre o usuário logado. Um `user_id` no corpo é ignorado, inclusive na edição. O bake também protege a criação, a edição e a exclusão das tabelas que gera. No Cake, o `TagsController` gerado ganhou `allowUnauthenticated(['index', 'view'])`.
+
+**Duas decisões que divergem do comportamento padrão do Cake.**
+- **Senha depois de um login inválido.** O `FormHelper` devolve a senha digitada ao formulário. Na referência, `'value' => ''` a deixa vazia, como no Go.
+- **Ordem dos middlewares.** O `AuthorizationMiddleware` usa `requireAuthorizationCheck => false`. Assim, só `edit` e `delete` de artigos consultam a política, e as outras actions não precisam chamar `skipAuthorization()`.
+
+**A comparação, com `--auth`, e as outras seções com login.**
+- **Rotas protegidas.** As telas de criação e edição de artigos e a criação de tags redirecionam para o login com o `?redirect=` certo nas duas versões. A API, sem sessão, vai para `/users/login` sem `redirect`.
+- **Login.** O login inválido deu o mesmo formulário e o mesmo Flash. O válido voltou para `/articles/add`, o layout mostrou "Logado como lia@example.org", e o logout encerrou a sessão.
+- **Autoria.** Logada como lia, uma das aplicações recebeu `403` ao abrir a edição, editar e excluir "Mapa da feira", que é de rui. A outra também.
+- **Seções anteriores.** As seções de escrita entram como lia, e a edição de "Mapa da feira" entra como rui. A comparação completa passou no SQL Server e no MySQL.
+
 ## Onde editar
 
 | Parte | Responsabilidade |
@@ -456,6 +487,7 @@ python scripts/comparar-artigos.py --go 8082 --cake 8766 --banco mysql --detalhe
 | [Framework HTTP](web/json.go) | Passar o contexto e a query string da requisição à action, decodificar o corpo JSON e escrever a resposta com o status certo. |
 | [Framework de validação](validation/validation.go) | Guardar erros no formato do Cake e registrar presença, `null` e tipo de cada campo de entrada. |
 | [Framework de texto](text/slug.go) | Gerar slugs como `Text::slug()`. |
+| [Senhas](auth/password.go) e [sessão e login](web/auth.go) | Conferir senhas bcrypt, assinar a sessão, exigir login e responder 403. |
 | [Gerador](bake) e [comando bake](examples/cms/cmd/bake/main.go) | Ler o esquema e gerar o CRUD de uma tabela. |
 | [Rotas do CMS](examples/cms/routes.go) e [controller](examples/cms/controller/articles.go) | Ligar o caminho à action e escolher a leitura. |
 | [Table do CMS](examples/cms/model/table/articles.go) e [entidades](examples/cms/model/entity/article.go) | Declarar a associação, mapear cada coluna e escrever validação, regras e slug. Regras de consulta próprias dos artigos também pertencem à Table. |
@@ -523,7 +555,7 @@ $dll = "$env:LOCALAPPDATA/Vereda/php-drivers512/Windows/php_pdo_sqlsrv_82_ts_x64
 Com as duas aplicações em execução, rode na raiz:
 
 ```powershell
-python scripts/comparar-artigos.py --detalhe --html --escrita --formulario --crud --tags --bake
+python scripts/comparar-artigos.py --detalhe --html --escrita --formulario --crud --tags --bake --auth
 ```
 
 Com `--escrita`, o comparador envia sete corpos inválidos às duas aplicações e exige o mesmo `422` com os mesmos erros. Depois, cada aplicação cria um artigo. A outra lê esse artigo pelo slug e recusa o mesmo título com `_isUnique`. Ao final, o comparador apaga os dois artigos como `sa`, pelo `docker exec`, e o banco volta aos três artigos fictícios.

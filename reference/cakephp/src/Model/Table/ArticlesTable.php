@@ -33,10 +33,7 @@ class ArticlesTable extends Table
             ->minLength('title', 10, 'O título precisa de pelo menos 10 caracteres')
             ->maxLength('title', 200, 'O título pode ter no máximo 200 caracteres');
 
-        $validator
-            ->requirePresence('user_id', 'create', 'Campo obrigatório')
-            ->notEmptyString('user_id', 'Informe o autor')
-            ->integer('user_id', 'Informe um número inteiro');
+        // user_id não vem do formulário: o controller usa o usuário logado.
 
         return $validator;
     }

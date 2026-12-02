@@ -11,15 +11,30 @@ from urllib.parse import quote, urlencode, urlparse
 from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, Request, build_opener, urlopen
 
 
+LIA, RUI = "lia@example.org", "rui@example.org"
+SENHA = "vereda-lab"  # senha de laboratório das migrações 004
+SESSOES = {}
+
+
+def sessao(porta, email=LIA):
+    """Um navegador já logado, reaproveitado entre as chamadas à API."""
+    if (porta, email) not in SESSOES:
+        SESSOES[(porta, email)] = Navegador(porta, email)
+    return SESSOES[(porta, email)]
+
+
 def chamar(porta, caminho="/articles", status=200, corpo=None):
-    """Faz a requisição e devolve (JSON, cabeçalhos). POST quando há corpo."""
+    """Faz a requisição e devolve (JSON, cabeçalhos). POST quando há corpo, com o
+    login de lia@example.org: a criação exige usuário logado e o autor é ele."""
     dados = None if corpo is None else corpo.encode("utf-8")
     pedido = Request(f"http://127.0.0.1:{porta}{caminho}", data=dados, method="GET" if dados is None else "POST")
     pedido.add_header("Accept", "application/json")
+    abrir = urlopen
     if dados is not None:
         pedido.add_header("Content-Type", "application/json")
+        abrir = sessao(porta).abrir
     try:
-        resposta = urlopen(pedido, timeout=15)
+        resposta = abrir(pedido, timeout=15)
     except HTTPError as erro:
         resposta = erro
     with resposta:
@@ -165,9 +180,17 @@ class Navegador:
     """Um cliente com cookies próprios, que não segue redirects e envia os
     cabeçalhos Sec-Fetch-Site e Origin de um navegador."""
 
-    def __init__(self, porta):
+    def __init__(self, porta, email=None):
         self.porta = porta
         self.abrir = build_opener(HTTPCookieProcessor(CookieJar()), SemRedirect).open
+        if email:
+            self.entrar(email)
+
+    def entrar(self, email, senha=SENHA):
+        status, cab, _ = self.enviar({"email": email, "password": senha}, caminho="/users/login")
+        if status != 302:
+            raise SystemExit(f"Login de {email} na porta {self.porta}: HTTP {status}")
+        return cab
 
     def pedir(self, caminho, campos=None, site="same-origin"):
         dados = None if campos is None else urlencode(campos, doseq=True).encode()
@@ -207,17 +230,16 @@ def itens(corpo):
 
 
 FORMULARIOS_INVALIDOS = [
-    ("campos vazios", {"title": "", "user_id": ""}),
+    ("título vazio", {"title": ""}),
     ("campos ausentes", {}),
-    ("título curto com aspas", {"title": 'Nota "x"', "user_id": "9"}),
-    ("slug repetido", {"title": "Mapa da Feira!", "user_id": "7"}),
-    ("autor inválido", {"title": "Roteiro da Água", "user_id": "sete"}),
-    ("autor inexistente", {"title": "Roteiro da Água", "user_id": "99"}),
+    ("título curto com aspas", {"title": 'Nota "x"', "tag_string": "go"}),
+    ("slug repetido", {"title": "Mapa da Feira!"}),
+    ("user_id no corpo é ignorado", {"title": "Curto", "user_id": "99"}),
 ]
 
 
 def comparar_formulario(portas):
-    navegadores = [Navegador(porta) for _, porta in portas]
+    navegadores = [Navegador(porta, LIA) for _, porta in portas]
     vazios = [n.formulario()[0] for n in navegadores]
     if vazios[0] != vazios[1]:
         raise SystemExit(f"Formulário vazio divergente:\nGo {vazios[0]!r}\nCakePHP {vazios[1]!r}")
@@ -268,13 +290,13 @@ def comparar_formulario(portas):
 
 def comparar_crud(portas):
     """Edição e exclusão pelo navegador, alternando a aplicação que escreve e a que confere."""
-    navegadores = [Navegador(porta) for _, porta in portas]
+    navegadores = [Navegador(porta, RUI) for _, porta in portas]  # autor de "Mapa da feira"
     original = consultar(portas[0][1], "/articles/mapa-da-feira")
 
     telas = [n.formulario("/articles/edit/mapa-da-feira")[0] for n in navegadores]
     if telas[0] != telas[1]:
         raise SystemExit(f"Tela de edição divergente:\nGo {telas[0]!r}\nCakePHP {telas[1]!r}")
-    invalidos = [n.enviar({"title": "Curto", "user_id": "9"}, caminho="/articles/edit/mapa-da-feira") for n in navegadores]
+    invalidos = [n.enviar({"title": "Curto"}, caminho="/articles/edit/mapa-da-feira") for n in navegadores]
     a, b = (itens(r[2]) for r in invalidos)
     if [r[0] for r in invalidos] != [200, 200] or a != b:
         raise SystemExit(f"Edição inválida divergente:\nGo {a!r}\nCakePHP {b!r}")
@@ -282,10 +304,11 @@ def comparar_crud(portas):
     try:
         # O Go edita e as duas leem; depois o Cake desfaz e as duas leem de novo.
         for (nome, _), n, titulo, autor in [
-            (portas[0], navegadores[0], "Mapa da feira de sábado", "7"),
+            (portas[0], navegadores[0], "Mapa da feira de sábado", "9"),
             (portas[1], navegadores[1], original["title"], str(original["user_id"])),
         ]:
-            status, cabecalhos, _ = n.enviar({"title": titulo, "user_id": autor}, caminho="/articles/edit/mapa-da-feira")
+            # O user_id do corpo é ignorado: o autor continua rui (9).
+            status, cabecalhos, _ = n.enviar({"title": titulo, "user_id": "7"}, caminho="/articles/edit/mapa-da-feira")
             if status != 302 or urlparse(cabecalhos.get("Location", "")).path != "/articles":
                 raise SystemExit(f"{nome}: edição válida recebeu HTTP {status}")
             lidos = [consultar(porta, "/articles/mapa-da-feira") for _, porta in portas]
@@ -295,7 +318,21 @@ def comparar_crud(portas):
         sqlcmd_sa("vereda_cms", "UPDATE articles SET title = N'Mapa da feira', user_id = 9 WHERE slug = N'mapa-da-feira';")
     print("Go e CakePHP: tela de edição e erro iguais; a edição feita por um aparece igual no outro, e o slug não muda.")
 
+    # Quem não é o autor recebe 403 na tela, no envio e na exclusão.
+    for n in [Navegador(porta, LIA) for _, porta in portas]:
+        for obtido, caso in [
+            (n.pedir("/articles/edit/mapa-da-feira")[0], "tela de edição"),
+            (n.enviar({"title": "Tentativa de outro autor"}, caminho="/articles/edit/mapa-da-feira", tela="/articles")[0], "edição"),
+            (n.enviar({}, caminho="/articles/delete/mapa-da-feira", tela="/articles")[0], "exclusão"),
+        ]:
+            if obtido != 403:
+                raise SystemExit(f"Porta {n.porta}: {caso} de outro autor recebeu HTTP {obtido}, esperava 403")
+    if consultar(portas[0][1], "/articles/mapa-da-feira")["title"] != "Mapa da feira":
+        raise SystemExit("O artigo de outro autor mudou")
+    print("Go e CakePHP: quem não é o autor recebe 403 ao abrir a edição, ao editar e ao excluir.")
+
     # Exclusão: cada aplicação apaga um artigo criado pela API da outra.
+    navegadores = [Navegador(porta, LIA) for _, porta in portas]
     criados = []
     try:
         for (nome, porta), n, (_, outra) in zip(portas, navegadores, reversed(portas)):
@@ -351,18 +388,14 @@ OBRIGATORIO = {"_required": "Campo obrigatório"}
 
 # Corpo enviado e resposta 422 esperada. Nenhum destes casos grava no banco.
 INVALIDOS = [
-    ("sem campos", {}, {"title": OBRIGATORIO, "user_id": OBRIGATORIO}),
-    ("título vazio e autor nulo", {"title": "", "user_id": None},
-     {"title": {"_empty": "Informe o título"}, "user_id": {"_empty": "Informe o autor"}}),
+    ("sem campos", {}, {"title": OBRIGATORIO}),
+    ("título vazio", {"title": ""}, {"title": {"_empty": "Informe o título"}}),
     ("título curto", {"title": "Nota", "user_id": 9},
      {"title": {"minLength": "O título precisa de pelo menos 10 caracteres"}}),
-    ("título longo", {"title": "á" * 201, "user_id": 9},
+    ("título longo", {"title": "á" * 201},
      {"title": {"maxLength": "O título pode ter no máximo 200 caracteres"}}),
-    ("tipos errados", {"title": ["x"], "user_id": "nove"},
-     {"title": {"scalar": "Informe um texto"}, "user_id": {"integer": "Informe um número inteiro"}}),
-    ("autor inexistente", {"title": "Roteiro da Água", "user_id": 99},
-     {"user_id": {"_existsIn": "Autor inexistente"}}),
-    ("slug repetido", {"title": "Mapa da Feira!", "user_id": 7},
+    ("tipo errado", {"title": ["x"]}, {"title": {"scalar": "Informe um texto"}}),
+    ("slug repetido", {"title": "Mapa da Feira!"},
      {"slug": {"_isUnique": "Já existe um artigo com este slug"}}),
 ]
 
@@ -391,7 +424,7 @@ def comparar_tags(portas):
             raise SystemExit(f"Lista por tag divergente em {caminho}:" + chr(10) + f"Go {respostas[0]!r}" + chr(10) + f"CakePHP {respostas[1]!r}")
     comparar_html(portas, [(c, NAVEGADOR, 200) for c in caminhos] + [("/articles/primeira-pauta", NAVEGADOR, 200)])
     # O formulário se compara pelo conteúdo: o FormHelper acrescenta atributos de validação do navegador.
-    telas = [Navegador(porta).formulario("/articles/edit/primeira-pauta")[0] for _, porta in portas]
+    telas = [Navegador(porta, LIA).formulario("/articles/edit/primeira-pauta")[0] for _, porta in portas]
     if telas[0] != telas[1] or ("input", "tag_string", "text", "cakephp, go", False) not in telas[0]:
         raise SystemExit(f"Formulário com tags divergente: {telas!r}")
 
@@ -407,7 +440,7 @@ def comparar_tags(portas):
             raise SystemExit(f"Tags da criação divergentes: {artigo!r}")
 
         # O Cake edita as tags pelo formulário, inclusive reaproveitando "novas ideias"; o Go lê igual.
-        cake = Navegador(portas[1][1])
+        cake = Navegador(portas[1][1], LIA)
         for tag_string, esperado in [("Novas ideias, cakephp", ["cakephp", "novas ideias"]), ("", [])]:
             status, _, _ = cake.enviar({"tag_string": tag_string}, caminho=f"/articles/edit/{slug}")
             lidos = [consultar(porta, f"/articles/{slug}") for _, porta in portas]
@@ -465,7 +498,7 @@ def flashes(corpo):
 
 def comparar_bake(portas):
     """CRUD de Tags gerado pelo Bake do Cake e pelo bake do Vereda, pelo navegador."""
-    navegadores = [Navegador(porta) for _, porta in portas]
+    navegadores = [Navegador(porta, LIA) for _, porta in portas]
 
     def iguais(caso, respostas, extrair):
         a, b = (extrair(r) for r in respostas)
@@ -529,6 +562,67 @@ def comparar_bake(portas):
     print("Go e CakePHP: tag criada por um é vista, editada e excluída pelo outro; 404 para id inexistente.")
 
 
+def caminho_de(cabecalhos):
+    u = urlparse(cabecalhos.get("Location", ""))
+    return u.path + ("?" + u.query if u.query else "")
+
+
+def comparar_auth(portas):
+    """Login, logout e redirecionamentos do plugin Authentication e do web.Auth."""
+    anonimos = [Navegador(porta) for _, porta in portas]
+    for metodo, caminho, esperado in [
+        ("GET", "/articles/add", "/users/login?redirect=%2Farticles%2Fadd"),
+        ("GET", "/articles/edit/primeira-pauta", "/users/login?redirect=%2Farticles%2Fedit%2Fprimeira-pauta"),
+        ("GET", "/tags/add", "/users/login?redirect=%2Ftags%2Fadd"),
+    ]:
+        for n in anonimos:
+            status, cab, _ = n.pedir(caminho)
+            if status != 302 or caminho_de(cab) != esperado:
+                raise SystemExit(f"Porta {n.porta}: {caminho} sem login deu HTTP {status} {cab.get('Location')!r}")
+    # A API sem sessão também vai para o login; num POST, sem ?redirect=, como no Cake.
+    for _, porta in portas:
+        pedido = Request(f"http://127.0.0.1:{porta}/articles", data=b'{"title": "Sem login aqui"}', method="POST")
+        pedido.add_header("Content-Type", "application/json")
+        pedido.add_header("Accept", "application/json")
+        try:
+            resposta = build_opener(SemRedirect).open(pedido, timeout=15)
+        except HTTPError as erro:
+            resposta = erro
+        if resposta.status != 302 or caminho_de(resposta.headers) != "/users/login":
+            raise SystemExit(f"Porta {porta}: POST /articles sem login deu HTTP {resposta.status}")
+
+    telas = [n.formulario("/users/login?redirect=%2Farticles%2Fadd")[0] for n in anonimos]
+    if telas[0] != telas[1]:
+        raise SystemExit(f"Tela de login divergente:" + chr(10) + f"Go {telas[0]!r}" + chr(10) + f"CakePHP {telas[1]!r}")
+    erradas = [n.enviar({"email": LIA, "password": "errada"}, caminho="/users/login") for n in anonimos]
+    a, b = (itens(r[2]) for r in erradas)
+    if [r[0] for r in erradas] != [200, 200] or a != b or ("texto", "message error", None, "E-mail ou senha inválidos.") not in a:
+        raise SystemExit(f"Login inválido divergente:" + chr(10) + f"Go {erradas[0][0]} {a!r}" + chr(10) + f"CakePHP {erradas[1][0]} {b!r}")
+    if any("errada" in r[2] for r in erradas):
+        raise SystemExit("A senha digitada voltou para a página")
+
+    for n in anonimos:
+        status, cab, _ = n.enviar({"email": LIA, "password": SENHA}, caminho="/users/login?redirect=%2Farticles%2Fadd",
+                                  tela="/users/login?redirect=%2Farticles%2Fadd")
+        if status != 302 or caminho_de(cab) != "/articles/add":
+            raise SystemExit(f"Porta {n.porta}: login válido deu HTTP {status} {cab.get('Location')!r}")
+    paginas = [linhas_sessao(n.pedir("/articles")[2]) for n in anonimos]
+    if paginas[0] != paginas[1] or "Logado como lia@example.org" not in paginas[0]:
+        raise SystemExit(f"Layout logado divergente: {paginas!r}")
+    for n in anonimos:
+        status, cab, _ = n.pedir("/users/logout")
+        if status != 302 or caminho_de(cab) != "/users/login":
+            raise SystemExit(f"Porta {n.porta}: logout deu HTTP {status}")
+        if n.pedir("/articles/add")[0] != 302:
+            raise SystemExit(f"Porta {n.porta}: a sessão continuou depois do logout")
+    print("Go e CakePHP: 3 telas protegidas mandam para o login com ?redirect= e a API, sem ele; login inválido, válido e logout iguais.")
+
+
+def linhas_sessao(corpo):
+    m = re.search(r'<p class="session">(.*?)</p>', corpo, re.S)
+    return " ".join(re.sub(r"<[^>]+>", " ", m.group(1)).split()) if m else ""
+
+
 def comparar_escrita(portas):
     for caso, corpo, erros in INVALIDOS:
         for nome, porta in portas:
@@ -541,10 +635,11 @@ def comparar_escrita(portas):
     criados = []
     try:
         for (nome, porta), (titulo, slug, autor) in zip(portas, [
-            ("Diário de bordo do Go", "diario-de-bordo-do-go", (9, "rui@example.org")),
+            # O user_id 9 do corpo é ignorado: o autor é sempre lia (7), a usuária logada.
+            ("Diário de bordo do Go", "diario-de-bordo-do-go", (7, "lia@example.org")),
             ("Diário de bordo do Cake", "diario-de-bordo-do-cake", (7, "lia@example.org")),
         ]):
-            corpo = json.dumps({"id": 1, "slug": "ignorado", "title": titulo, "user_id": autor[0]})
+            corpo = json.dumps({"id": 1, "slug": "ignorado", "title": titulo, "user_id": 9})
             artigo, cabecalhos = chamar(porta, status=201, corpo=corpo)
             criados.append(slug)
             esperado = {"id": artigo.get("id"), "title": titulo, "user_id": autor[0],
@@ -588,6 +683,8 @@ parser.add_argument("--html", action="store_true",
                     help="Compara também as páginas HTML e a escolha entre HTML e JSON pelo Accept")
 parser.add_argument("--formulario", action="store_true",
                     help="Compara o formulário HTML de criação: erros, CSRF, redirect e Flash; remove os artigos criados")
+parser.add_argument("--auth", action="store_true",
+                    help="Compara login, logout e o redirecionamento das rotas protegidas")
 parser.add_argument("--tags", action="store_true",
                     help="Compara tags: listas por tag, tag_string na criação e na edição; restaura os dados ao final")
 parser.add_argument("--bake", action="store_true",
@@ -651,6 +748,11 @@ if args.formulario:
     if args.vazia:
         raise SystemExit("--formulario usa os autores de vereda_cms; rode sem --vazia.")
     comparar_formulario(portas)
+
+if args.auth:
+    if args.vazia:
+        raise SystemExit("--auth usa os usuários de vereda_cms; rode sem --vazia.")
+    comparar_auth(portas)
 
 if args.tags:
     if args.vazia:

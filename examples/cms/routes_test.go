@@ -113,7 +113,7 @@ func TestArticlesAddSemLogin(t *testing.T) {
 	t.Cleanup(func() { db.Close() })
 	w := httptest.NewRecorder()
 	routes(db, orm.SQLite).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/articles", strings.NewReader(`{"title":"Roteiro da Água"}`)))
-	if w.Code != http.StatusFound || w.Header().Get("Location") != "/users/login?redirect=%2Farticles" {
+	if w.Code != http.StatusFound || w.Header().Get("Location") != "/users/login" {
 		t.Fatalf("POST sem login: %d %v", w.Code, w.Header())
 	}
 }
