@@ -55,6 +55,7 @@ IF SUSER_ID('vereda_app') IS NULL CREATE LOGIN vereda_app WITH PASSWORD = '$app'
     $slugMigration = Get-Content -Raw (Join-Path $project 'examples/cms/data/sqlserver/001_article_slug.sql')
     $identityMigration = Get-Content -Raw (Join-Path $project 'examples/cms/data/sqlserver/002_article_identity.sql')
     $tagsMigration = Get-Content -Raw (Join-Path $project 'examples/cms/data/sqlserver/003_tags.sql')
+    $passwordMigration = Get-Content -Raw (Join-Path $project 'examples/cms/data/sqlserver/004_users_password.sql')
     $seed = if (!$ListaVazia) { Get-Content -Raw (Join-Path $project 'examples/cms/data/seed.sql') }
     Invoke-LabSql $database @"
 SET XACT_ABORT ON;
@@ -70,6 +71,8 @@ GO
 $identityMigration
 GO
 $tagsMigration
+GO
+$passwordMigration
 GO
 IF USER_ID('vereda_app') IS NULL CREATE USER vereda_app FOR LOGIN vereda_app;
 GRANT SELECT ON dbo.users TO vereda_app;
