@@ -372,6 +372,50 @@ No JSON, `GET /articles/{slug}` e a criação pela API trazem `"tags": [...]`. A
 - **Criação pela API.** O Go criou um artigo com `"Go, novas ideias, go, , feira"`, e as duas aplicações leram as tags `feira`, `go` e `novas ideias`.
 - **Edição pelo formulário.** O Cake trocou essas tags duas vezes, por `"Novas ideias, cakephp"` e depois por `""`. O Go leu o mesmo resultado nas duas vezes.
 
+## Gerador estilo Bake
+
+O `bake all` do Vereda lê o esquema de uma tabela e gera o CRUD completo, como o `bin/cake bake all` do Cake:
+
+```powershell
+go -C examples/cms run ./cmd/bake all tags          # esquema do SQLite da demonstração
+go -C examples/cms run ./cmd/bake all tags -force   # sobrescreve arquivos existentes
+```
+
+Com `CMS_SQLSERVER_DSN` definido, o esquema vem do SQL Server. Os dois bancos geraram arquivos idênticos para `tags`.
+
+| Arquivo gerado | Papel | No Cake |
+| --- | --- | --- |
+| `model/entity/tag.go` | `Tag` e `TagInput` (os campos aceitos, como `$_accessible`) | `src/Model/Entity/Tag.php` |
+| `model/table/tags.go` | `TagsTable` com a projeção, `belongsToMany` e a validação tirada do esquema | `src/Model/Table/TagsTable.php` |
+| `controller/tags.go` | `Index` paginado, `View`, `Add`, `Edit` e `Delete` | `src/Controller/TagsController.php` |
+| `routes_tags.go` | `/tags`, `/tags/view/{id}`, `/tags/add`, `/tags/edit/{id}` e `/tags/delete/{id}` | as rotas de `fallbacks()` |
+| `templates/Tags/{index,view,add,edit}.html` | Telas com `Paginator->sort()`, `first`/`last`, `postLink` e select múltiplo | `templates/Tags/*.php` |
+| `tags_baked_test.go` | Percorre o CRUD no SQLite | `tests/TestCase/...` |
+
+**O gerador mora no framework e o comando, na aplicação.**
+- **No framework**, o pacote [`bake`](bake) lê o esquema só por `database/sql`, com SQL próprio do SQLite (`pragma_table_info`) e do SQL Server (`sys.columns`), e gera os arquivos com `text/template`.
+- **Na aplicação**, o comando [`cmd/bake`](examples/cms/cmd/bake/main.go) abre a conexão com os drivers dela. É a mesma divisão entre o plugin Bake e o `bin/cake` do app.
+- **As rotas** entram num arquivo próprio, que se registra em `bakedRoutes`. Assim o `routes.go` não precisa ser editado a cada tabela.
+
+**O que é lido do esquema e o que vira código, como o Bake faz.**
+- **Validação.** Uma coluna `NOT NULL` vira `requirePresence` e `notEmptyString`. Um `NVARCHAR(191)` vira `maxLength(191)`, e um índice único vira `validateUnique`. As mensagens são as padrão do Cake, em inglês, como "This field cannot be left empty".
+- **Erros por campo.** Como o validador gerado pelo Bake não para no primeiro erro, um campo pode ter várias mensagens. O helper de formulário as mostra numa lista, como o `FormHelper`.
+- **Associações.** Uma chave estrangeira vira `belongsTo`. Uma tabela de junção que segue a convenção de nomes (`articles_tags`) vira `belongsToMany`, com o select múltiplo `articles._ids` no formulário e a lista de "Related Articles" na visualização.
+- **Campo de exibição.** O display field é `title`, `name` ou `label`, como no Cake.
+
+**O Bake real rodou no Cake de referência.**
+- `bin/cake bake all Tags` gerou o `TagsController`, a `TagsTable`, a `Entity` `Tag` e os templates, que foram copiados para `reference/cakephp`.
+- Depois do bake, ajustei uma única coisa à mão nas duas versões: o `$_hidden = ['_joinData']` da `Entity` `Tag`, para o JSON dos artigos não mudar.
+- O Bake foi instalado com o `composer install` das dependências de desenvolvimento do esqueleto.
+
+**A comparação, com `--bake`.** As duas versões geradas foram comparadas pelo navegador:
+- **Índice.** Mostrou as mesmas linhas. O `index` do Bake pagina sem `ORDER BY` e a ordem fica a cargo do banco, enquanto o do Vereda ordena por id. Por isso as linhas são comparadas sem ordem.
+- **Formulário e erros.** O formulário vazio e quatro envios inválidos deram os mesmos campos, mensagens e Flash: título vazio, título repetido, título com 192 caracteres e envio sem campos.
+- **CRUD cruzado.** Uma tag criada com dois artigos em uma aplicação foi vista, editada (outro título e outro artigo) e excluída pela outra, com os Flash do Bake ("The tag has been saved.", "The tag has been deleted.").
+- **Id inexistente.** `/tags/view/999999` e `/tags/edit/999999` responderam `404` nas duas.
+
+**O que o Bake gera e o gerador do Vereda reproduz, mesmo sem ser ideal.** A lista de artigos relacionados aponta para `/articles/view/{id}` e `/articles/delete/{id}`. No CMS, os artigos usam o slug nessas rotas, e esses links dão `404` nas duas versões. É a convenção do Bake, que não conhece rotas personalizadas.
+
 ## Onde editar
 
 | Parte | Responsabilidade |
@@ -380,6 +424,7 @@ No JSON, `GET /articles/{slug}` e a criação pela API trazem `"tags": [...]`. A
 | [Framework HTTP](web/json.go) | Passar o contexto e a query string da requisição à action, decodificar o corpo JSON e escrever a resposta com o status certo. |
 | [Framework de validação](validation/validation.go) | Guardar erros no formato do Cake e registrar presença, `null` e tipo de cada campo de entrada. |
 | [Framework de texto](text/slug.go) | Gerar slugs como `Text::slug()`. |
+| [Gerador](bake) e [comando bake](examples/cms/cmd/bake/main.go) | Ler o esquema e gerar o CRUD de uma tabela. |
 | [Rotas do CMS](examples/cms/routes.go) e [controller](examples/cms/controller/articles.go) | Ligar o caminho à action e escolher a leitura. |
 | [Table do CMS](examples/cms/model/table/articles.go) e [entidades](examples/cms/model/entity/article.go) | Declarar a associação, mapear cada coluna e escrever validação, regras e slug. Regras de consulta próprias dos artigos também pertencem à Table. |
 | [Esquema](examples/cms/data/schema.sql) e [dados](examples/cms/data/seed.sql) | Reproduzir as duas tabelas, os índices e a massa fictícia. |
@@ -446,7 +491,7 @@ $dll = "$env:LOCALAPPDATA/Vereda/php-drivers512/Windows/php_pdo_sqlsrv_82_ts_x64
 Com as duas aplicações em execução, rode na raiz:
 
 ```powershell
-python scripts/comparar-artigos.py --detalhe --html --escrita --formulario --crud --tags
+python scripts/comparar-artigos.py --detalhe --html --escrita --formulario --crud --tags --bake
 ```
 
 Com `--escrita`, o comparador envia sete corpos inválidos às duas aplicações e exige o mesmo `422` com os mesmos erros. Depois, cada aplicação cria um artigo. A outra lê esse artigo pelo slug e recusa o mesmo título com `_isUnique`. Ao final, o comparador apaga os dois artigos como `sa`, pelo `docker exec`, e o banco volta aos três artigos fictícios.
