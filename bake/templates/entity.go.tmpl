@@ -7,11 +7,14 @@ import "github.com/gabrielsouto/vereda/validation"
 // [[.Entity]] é uma linha de [[.Table]].
 type [[.Entity]] struct {
 [[- range .Fields]]
-	[[.Go]] [[.GoType]] `json:"[[.Name]]"`
+	[[.Go]] [[if .Nullable]]*[[end]][[.GoType]] `json:"[[.Name]]"`
 [[- end]]
 [[- range .Many]]
 	// [[.Field]] fica fora do JSON quando não foi carregada.
 	[[.Field]] [][[.Entity]] `json:"[[.JSON]],omitzero"`
+[[- end]]
+[[- range .Direct]]
+	[[.Field]] [[if .One]]*[[else]][][[end]][[.Entity]] `json:"[[.JSON]][[if not .One]],omitzero[[end]]"`
 [[- end]]
 }
 

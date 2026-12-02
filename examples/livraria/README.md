@@ -84,6 +84,36 @@ Use `editoras`, `autores`, `livros`, `autorias`, `clientes`, `funcionarios`, `ha
 
 O comparador `--escrita` cria, edita e exclui registros fictícios nos dois sentidos entre Go e CakePHP. Exercita 20 caminhos de relacionamento, as nove chaves estrangeiras, duplicidades, exclusões protegidas e rollback em pedidos e autorias. Também envia edições concorrentes da mesma coleção. Sem o sinalizador, o comparador usa somente as rotas de leitura.
 
+## Gerar os cadastros com o Bake
+
+O Bake lê as FKs que chegam à tabela. `habilitacao.funcionario_id` é única e gera `orm.HasOne` em `FuncionarioTable`. `item_pedido.pedido_id` admite vários registros e gera `orm.HasMany` em `PedidoTable`. A FK `funcionario.gerente_id` também gera um `HasMany`, com o nome `FuncionarioPorGerenteID` para identificar a associação à própria tabela.
+
+Na entidade de funcionário, a habilitação é um ponteiro e vale `nil` quando ausente. No pedido, os itens são uma slice tipada, carregada em ordem de ID. O `Get` gerado chama `Contain` para preencher os campos da página de detalhe. Em outra action, é possível pedir as mesmas associações com `Find().Contain(...)`. Para editar um registro relacionado, use seu próprio cadastro.
+
+Use uma cópia do CMS para navegar pelas páginas de detalhe geradas. A partir da raiz do repositório, prepare uma base fictícia de leitura e gere as nove tabelas, incluindo as entidades referenciadas e as rotas dos links.
+
+```powershell
+$raiz = (Get-Location).Path
+$destino = Join-Path $env:TEMP ('vereda-bake-' + [guid]::NewGuid().ToString('N'))
+Copy-Item -LiteralPath (Join-Path $raiz 'examples/cms') -Destination $destino -Recurse
+go -C $destino mod edit "-replace=github.com/gabrielsouto/vereda=$raiz"
+$bake = Join-Path $destino 'bake.exe'
+go -C examples/cms build -o $bake ./cmd/bake
+
+.\scripts\livraria-local.ps1 -Livros 40
+$env:CMS_SQLSERVER_DSN = $env:LIVRARIA_SQLSERVER_DSN
+foreach ($tabela in 'editora', 'autor', 'livro', 'autor_livro', 'funcionario',
+    'habilitacao', 'cliente', 'pedido', 'item_pedido') {
+    & $bake all $tabela -dir $destino
+}
+$env:CMS_HTTP_ADDR = '127.0.0.1:8088'
+go -C $destino run .
+```
+
+Abra [funcionário com habilitação](http://127.0.0.1:8088/funcionario/view/2), [funcionário com subordinados](http://127.0.0.1:8088/funcionario/view/1), [pedido com itens](http://127.0.0.1:8088/pedido/view/1) ou [pedido vazio](http://127.0.0.1:8088/pedido/view/2).
+
+O teste do gerador em SQLite pode ser repetido com `go -C examples/livraria test -run TestBakeRelacoes`.
+
 ## Actions lado a lado
 
 | Rota | Go | CakePHP 5.4.5 |

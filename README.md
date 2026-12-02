@@ -399,11 +399,13 @@ Com `CMS_SQLSERVER_DSN` definido, o esquema vem do SQL Server. Os dois bancos ge
 | `tags_baked_test.go` | Percorre o CRUD no SQLite | `tests/TestCase/...` |
 
 **O gerador mora no framework e o comando, na aplicação.**
-- **No framework**, o pacote [`bake`](bake) lê o esquema só por `database/sql`, com SQL próprio do SQLite (`pragma_table_info`) e do SQL Server (`sys.columns`), e gera os arquivos com `text/template`.
+- **No framework**, o pacote [`bake`](bake) lê o esquema por `database/sql` com consultas específicas para SQLite, SQL Server e MySQL. Os arquivos são gerados com `text/template`.
 - **Na aplicação**, o comando [`cmd/bake`](examples/cms/cmd/bake/main.go) abre a conexão com os drivers dela. É a mesma divisão entre o plugin Bake e o `bin/cake` do app.
 - **As rotas** entram num arquivo próprio, que se registra em `bakedRoutes`. Assim o `routes.go` não precisa ser editado a cada tabela.
 
 **O que é lido do esquema e o que vira código, como o Bake faz.**
+
+- **Relações inversas.** Para uma FK inteira simples que aponta para `id`, a FK com unicidade própria gera `HasOne` e as demais geram `HasMany`. O `Get` gerado passa essas associações a `Contain` e a página de detalhe exibe os registros relacionados com links para o cadastro de destino. Gere também as tabelas de destino para usar suas entidades e rotas. [Exemplo na livraria](examples/livraria/README.md#gerar-os-cadastros-com-o-bake)
 - **Validação.** Uma coluna `NOT NULL` vira `requirePresence` e `notEmptyString`. Um `NVARCHAR(191)` vira `maxLength(191)`, e um índice único vira `validateUnique`. As mensagens são as padrão do Cake, em inglês, como "This field cannot be left empty".
 - **Erros por campo.** Como o validador gerado pelo Bake não para no primeiro erro, um campo pode ter várias mensagens. O helper de formulário as mostra numa lista, como o `FormHelper`.
 - **Associações.** Uma chave estrangeira vira `belongsTo`. Uma tabela de junção que segue a convenção de nomes (`articles_tags`) vira `belongsToMany`, com o select múltiplo `articles._ids` no formulário e a lista de "Related Articles" na visualização.

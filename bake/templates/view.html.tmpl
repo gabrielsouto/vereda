@@ -1,4 +1,4 @@
-{{define "title"}}{{.[[.Display.Go]]}}{{end}}
+{{define "title"}}[[if .Display.Nullable]]{{with .[[.Display.Go]]}}{{.}}{{end}}[[else]]{{.[[.Display.Go]]}}[[end]]{{end}}
 {{define "content"}}
 <div class="row">
     <aside class="column">
@@ -12,16 +12,16 @@
     </aside>
     <div class="column column-80">
         <div class="[[.Table]] view content">
-            <h3>{{.[[.Display.Go]]}}</h3>
+            <h3>[[if .Display.Nullable]]{{with .[[.Display.Go]]}}{{.}}{{end}}[[else]]{{.[[.Display.Go]]}}[[end]]</h3>
             <table>
 [[- range .ViewFields]]
                 <tr>
                     <th>[[.FullLabel]]</th>
-                    <td>{{.[[.Go]]}}</td>
+                    <td>[[if .Nullable]]{{with .[[.Go]]}}{{.}}{{end}}[[else]]{{.[[.Go]]}}[[end]]</td>
                 </tr>
 [[- end]]
             </table>
-[[- range .Many]]
+[[- range .Related]]
             <div class="related">
                 <h4>Relacionados · [[.Label]]</h4>
                 {{if .[[.Field]]}}
@@ -33,10 +33,10 @@
 [[- end]]
                             <th class="actions">Ações</th>
                         </tr>
-                        {{range .[[.Field]]}}
+                        [[if .One]]{{with .[[.Field]]}}[[else]]{{range .[[.Field]]}}[[end]]
                         <tr>
 [[- range .TargetFields]]
-                            <td>{{.[[.Go]]}}</td>
+                            <td>[[if .Nullable]]{{with .[[.Go]]}}{{.}}{{end}}[[else]]{{.[[.Go]]}}[[end]]</td>
 [[- end]]
                             <td class="actions">
                                 <a href="/[[.Target]]/view/{{.ID}}">Ver</a>

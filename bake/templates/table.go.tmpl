@@ -5,9 +5,6 @@ package table
 import (
 	"context"
 	"database/sql"
-[[- if not .LookupField]]
-	"errors"
-[[- end]]
 	"strconv"
 [[- if .HasStringRule]]
 	"unicode/utf8"
@@ -23,6 +20,9 @@ type [[.Plural]]Table struct {
 	orm.Table[entity.[[.Entity]]]
 [[- range .Many]]
 	[[.Field]] orm.BelongsToMany[entity.[[$.Entity]], entity.[[.Entity]]]
+[[- end]]
+[[- range .Direct]]
+	[[.Field]] orm.[[if .One]]HasOne[[else]]HasMany[[end]][entity.[[$.Entity]], entity.[[.Entity]]]
 [[- end]]
 }
 
@@ -51,6 +51,26 @@ func New[[.Plural]](db orm.Queryer, dialect orm.Dialect) [[.Plural]]Table {
 			Set:  func(e *entity.[[$.Entity]], list []entity.[[.Entity]]) { e.[[.Field]] = list },
 		},
 [[- end]]
+[[- range .Direct]]
+		[[.Field]]: orm.[[if .One]]HasOne[[else]]HasMany[[end]][entity.[[$.Entity]], entity.[[.Entity]]]{
+			Target: orm.Projection[entity.[[.Entity]]]{
+				Name:    "[[.Target]]",
+				Columns: []string{[[range $i, $f := .TargetFields]][[if $i]], [[end]]"[[$f.Name]]"[[end]]},
+				Targets: func(e *entity.[[.Entity]]) []any {
+					return []any{[[range $i, $f := .TargetFields]][[if $i]], [[end]]&e.[[$f.Go]][[end]]}
+				},
+			},
+			ForeignKey: "[[.ForeignKey]]",
+			ID: func(e *entity.[[$.Entity]]) int64 { return e.ID },
+			OwnerID: func(e *entity.[[.Entity]]) int64 {
+				[[- if .Owner.Nullable]]
+				if e.[[.Owner.Go]] == nil { return 0 }
+				[[- end]]
+				return [[if .Owner.Nullable]]*[[end]]e.[[.Owner.Go]]
+			},
+			Set: func(e *entity.[[$.Entity]], related [[if .One]]*[[else]][][[end]]entity.[[.Entity]]) { e.[[.Field]] = related },
+		},
+[[- end]]
 	}
 }
 
@@ -61,7 +81,7 @@ func (t [[.Plural]]Table) Get(ctx context.Context, id string) (entity.[[.Entity]
 	if err != nil {
 		return entity.[[.Entity]]{}, sql.ErrNoRows
 	}
-	return t.Find()[[if .Many]].Contain([[range $i, $m := .Many]][[if $i]], [[end]]t.[[$m.Field]][[end]])[[end]].OneBy(ctx, "id", n)
+	return t.Find()[[if .Related]].Contain([[range $i, $r := .Related]][[if $i]], [[end]]t.[[$r.Field]][[end]])[[end]].OneBy(ctx, "id", n)
 }
 
 // NewEntity e PatchEntity aplicam validationDefault(), gerada do esquema como no Bake.
@@ -89,6 +109,8 @@ func validate[[.Entity]](e *entity.[[.Entity]], in entity.[[.Entity]]Input, crea
 	} else if f.Null[[if eq .GoType "string"]] || (!f.Invalid && f.Value == "")[[end]] {
 	[[- if .NotNull]]
 		errs.Add("[[.Name]]", "_empty", "Preencha este campo")
+	[[- else]]
+		e.[[.Go]] = nil
 	[[- end]]
 	} else {
 		valid := true
@@ -110,7 +132,7 @@ func validate[[.Entity]](e *entity.[[.Entity]], in entity.[[.Entity]]Input, crea
 		}
 	[[- end]]
 		if valid {
-			e.[[.Go]] = f.Value
+			e.[[.Go]] = [[if .Nullable]]&[[end]]f.Value
 		}
 	}
 [[- end]]
@@ -144,15 +166,12 @@ func (t [[.Plural]]Table) save(ctx context.Context, before, e *entity.[[.Entity]
 		}
 		var columns []orm.Column
 [[- range .Editable]]
-		if before == nil || before.[[.Go]] != e.[[.Go]] {
+		if before == nil || [[if .Nullable]]!same[[$.Entity]]Value(before.[[.Go]], e.[[.Go]])[[else]]before.[[.Go]] != e.[[.Go]][[end]] {
 			columns = append(columns, orm.Column{Name: "[[.Name]]", Value: e.[[.Go]]})
 		}
 [[- end]]
 		if before == nil {
-			if err := tx.Insert(ctx, columns...); err != nil {
-				return err
-			}
-			id, err := tx.lastID(ctx, *e)
+			id, err := tx.InsertID(ctx, columns...)
 			if err != nil {
 				return err
 			}
@@ -183,7 +202,7 @@ func (t [[.Plural]]Table) save(ctx context.Context, before, e *entity.[[.Entity]
 func (t [[.Plural]]Table) checkUnique(ctx context.Context, before *entity.[[.Entity]], e entity.[[.Entity]]) error {
 	errs := validation.Errors{}
 [[- range .Editable]][[if .Unique]]
-	if before == nil || before.[[.Go]] != e.[[.Go]] {
+	if [[if .Nullable]]e.[[.Go]] != nil && (before == nil || !same[[$.Entity]]Value(before.[[.Go]], e.[[.Go]]))[[else]]before == nil || before.[[.Go]] != e.[[.Go]][[end]] {
 		taken, err := t.ExistsBy(ctx, "[[.Name]]", e.[[.Go]])
 		if err != nil {
 			return err
@@ -196,19 +215,12 @@ func (t [[.Plural]]Table) checkUnique(ctx context.Context, before *entity.[[.Ent
 	return errs.Err()
 }
 
-// lastID relê o registro recém-inserido para obter o id gerado pelo banco.
-func (t [[.Plural]]Table) lastID(ctx context.Context, e entity.[[.Entity]]) (int64, error) {
-[[- if .LookupField]]
-	saved, err := t.Find().OneBy(ctx, "[[.LookupField.Name]]", e.[[.LookupField.Go]])
-	return saved.ID, err
-[[- else]]
-	saved, err := t.Find().OrderByID().All(ctx)
-	if err != nil || len(saved) == 0 {
-		return 0, errors.Join(err, sql.ErrNoRows)
-	}
-	return saved[len(saved)-1].ID, nil
-[[- end]]
+[[- if .HasNullable]]
+
+func same[[.Entity]]Value[T comparable](a, b *T) bool {
+	return a == b || (a != nil && b != nil && *a == *b)
 }
+[[- end]]
 
 // Delete apaga o registro, como $this->[[.Plural]]->delete($[[.Var]]).
 func (t [[.Plural]]Table) Delete(ctx context.Context, e entity.[[.Entity]]) error {

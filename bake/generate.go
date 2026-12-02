@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/format"
 	"path"
+	"strconv"
 	"strings"
 	"text/template"
 )
@@ -22,6 +23,8 @@ type Field struct {
 	FullLabel string // Rótulo de tabela, com o sufixo _id quando houver.
 }
 
+func (f Field) Nullable() bool { return !f.PrimaryKey && !f.NotNull }
+
 // Many é uma associação belongsToMany com os nomes do código gerado.
 type Many struct {
 	BelongsToMany
@@ -31,6 +34,18 @@ type Many struct {
 	Label        string // Artigos
 	DisplayField string // title
 	TargetFields []Field
+}
+
+type relatedView struct {
+	Target, Field, Label string
+	TargetFields         []Field
+	One                  bool
+}
+
+type direct struct {
+	relatedView
+	ForeignKey, Entity, JSON string
+	Owner                    Field
 }
 
 // localLabel traduz os termos comuns do scaffolding. Nomes próprios do
@@ -59,11 +74,13 @@ type data struct {
 	Fields, Editable                          []Field
 	ViewFields                                []Field // textos, depois números e booleanos, como no view do Bake
 	Display                                   Field
-	LookupField                               *Field
 	Many                                      []Many
+	Direct                                    []direct
+	Related                                   []relatedView
 	Required                                  *Field // primeira coluna obrigatória, para o teste de erro
 	NeedsStrconv                              bool
 	HasStringRule                             bool
+	HasNullable                               bool
 	// Usados pelo template de formulário.
 	Action, FormAction string
 }
@@ -78,7 +95,7 @@ func fields(cols []Column) []Field {
 	return out
 }
 
-func newData(module string, t Table) data {
+func newData(module string, t Table) (data, error) {
 	d := data{
 		Module: module, Table: t.Name, Entity: Camelize(Singular(t.Name)), Plural: Camelize(t.Name),
 		Human: strings.ReplaceAll(Singular(t.Name), "_", " "),
@@ -100,6 +117,7 @@ func newData(module string, t Table) data {
 			continue
 		}
 		d.Editable = append(d.Editable, f)
+		d.HasNullable = d.HasNullable || f.Nullable()
 		if f.GoType != "string" {
 			d.NeedsStrconv = true
 		}
@@ -110,21 +128,67 @@ func newData(module string, t Table) data {
 			rf := f
 			d.Required = &rf
 		}
-		if f.Unique && f.NotNull && d.LookupField == nil {
-			lf := f
-			d.LookupField = &lf
-		}
+	}
+	used := map[string]bool{
+		"Table": true, "DB": true, "Find": true, "Get": true, "NewEntity": true,
+		"PatchEntity": true, "Save": true, "SaveChanges": true, "Delete": true,
+		"InsertID": true, "UpdateByID": true, "DeleteByID": true, "ExistsBy": true,
+	}
+	for _, f := range d.Fields {
+		used[f.Go] = true
 	}
 	for _, m := range t.BelongsToMany {
 		target := Table{Name: m.Target, Columns: m.TargetColumns}
-		d.Many = append(d.Many, Many{
+		many := Many{
 			BelongsToMany: m, Field: Camelize(m.Target), Entity: Camelize(Singular(m.Target)),
 			JSON: m.Target, Label: localLabel(Humanize(m.Target)),
 			DisplayField: target.DisplayField(), TargetFields: fields(m.TargetColumns),
-		})
+		}
+		d.Many = append(d.Many, many)
+		d.Related = append(d.Related, relatedView{Target: many.Target, Field: many.Field, Label: many.Label, TargetFields: many.TargetFields})
+		used[many.Field] = true
 		d.NeedsStrconv = true
 	}
-	return d
+	// Uma tabela com duas FKs para a mesma origem precisa de dois aliases.
+	targets := map[string]int{}
+	for _, relations := range [][]HasRelation{t.HasOne, t.HasMany} {
+		for _, r := range relations {
+			targets[r.Target]++
+		}
+	}
+	for i, relations := range [][]HasRelation{t.HasOne, t.HasMany} {
+		for _, r := range relations {
+			one := i == 0
+			alias := r.Target
+			if one {
+				alias = Singular(alias)
+			}
+			if used[GoName(alias)] || strings.EqualFold(r.Target, t.Name) || targets[r.Target] > 1 {
+				alias += "_por_" + r.ForeignKey
+			}
+			name := alias
+			for suffix := 2; used[GoName(name)]; suffix++ {
+				name = alias + "_" + strconv.Itoa(suffix)
+			}
+			related := relatedView{Target: r.Target, Field: GoName(name), Label: localLabel(HumanizeFull(name)),
+				TargetFields: fields(r.TargetColumns), One: one}
+			var owner Field
+			for _, f := range related.TargetFields {
+				if f.Name == r.ForeignKey {
+					owner = f
+					break
+				}
+			}
+			if owner.GoType != "int64" || !hasID(r.TargetColumns) {
+				return data{}, fmt.Errorf("bake: associação %s.%s precisa de FK inteira e chave primária id", r.Target, r.ForeignKey)
+			}
+			d.Direct = append(d.Direct, direct{relatedView: related, ForeignKey: r.ForeignKey,
+				Entity: Camelize(Singular(r.Target)), JSON: name, Owner: owner})
+			d.Related = append(d.Related, related)
+			used[related.Field] = true
+		}
+	}
+	return d, nil
 }
 
 // File é um arquivo gerado, com o caminho relativo à raiz da aplicação.
@@ -137,10 +201,13 @@ type File struct {
 // entidade, Table, controller, rotas e os templates index, view, add e edit.
 // module é o caminho do módulo da aplicação (github.com/gabrielsouto/vereda/examples/cms).
 func Generate(module string, t Table) ([]File, error) {
-	if len(t.Columns) == 0 || t.Columns[0].Name != "id" || !t.Columns[0].PrimaryKey {
-		return nil, fmt.Errorf("bake: %s precisa de uma chave primária id na primeira coluna", t.Name)
+	if !hasID(t.Columns) {
+		return nil, fmt.Errorf("bake: %s precisa de uma chave primária inteira id na primeira coluna", t.Name)
 	}
-	d := newData(module, t)
+	d, err := newData(module, t)
+	if err != nil {
+		return nil, err
+	}
 	single := Singular(t.Name)
 	var files []File
 	add := func(tmpl, out string, d data) error {

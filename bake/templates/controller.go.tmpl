@@ -87,17 +87,22 @@ func (c [[.Plural]]Controller) LoadEdit(ctx context.Context, id string) ([[.Enti
 	if err != nil {
 		return [[.Entity]]Form{}, nil, err
 	}
-	values := url.Values{
+	values := url.Values{}
 [[- range .Editable]]
+	[[- if .Nullable]]
+	if e.[[.Go]] != nil {
+	[[- end]]
 	[[- if eq .GoType "string"]]
-		"[[.Name]]": {e.[[.Go]]},
+		values.Set("[[.Name]]", [[if .Nullable]]*[[end]]e.[[.Go]])
 	[[- else if eq .GoType "bool"]]
-		"[[.Name]]": {strconv.FormatBool(e.[[.Go]])},
+		values.Set("[[.Name]]", strconv.FormatBool([[if .Nullable]]*[[end]]e.[[.Go]]))
 	[[- else]]
-		"[[.Name]]": {strconv.FormatInt(e.[[.Go]], 10)},
+		values.Set("[[.Name]]", strconv.FormatInt([[if .Nullable]]*[[end]]e.[[.Go]], 10))
+	[[- end]]
+	[[- if .Nullable]]
+	}
 	[[- end]]
 [[- end]]
-	}
 [[- range .Many]]
 	for _, r := range e.[[.Field]] {
 		values.Add("[[.JSON]][_ids][]", strconv.FormatInt(r.ID, 10))

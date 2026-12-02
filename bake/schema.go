@@ -41,12 +41,22 @@ type BelongsToMany struct {
 	TargetColumns    []Column
 }
 
+// HasRelation é uma chave estrangeira em outra tabela que aponta para o id
+// da tabela gerada. A unicidade da chave distingue HasOne de HasMany.
+type HasRelation struct {
+	Target        string
+	ForeignKey    string
+	TargetColumns []Column
+}
+
 // Table é o esquema de uma tabela e das associações que o gerador usa.
 type Table struct {
 	Name          string // tags
 	Columns       []Column
 	BelongsTo     []BelongsTo
 	BelongsToMany []BelongsToMany
+	HasOne        []HasRelation
+	HasMany       []HasRelation
 }
 
 // DisplayField segue o Cake: title, name ou label; sem nenhuma delas, a chave primária.
@@ -92,6 +102,40 @@ func Introspect(ctx context.Context, db *sql.DB, dialect, table string) (Table, 
 	if err != nil {
 		return t, err
 	}
+	columns := map[string][]Column{table: t.Columns}
+	readColumns := func(name string) ([]Column, error) {
+		if cols, ok := columns[name]; ok {
+			return cols, nil
+		}
+		cols, err := s.columns(ctx, name)
+		columns[name] = cols
+		return cols, err
+	}
+	if hasID(t.Columns) {
+		refs, err := s.references(ctx, table)
+		if err != nil {
+			return t, err
+		}
+		for _, ref := range refs {
+			cols, err := readColumns(ref.Target)
+			if err != nil {
+				return t, err
+			}
+			if !hasID(cols) {
+				continue
+			}
+			fk := slices.IndexFunc(cols, func(c Column) bool { return c.Name == ref.Column })
+			if fk == -1 || cols[fk].Kind != "int" {
+				continue
+			}
+			relation := HasRelation{Target: ref.Target, ForeignKey: ref.Column, TargetColumns: cols}
+			if cols[fk].Unique || cols[fk].PrimaryKey {
+				t.HasOne = append(t.HasOne, relation)
+			} else {
+				t.HasMany = append(t.HasMany, relation)
+			}
+		}
+	}
 	for _, other := range tables {
 		if other == table {
 			continue
@@ -102,7 +146,7 @@ func Introspect(ctx context.Context, db *sql.DB, dialect, table string) (Table, 
 		if !slices.Contains(tables, through) {
 			continue
 		}
-		cols, err := s.columns(ctx, other)
+		cols, err := readColumns(other)
 		if err != nil {
 			return t, err
 		}
@@ -115,9 +159,17 @@ func Introspect(ctx context.Context, db *sql.DB, dialect, table string) (Table, 
 	return t, nil
 }
 
+func hasID(cols []Column) bool {
+	if len(cols) == 0 || cols[0].Name != "id" || !cols[0].PrimaryKey || cols[0].Kind != "int" {
+		return false
+	}
+	return !slices.ContainsFunc(cols[1:], func(c Column) bool { return c.PrimaryKey })
+}
+
 type schemaReader interface {
 	columns(ctx context.Context, table string) ([]Column, error)
 	foreignKeys(ctx context.Context, table string) ([]BelongsTo, error)
+	references(ctx context.Context, table string) ([]BelongsTo, error)
 	tables(ctx context.Context) ([]string, error)
 }
 
@@ -162,7 +214,7 @@ func (r sqliteReader) columns(ctx context.Context, table string) ([]Column, erro
 		return nil, err
 	}
 	// Colunas únicas sozinhas num índice UNIQUE.
-	idx, err := r.db.QueryContext(ctx, `SELECT il.name FROM pragma_index_list(?) il WHERE il."unique" = 1 AND il.origin <> 'pk'`, table)
+	idx, err := r.db.QueryContext(ctx, `SELECT il.name FROM pragma_index_list(?) il WHERE il."unique" = 1 AND il.origin <> 'pk' AND il.partial = 0`, table)
 	if err != nil {
 		return nil, err
 	}
@@ -176,14 +228,17 @@ func (r sqliteReader) columns(ctx context.Context, table string) ([]Column, erro
 		names = append(names, n)
 	}
 	idx.Close()
+	if err := idx.Err(); err != nil {
+		return nil, err
+	}
 	for _, n := range names {
-		var col string
+		var col sql.NullString
 		var count int
 		if err := r.db.QueryRowContext(ctx, `SELECT MIN(name), COUNT(*) FROM pragma_index_info(?)`, n).Scan(&col, &count); err != nil {
 			return nil, err
 		}
 		for i := range cols {
-			if count == 1 && cols[i].Name == col {
+			if count == 1 && col.Valid && cols[i].Name == col.String {
 				cols[i].Unique = true
 			}
 		}
@@ -192,20 +247,17 @@ func (r sqliteReader) columns(ctx context.Context, table string) ([]Column, erro
 }
 
 func (r sqliteReader) foreignKeys(ctx context.Context, table string) ([]BelongsTo, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT "from", "table" FROM pragma_foreign_key_list(?) ORDER BY id`, table)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []BelongsTo
-	for rows.Next() {
-		var b BelongsTo
-		if err := rows.Scan(&b.Column, &b.Target); err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
+	return readKeys(ctx, r.db, `SELECT "from", "table" FROM pragma_foreign_key_list(?) ORDER BY id`, table)
+}
+
+func (r sqliteReader) references(ctx context.Context, table string) ([]BelongsTo, error) {
+	return readKeys(ctx, r.db, `
+SELECT f."from", m.name
+FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f
+WHERE m.type = 'table' AND f."table" = ? COLLATE NOCASE
+  AND (f."to" IS NULL OR f."to" = 'id' COLLATE NOCASE)
+  AND NOT EXISTS (SELECT 1 FROM pragma_foreign_key_list(m.name) x WHERE x.id = f.id AND x.seq > 0)
+ORDER BY m.name, f."from"`, table)
 }
 
 func (r sqliteReader) tables(ctx context.Context) ([]string, error) {
@@ -222,8 +274,10 @@ SELECT c.name, t.name, c.is_nullable, c.max_length,
            WHERE i.is_primary_key = 1 AND ic.object_id = c.object_id AND ic.column_id = c.column_id) THEN 1 ELSE 0 END,
        CASE WHEN EXISTS (SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic
            ON i.object_id = ic.object_id AND i.index_id = ic.index_id
-           WHERE i.is_unique = 1 AND i.is_primary_key = 0 AND ic.object_id = c.object_id AND ic.column_id = c.column_id
-             AND (SELECT COUNT(*) FROM sys.index_columns x WHERE x.object_id = i.object_id AND x.index_id = i.index_id) = 1)
+           WHERE i.is_unique = 1 AND i.is_primary_key = 0 AND i.has_filter = 0 AND i.is_disabled = 0
+             AND ic.object_id = c.object_id AND ic.column_id = c.column_id AND ic.key_ordinal = 1
+             AND NOT EXISTS (SELECT 1 FROM sys.index_columns x
+                 WHERE x.object_id = i.object_id AND x.index_id = i.index_id AND x.key_ordinal > 1))
             THEN 1 ELSE 0 END
 FROM sys.columns c JOIN sys.types t ON t.user_type_id = c.user_type_id
 WHERE c.object_id = OBJECT_ID(@p1)
@@ -242,9 +296,11 @@ ORDER BY c.column_id`, "dbo."+table)
 			return nil, err
 		}
 		c.Kind, c.NotNull, c.PrimaryKey, c.Unique = kindOf(typ), !nullable, pk == 1, unique == 1
-		if c.Kind == "string" && maxBytes > 0 {
-			c.MaxLength = maxBytes
-			if strings.HasPrefix(strings.ToLower(typ), "n") { // nvarchar guarda 2 bytes por caractere
+		if maxBytes > 0 {
+			switch strings.ToLower(typ) {
+			case "char", "varchar":
+				c.MaxLength = maxBytes
+			case "nchar", "nvarchar":
 				c.MaxLength = maxBytes / 2
 			}
 		}
@@ -254,12 +310,35 @@ ORDER BY c.column_id`, "dbo."+table)
 }
 
 func (r sqlserverReader) foreignKeys(ctx context.Context, table string) ([]BelongsTo, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	return readKeys(ctx, r.db, `
 SELECT pc.name, OBJECT_NAME(fkc.referenced_object_id)
 FROM sys.foreign_key_columns fkc
 JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id
 WHERE fkc.parent_object_id = OBJECT_ID(@p1)
 ORDER BY pc.column_id`, "dbo."+table)
+}
+
+func (r sqlserverReader) references(ctx context.Context, table string) ([]BelongsTo, error) {
+	return readKeys(ctx, r.db, `
+SELECT pc.name, t.name
+FROM sys.foreign_key_columns f
+JOIN sys.foreign_keys fk ON fk.object_id = f.constraint_object_id
+JOIN sys.tables t ON t.object_id = f.parent_object_id
+JOIN sys.columns pc ON pc.object_id = t.object_id AND pc.column_id = f.parent_column_id
+JOIN sys.columns rc ON rc.object_id = f.referenced_object_id AND rc.column_id = f.referenced_column_id
+WHERE f.referenced_object_id = OBJECT_ID(@p1) AND rc.name = 'id'
+  AND t.schema_id = SCHEMA_ID('dbo') AND fk.is_disabled = 0
+  AND NOT EXISTS (SELECT 1 FROM sys.foreign_key_columns x
+                  WHERE x.constraint_object_id = f.constraint_object_id AND x.constraint_column_id > 1)
+ORDER BY t.name, pc.name`, "dbo."+table)
+}
+
+func (r sqlserverReader) tables(ctx context.Context) ([]string, error) {
+	return stringList(ctx, r.db, `SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID('dbo') ORDER BY name`)
+}
+
+func readKeys(ctx context.Context, db *sql.DB, query string, arg string) ([]BelongsTo, error) {
+	rows, err := db.QueryContext(ctx, query, arg)
 	if err != nil {
 		return nil, err
 	}
@@ -270,13 +349,11 @@ ORDER BY pc.column_id`, "dbo."+table)
 		if err := rows.Scan(&b.Column, &b.Target); err != nil {
 			return nil, err
 		}
-		out = append(out, b)
+		if !slices.Contains(out, b) {
+			out = append(out, b)
+		}
 	}
 	return out, rows.Err()
-}
-
-func (r sqlserverReader) tables(ctx context.Context) ([]string, error) {
-	return stringList(ctx, r.db, `SELECT name FROM sys.tables ORDER BY name`)
 }
 
 func stringList(ctx context.Context, db *sql.DB, query string) ([]string, error) {
@@ -330,23 +407,22 @@ ORDER BY c.ORDINAL_POSITION`, table)
 }
 
 func (r mysqlReader) foreignKeys(ctx context.Context, table string) ([]BelongsTo, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	return readKeys(ctx, r.db, `
 SELECT COLUMN_NAME, REFERENCED_TABLE_NAME FROM information_schema.KEY_COLUMN_USAGE
 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND REFERENCED_TABLE_NAME IS NOT NULL
 ORDER BY ORDINAL_POSITION`, table)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []BelongsTo
-	for rows.Next() {
-		var b BelongsTo
-		if err := rows.Scan(&b.Column, &b.Target); err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
+}
+
+func (r mysqlReader) references(ctx context.Context, table string) ([]BelongsTo, error) {
+	return readKeys(ctx, r.db, `
+SELECT k.COLUMN_NAME, k.TABLE_NAME
+FROM information_schema.KEY_COLUMN_USAGE k
+WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_SCHEMA = DATABASE()
+  AND k.REFERENCED_TABLE_NAME = ? AND k.REFERENCED_COLUMN_NAME = 'id'
+  AND NOT EXISTS (SELECT 1 FROM information_schema.KEY_COLUMN_USAGE x
+                  WHERE x.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND x.TABLE_NAME = k.TABLE_NAME
+                    AND x.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND x.ORDINAL_POSITION > 1)
+ORDER BY k.TABLE_NAME, k.COLUMN_NAME`, table)
 }
 
 func (r mysqlReader) tables(ctx context.Context) ([]string, error) {
