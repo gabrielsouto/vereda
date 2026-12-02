@@ -15,7 +15,8 @@ caso, com uma aplicação de referência em CakePHP 5.4.5 (`reference/cakephp`).
 - Cada comportamento novo vem com teste Go (SQLite em memória) e com a mesma
   funcionalidade na referência CakePHP, comparada por `scripts/comparar-artigos.py`.
 - A livraria em `examples/livraria` tem referência em `reference/livraria`.
-  Use `scripts/comparar-livraria.py` para conferir o contrato das três rotas.
+  Use `scripts/comparar-livraria.py` para conferir as rotas públicas e acrescente
+  `--escrita` apenas com uma base fictícia preparada com `livraria-local.ps1 -Escrita`.
 - Comente o código e escreva o README em português.
 
 ## Comandos

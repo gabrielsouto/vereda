@@ -16,10 +16,12 @@ RUN sed -i '/^\[ODBC Driver 18 for SQL Server\]/a CPTimeout=120' /etc/odbcinst.i
 
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 WORKDIR /app
-COPY composer.json composer.lock ./
+COPY reference/livraria/composer.json reference/livraria/composer.lock ./
 RUN composer install --no-dev --no-interaction --no-progress --no-scripts
-COPY config config
-COPY src src
-COPY webroot webroot
+COPY reference/livraria/config config
+COPY reference/livraria/src src
+COPY reference/livraria/webroot webroot
+COPY examples/livraria/cadastro/ui ui
+ENV LIVRARIA_UI=/app/ui
 ENV PHP_CLI_SERVER_WORKERS=4
 CMD ["php", "-d", "opcache.enable_cli=1", "-S", "0.0.0.0:8080", "-t", "webroot", "webroot/index.php"]

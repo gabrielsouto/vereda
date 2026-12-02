@@ -15,7 +15,10 @@ import (
 
 var ErrNotFound = errors.New("recurso não encontrado")
 
-var errBadRequest = errors.New("corpo JSON inválido")
+var ErrBadRequest = errors.New("corpo JSON inválido")
+
+// ErrConflict indica uma operação incompatível com os registros existentes.
+var ErrConflict = errors.New("conflito com os registros existentes")
 
 // Limite do corpo JSON aceito por uma action de criação.
 const maxBody = 1 << 20
@@ -41,6 +44,15 @@ func JSON[T any](action Action[T]) http.HandlerFunc {
 	}
 }
 
+// ReplyJSON escreve o resultado de uma action que escolhe seu status HTTP.
+func ReplyJSON(w http.ResponseWriter, status int, value any, err error) {
+	if err == nil && status == http.StatusNoContent {
+		w.WriteHeader(status)
+		return
+	}
+	writeJSON(w, status, value, err)
+}
+
 // Render responde HTML com o template indicado ou JSON, conforme o cabeçalho
 // Accept, como viewClasses() devolvendo [JsonView::class] num controller do Cake.
 // Um ErrNotFound usa o template Error/not_found; outro erro, Error/error500.
@@ -64,7 +76,7 @@ func Created[In, Out any](action func(context.Context, In) (Out, error), locatio
 		var in In
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil {
 			var out Out
-			writeJSON(w, http.StatusCreated, out, errBadRequest)
+			writeJSON(w, http.StatusCreated, out, ErrBadRequest)
 			return
 		}
 		out, err := action(r.Context(), in)
@@ -91,9 +103,12 @@ func writeJSON(w http.ResponseWriter, status int, value any, err error) {
 	case errors.Is(err, ErrNotFound):
 		status = http.StatusNotFound
 		body = []byte(`{"error":"Recurso não encontrado"}`)
-	case errors.Is(err, errBadRequest):
+	case errors.Is(err, ErrBadRequest):
 		status = http.StatusBadRequest
 		body = []byte(`{"error":"JSON inválido"}`)
+	case errors.Is(err, ErrConflict):
+		status = http.StatusConflict
+		body = []byte(`{"error":"Conflito com os registros existentes"}`)
 	case errors.Is(err, ErrForbidden):
 		status = http.StatusForbidden
 		body = []byte(`{"error":"Acesso negado"}`)

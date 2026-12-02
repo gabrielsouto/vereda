@@ -40,8 +40,18 @@ final class Application extends BaseApplication
 
     public function routes(RouteBuilder $routes): void
     {
+        $routes->get('/', 'Tela::index');
+        $routes->get('/cadastro.css', 'Tela::css');
+        $routes->get('/cadastro.js', 'Tela::js');
         $routes->get('/livros', 'Livros::index');
         $routes->get('/funcionarios', 'Funcionarios::index');
         $routes->get('/pedidos/{id}', 'Pedidos::view')->setPass(['id']);
+        $routes->get('/api/catalogo', 'Cadastro::catalogo');
+        $routes->get('/api/{nome}', 'Cadastro::recurso')->setPass(['nome']);
+        $routes->get('/api/{nome}/{id}', 'Cadastro::recurso')->setPass(['nome', 'id']);
+        $routes->get('/api/{nome}/{id}/relacoes/{relacao}', 'Cadastro::recurso')->setPass(['nome', 'id', 'relacao']);
+        $routes->post('/api/{nome}', 'Cadastro::recurso')->setPass(['nome']);
+        $routes->put('/api/{nome}/{id}', 'Cadastro::recurso')->setPass(['nome', 'id']);
+        $routes->delete('/api/{nome}/{id}', 'Cadastro::recurso')->setPass(['nome', 'id']);
     }
 }

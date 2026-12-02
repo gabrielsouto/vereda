@@ -30,7 +30,7 @@ func main() {
 	defer db.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	if err := data.Prepare(ctx, db, *livros); err != nil {
+	if err := data.Prepare(ctx, db, *livros, driver); err != nil {
 		log.Fatal(err)
 	}
 	log.Printf("livraria populada com %d livros fictícios", *livros)

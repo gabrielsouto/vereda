@@ -12,14 +12,18 @@ import (
 
 // Dialect guarda os trechos de SQL que mudam entre bancos, como os Drivers do Cake.
 type Dialect struct {
-	limit func(statement string) string
+	limit          func(statement string) string
+	outputIdentity bool
 }
 
 var (
 	// SQLite usa LIMIT/OFFSET.
-	SQLite = Dialect{func(s string) string { return s + " LIMIT @limit OFFSET @offset" }}
+	SQLite = Dialect{limit: func(s string) string { return s + " LIMIT @limit OFFSET @offset" }}
 	// SQLServer usa OFFSET/FETCH, que exige ORDER BY na consulta.
-	SQLServer = Dialect{func(s string) string { return s + " OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY" }}
+	SQLServer = Dialect{
+		limit:          func(s string) string { return s + " OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY" },
+		outputIdentity: true,
+	}
 )
 
 // ErrPageOutOfBounds corresponde à PageOutOfBoundsException do Cake: a página

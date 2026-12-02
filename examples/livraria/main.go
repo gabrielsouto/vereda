@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/gabrielsouto/vereda/examples/livraria/cadastro"
 	"github.com/gabrielsouto/vereda/examples/livraria/controller"
 	"github.com/gabrielsouto/vereda/examples/livraria/data"
 	"github.com/gabrielsouto/vereda/examples/livraria/model/table"
@@ -18,7 +19,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
+func routes(db orm.Queryer, dialect orm.Dialect, escrita bool) http.Handler {
 	livros := controller.LivrosController{Livros: table.NewLivros(db, dialect)}
 	funcionarios := controller.FuncionariosController{Funcionarios: table.NewFuncionarios(db)}
 	pedidos := controller.PedidosController{Pedidos: table.NewPedidos(db)}
@@ -26,6 +27,7 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	mux.HandleFunc("GET /livros", web.JSON(web.Query(livros.Index)))
 	mux.HandleFunc("GET /funcionarios", web.JSON(web.Query(funcionarios.Index)))
 	mux.HandleFunc("GET /pedidos/{id}", web.JSON(web.Param("id", pedidos.View)))
+	cadastro.Register(mux, db, dialect, escrita)
 	return mux
 }
 
@@ -51,7 +53,7 @@ func run() error {
 		if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
 			return err
 		}
-		if err := data.Prepare(ctx, db, 40); err != nil {
+		if err := data.Prepare(ctx, db, 40, driver); err != nil {
 			return err
 		}
 	}
@@ -66,7 +68,8 @@ func run() error {
 	if addr == "" {
 		addr = "127.0.0.1:8090"
 	}
-	server := http.Server{Addr: addr, Handler: routes(conn, dialect), ReadHeaderTimeout: 5 * time.Second}
+	escrita := driver == "sqlite" || os.Getenv("LIVRARIA_ESCRITA") == "1"
+	server := http.Server{Addr: addr, Handler: routes(conn, dialect, escrita), ReadHeaderTimeout: 5 * time.Second}
 	log.Printf("Livraria em http://%s/livros", addr)
 	return server.ListenAndServe()
 }

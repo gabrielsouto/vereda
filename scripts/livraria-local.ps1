@@ -5,12 +5,14 @@ param(
     [ValidatePattern('(?-i:\Alivraria_teste_[0-9a-f]{12}\z)')]
     [string] $Base = ('livraria_teste_' + [guid]::NewGuid().ToString('N').Substring(0, 12)),
     [ValidateRange(4, 100000)]
-    [int] $Livros = 20000
+    [int] $Livros = 20000,
+    [switch] $Escrita
 )
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path $PSScriptRoot
 $configDir = Join-Path $env:LOCALAPPDATA 'Vereda'
+$privilegios = if ($Escrita) { 'SELECT, INSERT, UPDATE, DELETE' } else { 'SELECT' }
 
 function Read-LabPassword([string] $role) {
     $path = Join-Path $configDir "sqlserver-2025-$role.xml"
@@ -38,14 +40,14 @@ try {
 } finally {
     Remove-Item Env:LIVRARIA_SQLSERVER_DSN, Env:LIVRARIA_MYSQL_DSN, Env:LIVRARIA_MYSQL_URL -ErrorAction SilentlyContinue
     if ($Motor -eq 'mysql') {
-        "REVOKE ALL PRIVILEGES ON $Base.* FROM 'vereda_app'@'%'; GRANT SELECT ON $Base.* TO 'vereda_app'@'%';" |
+        "REVOKE ALL PRIVILEGES ON $Base.* FROM 'vereda_app'@'%'; GRANT $privilegios ON $Base.* TO 'vereda_app'@'%';" |
             docker exec -i vereda-mysql-1 sh -c 'export MYSQL_PWD=$MYSQL_ROOT_PASSWORD; exec mysql -uroot -h127.0.0.1'
-        if ($LASTEXITCODE -ne 0) { throw "Falha ao limitar a conexão à leitura na base $Base." }
+        if ($LASTEXITCODE -ne 0) { throw "Falha ao configurar os privilégios na base $Base." }
     }
 }
 
 if ($Motor -eq 'sqlserver') {
-    "CREATE USER vereda_app FOR LOGIN vereda_app; GRANT SELECT ON SCHEMA::dbo TO vereda_app;" |
+    "CREATE USER vereda_app FOR LOGIN vereda_app; GRANT $privilegios ON SCHEMA::dbo TO vereda_app;" |
         docker exec -i vereda-sqlserver-1 sh -c 'export SQLCMDPASSWORD=$MSSQL_SA_PASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -U sa -S localhost -C -b -d $1' sh $Base
     if ($LASTEXITCODE -ne 0) { throw "Falha ao conceder leitura na base $Base." }
     $env:LIVRARIA_SQLSERVER_DSN = $env:CMS_SQLSERVER_DSN.Replace('database=vereda_cms_empty', "database=$Base")
@@ -53,4 +55,5 @@ if ($Motor -eq 'sqlserver') {
     $env:LIVRARIA_MYSQL_DSN = $seedDsn
     $env:LIVRARIA_MYSQL_URL = $env:CMS_MYSQL_URL.Replace('/vereda_cms_empty', "/$Base")
 }
+$env:LIVRARIA_ESCRITA = if ($Escrita) { '1' } else { '0' }
 Write-Host "Base da livraria pronta: $Base ($Motor)."

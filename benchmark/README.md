@@ -32,7 +32,7 @@ Na raiz, com Go 1.26 ou superior, Docker Desktop, PowerShell e Python 3:
 ```powershell
 .\scripts\livraria-local.ps1
 docker build -f examples/livraria/Dockerfile -t vereda-livraria-go:bench .
-docker build -t vereda-livraria-cake:bench reference/livraria
+docker build -f reference/livraria/Dockerfile -t vereda-livraria-cake:bench .
 $venv = Join-Path $env:LOCALAPPDATA 'Vereda/bench-python'
 python -m venv $venv
 $python = Join-Path $venv 'Scripts/python.exe'

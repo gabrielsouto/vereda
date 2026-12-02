@@ -1,6 +1,6 @@
 # Livraria
 
-O exemplo reutiliza as relações do esquema da livraria e cria registros sintéticos. O schema preserva as chaves estrangeiras e as cardinalidades. Os dados e identificadores pessoais do dump de origem ficam fora deste projeto.
+O exemplo implementa os cadastros das nove tabelas da livraria, com registros sintéticos em Go e em CakePHP 5.4.5. O esquema preserva as colunas, chaves estrangeiras e restrições de unicidade do dump. Os identificadores e demais dados são gerados para o laboratório.
 
 ## Executar em Go
 
@@ -11,7 +11,7 @@ go -C examples/livraria test -v ./...
 go -C examples/livraria run .
 ```
 
-Sem configuração de banco, a aplicação cria um SQLite em memória com 40 livros. Abra em outro terminal.
+Sem configuração de banco, a aplicação abre um SQLite em memória com 40 livros e permite editar pela [interface local](http://127.0.0.1:8090/). Os dados dessa sessão duram até o servidor parar. Em outro terminal, também é possível consultar as rotas em JSON.
 
 ```powershell
 curl.exe 'http://127.0.0.1:8090/livros?page=1&limit=4'
@@ -21,26 +21,58 @@ curl.exe 'http://127.0.0.1:8090/pedidos/1'
 
 ## Consultar o mesmo banco em Go e CakePHP
 
-O script do laboratório prepara uma base isolada com 20 mil livros, 200 autores e 20 editoras. As aplicações se conectam como usuário com permissão de leitura nessa base. O comando imprime o nome da base criada.
+O script do laboratório prepara uma base isolada com 20 mil livros, 200 autores e 20 editoras. O comando imprime o nome da base criada. Use `-Escrita` para habilitar os cadastros e dar permissão de gravação ao usuário do laboratório nessa base. Uma base nova recebe todos os campos necessários ao cadastro. As URLs de leitura da v0.1.0 também funcionam com as bases preparadas naquela versão.
 
 ```powershell
-.\scripts\livraria-local.ps1
+.\scripts\livraria-local.ps1 -Escrita
 go -C examples/livraria run .
 ```
 
 Para rodar ambos a partir de uma única sessão de terminal e compartilhar as variáveis da base, use contêineres. Execute o script de preparação uma vez, antes dos comandos abaixo, sem iniciar o `go run`. Para o SQL Server, substitua o host publicado pela porta interna. Os argumentos `-e` transferem a variável do processo sem escrever a senha na linha de comando.
 
 ```powershell
-docker build -f examples/livraria/Dockerfile -t vereda-livraria-go:bench .
-docker build -t vereda-livraria-cake:bench reference/livraria
+docker build -f examples/livraria/Dockerfile -t vereda-livraria-go:cadastro .
+docker build -f reference/livraria/Dockerfile -t vereda-livraria-cake:cadastro .
 $env:LIVRARIA_SQLSERVER_DSN = $env:LIVRARIA_SQLSERVER_DSN.Replace('127.0.0.1:11433', 'sqlserver:1433')
-docker run -d --rm --name vereda-livraria-go --network vereda_default -p 127.0.0.1:8090:8080 -e LIVRARIA_SQLSERVER_DSN vereda-livraria-go:bench
-docker run -d --rm --name vereda-livraria-cake --network vereda_default -p 127.0.0.1:8790:8080 -e LIVRARIA_SQLSERVER_DSN vereda-livraria-cake:bench
-python scripts/comparar-livraria.py
-docker stop vereda-livraria-go vereda-livraria-cake
+docker run -d --rm --name vereda-cadastro-go --network vereda_default -p 127.0.0.1:8091:8080 -e LIVRARIA_SQLSERVER_DSN -e LIVRARIA_ESCRITA vereda-livraria-go:cadastro
+docker run -d --rm --name vereda-cadastro-cake --network vereda_default -p 127.0.0.1:8791:8080 -e LIVRARIA_SQLSERVER_DSN -e LIVRARIA_ESCRITA vereda-livraria-cake:cadastro
+python scripts/comparar-livraria.py --go 8091 --cake 8791 --escrita
 ```
 
-Para MySQL, use `.\scripts\livraria-local.ps1 -Motor mysql`. Nos comandos em contêineres, troque `127.0.0.1:13306` por `mysql:3306` em `LIVRARIA_MYSQL_DSN` (Go) e `LIVRARIA_MYSQL_URL` (CakePHP) e passe a variável correspondente com `-e`. O comparador não precisa de credenciais.
+Para MySQL, use `.\scripts\livraria-local.ps1 -Motor mysql -Escrita`. Nos comandos em contêineres, troque `127.0.0.1:13306` por `mysql:3306` em `LIVRARIA_MYSQL_DSN` (Go) e `LIVRARIA_MYSQL_URL` (CakePHP) e passe a variável correspondente com `-e`. Para usar uma amostra menor, passe `-Livros 40` na preparação e `--livros 40` no comparador.
+
+## Operar os cadastros
+
+Abra a página inicial da aplicação [Go](http://127.0.0.1:8091/) ou [CakePHP](http://127.0.0.1:8791/) quando usar os contêineres. Escolha um cadastro na lateral para listar, abrir, criar, editar e excluir registros. Na ficha, cada botão de relacionamento abre o destino ou a lista de registros ligados. Um campo de chave estrangeira aceita o ID exibido no cadastro correspondente e mostra o nome que encontrou. Para encerrar as duas aplicações, use `docker stop vereda-cadastro-go vereda-cadastro-cake`.
+
+| Cadastro | Relações que podem ser conferidas na interface |
+| --- | --- |
+| Editoras | Livros publicados por cada editora. |
+| Autores e autorias | Livros de cada autor e a linha de vínculo com o livro e o autor. |
+| Livros | Editora, autores, vínculos e itens de pedido do livro. |
+| Clientes | Pedidos de cada cliente. |
+| Funcionários | Gerente opcional, subordinados, habilitação opcional e pedidos atendidos. |
+| Habilitações | Funcionário titular. O par admite uma habilitação por funcionário. |
+| Pedidos | Cliente, funcionário e coleção de itens. |
+| Itens | Pedido e livro, com quantidade. Cada livro aparece uma vez por pedido. |
+
+No formulário de um livro, informe ou remova autores. No de um pedido, inclua, edite ou remova itens. Uma gravação inválida reverte tanto o registro principal quanto suas alterações de vínculos. Os bancos impedem excluir registros ainda referenciados. Para excluir um pedido com itens, por exemplo, primeiro remova os itens na edição.
+
+## Contrato da API de cadastro
+
+| Método e URL | Resultado |
+| --- | --- |
+| `GET /api/catalogo` | Campos, recursos, relações e estado da escrita. |
+| `GET /api/{recurso}` | Lista paginada em `registros` e `paging`, ordenada por ID por padrão. |
+| `GET /api/{recurso}/{id}` | Registro completo. Livros incluem `autor_ids` e pedidos incluem `itens`. |
+| `GET /api/{recurso}/{id}/relacoes/{relacao}` | Objeto, `null` ou lista paginada, conforme a relação. |
+| `POST /api/{recurso}` | Cria um registro e devolve `201` com `Location`. |
+| `PUT /api/{recurso}/{id}` | Atualiza os campos do registro e devolve `200`. |
+| `DELETE /api/{recurso}/{id}` | Exclui e devolve `204`, ou `409` quando há referências. |
+
+Use `editoras`, `autores`, `livros`, `autorias`, `clientes`, `funcionarios`, `habilitacoes`, `pedidos` ou `itens` como recurso. O preço vai como texto decimal com duas casas. A data e hora do pedido usam `AAAA-MM-DDTHH:MM:SS`. Em `PUT`, envie os campos editáveis do registro. Quando `autor_ids` ou `itens` está presente, substitui a coleção, inclusive com `[]`. Omitir a coleção preserva os vínculos. Itens que permanecem no mesmo pedido e livro conservam seu ID.
+
+O comparador `--escrita` cria, edita e exclui registros fictícios nos dois sentidos entre Go e CakePHP. Exercita 20 caminhos de relacionamento, as nove chaves estrangeiras, duplicidades, exclusões protegidas e rollback em pedidos e autorias. Também envia edições concorrentes da mesma coleção. Sem o sinalizador, o comparador usa somente as rotas de leitura.
 
 ## Actions lado a lado
 
@@ -68,4 +100,4 @@ q := c.Livros.Find().Contain(c.Livros.Editoras, c.Livros.Autores).OrderByID()
 page, err := q.Paginate(ctx, req)
 ```
 
-O Vereda carrega vários `belongsTo` no mesmo SELECT. `HasMany` consulta um lote de chaves e suporta associações dos filhos por meio de `Contains`. `OptionalBelongsTo` e `HasOne` também carregam em lote, com `null` para o destino ausente. Em funcionários, o Cake usa dois `LEFT JOIN` no SELECT principal. Os testes HTTP em Go distinguem `null`, lista vazia e `404` e verificam as consultas usadas nas três rotas. [Relatório do benchmark](../../benchmark/README.md)
+O Vereda carrega vários `belongsTo` no mesmo SELECT. `HasMany` consulta um lote de chaves e suporta associações dos filhos por meio de `Contains`. `OptionalBelongsTo` e `HasOne` também carregam em lote, com `null` para o destino ausente. Em funcionários, o Cake usa dois `LEFT JOIN` no SELECT principal. Os testes HTTP em Go verificam esses contratos, o CRUD e as transações. O benchmark publicado mede a listagem de livros da v0.1.0. [Relatório do benchmark](../../benchmark/README.md)

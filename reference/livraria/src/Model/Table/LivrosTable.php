@@ -20,6 +20,9 @@ final class LivrosTable extends Table
             'foreignKey' => 'livro_id',
             'targetForeignKey' => 'autor_id',
             'sort' => ['Autores.id' => 'ASC'],
+            'dependent' => false,
         ]);
+        $this->hasMany('Vinculos', ['className' => 'AutorLivro', 'foreignKey' => 'livro_id']);
+        $this->hasMany('Itens', ['foreignKey' => 'livro_id']);
     }
 }

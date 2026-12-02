@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Livraria · Vereda</title>
+  <link rel="stylesheet" href="/cadastro.css">
+  <script src="/cadastro.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/"><strong>Livraria</strong><span>Vereda</span></a>
+    <nav id="recursos" aria-label="Cadastros"></nav>
+  </aside>
+  <main>
+    <div class="top"><span id="contagem"></span><span id="leitura" hidden>Somente leitura</span></div>
+    <header class="page-header">
+      <h1 id="titulo">Livros</h1>
+      <button type="button" id="novo" class="primary" disabled>Novo registro</button>
+    </header>
+    <p id="status" role="status" aria-live="polite"></p>
+    <section class="panel" aria-labelledby="titulo">
+      <div class="table-wrap" id="tabela"></div>
+      <footer class="pagination" id="paginas"></footer>
+    </section>
+  </main>
+  <dialog id="ficha" aria-labelledby="ficha-titulo">
+    <header class="dialog-header">
+      <h2 id="ficha-titulo"></h2>
+      <form method="dialog"><button type="submit">Fechar</button></form>
+    </header>
+    <div id="ficha-conteudo"></div>
+  </dialog>
+</body>
+</html>

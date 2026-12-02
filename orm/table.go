@@ -37,7 +37,7 @@ func (p Projection[T]) qualifiedColumns(qualifier string) string {
 
 type Table[T any] struct {
 	DB Queryer
-	// Dialect escreve o SQL que muda entre bancos. Só a paginação precisa dele por enquanto.
+	// Dialect define o SQL da paginação e da captura do ID gerado.
 	Dialect Dialect
 	Projection[T]
 }
@@ -196,20 +196,65 @@ type Column struct {
 // o nome da coluna: INSERT INTO articles (title) VALUES (@title).
 // A chave primária fica a cargo do banco (IDENTITY no SQL Server, rowid no SQLite).
 func (t Table[T]) Insert(ctx context.Context, columns ...Column) error {
+	statement, args, err := t.insertStatement("", columns)
+	if err != nil {
+		return err
+	}
+	_, err = t.DB.ExecContext(ctx, statement, args...)
+	return err
+}
+
+// InsertID insere uma linha e devolve a chave id gerada na mesma operação.
+// SQL Server entrega a chave com OUTPUT; SQLite e MySQL a devolvem no resultado.
+func (t Table[T]) InsertID(ctx context.Context, columns ...Column) (int64, error) {
+	var output string
+	if t.Dialect.outputIdentity {
+		output = " OUTPUT INSERTED.id"
+	}
+	statement, args, err := t.insertStatement(output, columns)
+	if err != nil {
+		return 0, err
+	}
+	if !t.Dialect.outputIdentity {
+		result, err := t.DB.ExecContext(ctx, statement, args...)
+		if err != nil {
+			return 0, err
+		}
+		return result.LastInsertId()
+	}
+	rows, err := t.DB.QueryContext(ctx, statement, args...)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var id int64
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
+		return 0, sql.ErrNoRows
+	}
+	if err := rows.Scan(&id); err != nil {
+		return 0, err
+	}
+	return id, rows.Close()
+}
+
+func (t Table[T]) insertStatement(output string, columns []Column) (string, []any, error) {
 	names := make([]string, len(columns))
 	params := make([]string, len(columns))
 	args := make([]any, len(columns))
 	for i, c := range columns {
 		if !identifier.MatchString(c.Name) {
-			return fmt.Errorf("orm: coluna inválida %q", c.Name)
+			return "", nil, fmt.Errorf("orm: coluna inválida %q", c.Name)
 		}
 		names[i] = c.Name
 		params[i] = "@" + c.Name
 		args[i] = sql.Named(c.Name, c.Value)
 	}
-	statement := "INSERT INTO " + t.Name + " (" + strings.Join(names, ", ") + ") VALUES (" + strings.Join(params, ", ") + ")"
-	_, err := t.DB.ExecContext(ctx, statement, args...)
-	return err
+	statement := "INSERT INTO " + t.Name + " (" + strings.Join(names, ", ") + ")" + output +
+		" VALUES (" + strings.Join(params, ", ") + ")"
+	return statement, args, nil
 }
 
 // UpdateByID grava as colunas indicadas na linha de id informado:

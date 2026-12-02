@@ -12,5 +12,6 @@ final class ItensTable extends Table
         $this->setTable('item_pedido');
         $this->setEntityClass(\App\Model\Entity\ItemPedido::class);
         $this->belongsTo('Livros', ['foreignKey' => 'livro_id', 'joinType' => 'INNER', 'propertyName' => 'livro']);
+        $this->belongsTo('Pedidos', ['foreignKey' => 'pedido_id']);
     }
 }

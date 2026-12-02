@@ -1,14 +1,17 @@
 CREATE TABLE editora (
     id INT NOT NULL PRIMARY KEY,
-    nome NVARCHAR(120) NOT NULL
+    nome NVARCHAR(255) NOT NULL,
+    website NVARCHAR(255) NOT NULL,
+    cnpj VARCHAR(14) NOT NULL,
+    endereco NVARCHAR(255) NOT NULL
 );
 CREATE TABLE autor (
     id INT NOT NULL PRIMARY KEY,
-    nome NVARCHAR(120) NOT NULL
+    nome NVARCHAR(255) NOT NULL
 );
 CREATE TABLE livro (
     id INT NOT NULL PRIMARY KEY,
-    titulo NVARCHAR(180) NOT NULL,
+    titulo NVARCHAR(255) NOT NULL,
     preco DECIMAL(18,2) NOT NULL,
     isbn VARCHAR(13) NOT NULL UNIQUE,
     edicao INT NOT NULL,
@@ -28,7 +31,8 @@ CREATE TABLE autor_livro (
 CREATE INDEX ix_autor_livro_livro_id ON autor_livro(livro_id, autor_id);
 CREATE TABLE funcionario (
     id INT NOT NULL PRIMARY KEY,
-    nome NVARCHAR(120) NOT NULL,
+    nome NVARCHAR(255) NOT NULL,
+    cpf VARCHAR(11) NOT NULL,
     gerente_id INT NULL,
     FOREIGN KEY (gerente_id) REFERENCES funcionario(id)
 );
@@ -42,7 +46,9 @@ CREATE TABLE habilitacao (
 );
 CREATE TABLE cliente (
     id INT NOT NULL PRIMARY KEY,
-    nome NVARCHAR(120) NOT NULL
+    nome NVARCHAR(255) NOT NULL,
+    cpf VARCHAR(11) NOT NULL,
+    telefone VARCHAR(20) NOT NULL
 );
 CREATE TABLE pedido (
     id INT NOT NULL PRIMARY KEY,

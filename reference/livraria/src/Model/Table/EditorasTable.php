@@ -10,5 +10,6 @@ final class EditorasTable extends Table
     public function initialize(array $config): void
     {
         $this->setTable('editora');
+        $this->hasMany('Livros', ['foreignKey' => 'editora_id']);
     }
 }

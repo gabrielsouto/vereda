@@ -21,5 +21,7 @@ final class FuncionariosTable extends Table
             'joinType' => 'LEFT',
             'propertyName' => 'habilitacao',
         ]);
+        $this->hasMany('Subordinados', ['className' => self::class, 'foreignKey' => 'gerente_id']);
+        $this->hasMany('Pedidos', ['foreignKey' => 'funcionario_id']);
     }
 }

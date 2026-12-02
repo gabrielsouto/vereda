@@ -27,11 +27,11 @@ func TestRelacoes(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
-	if err := data.Prepare(t.Context(), db, 8); err != nil {
+	if err := data.Prepare(t.Context(), db, 8, "sqlite"); err != nil {
 		t.Fatal(err)
 	}
 	recorded := &recordingDB{DB: db}
-	handler := routes(recorded, orm.SQLite)
+	handler := routes(recorded, orm.SQLite, false)
 	read := func(path string, status, queries int, result any) {
 		t.Helper()
 		recorded.queries = 0
@@ -78,7 +78,7 @@ func TestLivros(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 	db.SetMaxOpenConns(1)
-	if err := data.Prepare(t.Context(), db, 44); err != nil {
+	if err := data.Prepare(t.Context(), db, 44, "sqlite"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -99,7 +99,7 @@ func TestLivros(t *testing.T) {
 			recorded := &recordingDB{DB: db}
 			req := httptest.NewRequest(http.MethodGet, "/livros"+tt.query, nil)
 			res := httptest.NewRecorder()
-			routes(recorded, orm.SQLite).ServeHTTP(res, req)
+			routes(recorded, orm.SQLite, false).ServeHTTP(res, req)
 			if res.Code != tt.status || recorded.queries != tt.sql {
 				t.Fatalf("recebi HTTP %d e %d consultas: %s", res.Code, recorded.queries, res.Body)
 			}

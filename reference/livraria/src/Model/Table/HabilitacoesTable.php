@@ -11,5 +11,6 @@ final class HabilitacoesTable extends Table
     {
         $this->setTable('habilitacao');
         $this->setEntityClass(\App\Model\Entity\Habilitacao::class);
+        $this->belongsTo('Funcionarios', ['foreignKey' => 'funcionario_id']);
     }
 }

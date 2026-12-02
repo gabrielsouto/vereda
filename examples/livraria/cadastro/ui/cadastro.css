@@ -1,0 +1,77 @@
+:root {
+  font-family: 'Instrument Sans', system-ui, sans-serif;
+  color: #172725;
+  background: #f4f6f2;
+  --strong: #0d3e34;
+  --primary: #176a54;
+  --edge: #d9e4db;
+  --muted: #4f635d;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; grid-template-columns: 230px minmax(0, 1fr); }
+button, input { font: inherit; }
+button, .record-link {
+  cursor: pointer; color: var(--strong); border: 1px solid var(--edge); border-radius: 8px;
+  padding: .58rem .85rem; font-weight: 600; background: #fff; text-decoration: none;
+}
+button:hover:not(:disabled), .record-link:hover { background: #e7f2e9; }
+:focus-visible { outline: 3px solid #599b7e; outline-offset: 3px; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+button.primary:hover:not(:disabled) { background: #125841; }
+button.danger { color: #9e3035; }
+.sidebar { padding: 2rem 1rem; background: #17342f; color: #e2ebe4; }
+.brand { display: block; color: white; text-decoration: none; padding: 0 .75rem 1.75rem; }
+.brand strong { display: block; font-family: 'DM Serif Text', Georgia, serif; font-size: 1.9rem; font-weight: 500; }
+.brand span { display: block; color: #adccc0; font-size: .87rem; }
+nav { display: grid; gap: .28rem; }
+nav a { padding: .62rem .75rem; border-radius: 7px; color: #e2ebe4; text-decoration: none; }
+nav a:hover, nav a[aria-current="page"] { background: #345b50; color: #fff; }
+main { padding: 2rem clamp(1rem, 5vw, 4.5rem) 3rem; min-width: 0; }
+h1, h2, p { margin: 0; }
+h1, h2 { font-family: 'DM Serif Text', Georgia, serif; font-weight: 500; }
+h1 { font-size: clamp(2.2rem, 5vw, 3.3rem); letter-spacing: -.04em; }
+.top, .pagination, #status { color: var(--muted); font-size: .9rem; }
+.top, .page-header, .dialog-header, .actions { display: flex; align-items: center; justify-content: space-between; gap: .7rem; }
+.page-header { margin: .45rem 0 1.1rem; }
+#status { margin-bottom: .8rem; }
+#status:empty { display: none; }
+.panel { background: #fff; border: 1px solid var(--edge); border-radius: 12px; overflow: hidden; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; font-size: .94rem; }
+th { color: var(--muted); font-weight: 600; font-size: .84rem; background: #eef4ef; }
+th, td { padding: .74rem .98rem; border-bottom: 1px solid #e7eee9; }
+td:last-child { text-align: right; }
+td { overflow-wrap: anywhere; }
+.record-link { white-space: nowrap; font-size: .85rem; }
+.pagination { padding: .78rem 1rem; display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.empty { padding: 1.3rem; color: var(--muted); }
+dialog { max-height: calc(100vh - 2rem); width: min(780px, calc(100% - 2rem)); padding: 0; color: inherit; border: 1px solid var(--edge); border-radius: 14px; }
+dialog::backdrop { background: #132b2db3; }
+.dialog-header { padding: 1.1rem 1.4rem; border-bottom: 1px solid var(--edge); }
+#ficha-conteudo { padding: 1.4rem; }
+dl { display: grid; grid-template-columns: minmax(100px, 1fr) 2fr; gap: .55rem; margin: 0 0 1.4rem; }
+dt { font-weight: 600; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.relation-list { display: flex; flex-wrap: wrap; gap: .45rem; margin: .65rem 0 1.2rem; }
+.relation-list button { font-size: .86rem; }
+.editor { display: grid; gap: 1rem; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .85rem; }
+.field { display: grid; align-content: start; gap: .35rem; }
+.field label, legend { font-weight: 650; font-size: .92rem; }
+.field input { min-width: 0; width: 100%; padding: .54rem; border: 1px solid #9bb2a6; border-radius: 6px; color: #172725; }
+.field small { color: var(--muted); }
+fieldset { margin: 0; border: 1px solid var(--edge); border-radius: 8px; padding: .8rem; }
+.nested { display: grid; gap: .6rem; margin-bottom: .75rem; }
+.nested-row { display: flex; align-items: end; gap: .55rem; }
+.nested-row > .field { flex: 1; }
+.error { color: #95242c; margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  body { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { padding: .7rem 1rem; }
+  .brand { padding: .2rem .35rem .65rem; }
+  nav { display: flex; overflow-x: auto; }
+  nav a { white-space: nowrap; font-size: .86rem; }
+  main { padding-top: 1.2rem; }
+  th, td { padding: .55rem .65rem; }
+}

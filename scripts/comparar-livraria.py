@@ -81,7 +81,12 @@ if __name__ == "__main__":
     parser.add_argument("--go", type=int, default=8090)
     parser.add_argument("--cake", type=int, default=8790)
     parser.add_argument("--livros", type=int, default=20000)
+    parser.add_argument("--escrita", action="store_true", help="Executa o CRUD cruzado em uma base fictícia de teste")
     args = parser.parse_args()
     if args.livros < 8:
         parser.error("a comparação da segunda página exige ao menos oito livros")
     comparar((args.go, args.cake), args.livros)
+    if args.escrita:
+        from livraria_cadastro import conferir_cadastro
+
+        conferir_cadastro((args.go, args.cake))
