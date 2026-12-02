@@ -471,7 +471,7 @@ Os capítulos de autenticação e autorização do tutorial também foram feitos
 
 **Duas decisões que divergem do comportamento padrão do Cake.**
 - **Senha depois de um login inválido.** O `FormHelper` devolve a senha digitada ao formulário. Na referência, `'value' => ''` a deixa vazia, como no Go.
-- **Ordem dos middlewares.** O `AuthorizationMiddleware` usa `requireAuthorizationCheck => false`. Assim, só `edit` e `delete` de artigos consultam a política, e as outras actions não precisam chamar `skipAuthorization()`.
+- **Conferência de autorização opcional.** O `AuthorizationMiddleware` usa `requireAuthorizationCheck => false`. Assim, só `edit` e `delete` de artigos consultam a política, e as outras actions não precisam chamar `skipAuthorization()`.
 
 **A comparação, com `--auth`, e as outras seções com login.**
 - **Rotas protegidas.** As telas de criação e edição de artigos e a criação de tags redirecionam para o login com o `?redirect=` certo nas duas versões. A API, sem sessão, vai para `/users/login` sem `redirect`.
