@@ -19,6 +19,16 @@ curl.exe 'http://127.0.0.1:8090/funcionarios'
 curl.exe 'http://127.0.0.1:8090/pedidos/1'
 ```
 
+## Validar Go e CakePHP nos dois bancos
+
+Execute o comando na raiz do repositório com Docker Desktop em execução, Go, PowerShell e Python 3.
+
+```powershell
+.\scripts\validar-livraria.ps1
+```
+
+O script cria uma base fictícia com 40 livros em cada motor do laboratório, sobe Go e CakePHP em portas locais temporárias e compara listagens, CRUD e relacionamentos. Os contêineres das aplicações são removidos ao final. As bases ficam no laboratório para inspeção. Para rodar só no SQL Server, use `-Motor sqlserver`. Para alterar a quantidade de livros, use `-Livros`.
+
 ## Consultar o mesmo banco em Go e CakePHP
 
 O script do laboratório prepara uma base isolada com 20 mil livros, 200 autores e 20 editoras. O comando imprime o nome da base criada. Use `-Escrita` para habilitar os cadastros e dar permissão de gravação ao usuário do laboratório nessa base. Uma base nova recebe todos os campos necessários ao cadastro. As URLs de leitura da v0.1.0 também funcionam com as bases preparadas naquela versão.
