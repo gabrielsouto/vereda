@@ -3,6 +3,7 @@ package view
 import (
 	"html/template"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,7 @@ var helperStubs = template.FuncMap{
 	"paginator": func(orm.Paging) Paginator { return Paginator{} },
 	"form":      formHelper,
 	"flash":     func() template.HTML { return "" },
+	"postLink":  postLink,
 }
 
 // helpers liga os helpers à requisição e às mensagens Flash desta resposta.
@@ -22,6 +24,7 @@ func helpers(r *http.Request, flashes []Flash) template.FuncMap {
 	return template.FuncMap{
 		"paginator": func(p orm.Paging) Paginator { return Paginator{paging: p, path: r.URL.Path} },
 		"form":      formHelper,
+		"postLink":  postLink,
 		// No layout, {{flash}} equivale a $this->Flash->render().
 		"flash": func() template.HTML { return renderFlashes(flashes) },
 	}
@@ -34,19 +37,61 @@ type Paginator struct {
 	path   string
 }
 
-// url segue generateUrl(): omite page=1 e repete limit quando ele difere do padrão.
+// url segue generateUrl(): omite page=1, repete limit quando ele difere do
+// padrão e mantém a ordenação atual. A ordem dos parâmetros é a do Cake.
 func (p Paginator) url(page int) string {
-	parts := []string{}
+	var parts []string
 	if page != 1 {
 		parts = append(parts, "page="+strconv.Itoa(page))
 	}
 	if p.paging.Limit != 0 {
 		parts = append(parts, "limit="+strconv.Itoa(p.paging.Limit))
 	}
+	if p.paging.Sort != "" {
+		parts = append(parts, "sort="+url.QueryEscape(p.paging.Sort), "direction="+p.paging.Direction)
+	}
+	return p.join(parts)
+}
+
+func (p Paginator) join(parts []string) string {
 	if len(parts) == 0 {
 		return p.path
 	}
 	return p.path + "?" + strings.Join(parts, "&")
+}
+
+// Sort equivale a $this->Paginator->sort($field): o link de cabeçalho de coluna.
+// Na coluna já ordenada, o link inverte a direção e ganha a classe asc ou desc.
+func (p Paginator) Sort(field, label string) template.HTML {
+	dir, class := "asc", ""
+	if p.paging.Sort == field {
+		if p.paging.Direction == "asc" {
+			dir, class = "desc", ` class="asc"`
+		} else {
+			class = ` class="desc"`
+		}
+	}
+	parts := []string{"sort=" + url.QueryEscape(field), "direction=" + dir}
+	if p.paging.Limit != 0 {
+		parts = append(parts, "limit="+strconv.Itoa(p.paging.Limit))
+	}
+	return template.HTML(`<a` + class + ` href="` + esc(p.join(parts)) + `">` + esc(label) + `</a>`)
+}
+
+// First equivale a $this->Paginator->first($title): some na primeira página.
+func (p Paginator) First(title string) template.HTML {
+	if p.paging.PageCount <= 1 || p.paging.CurrentPage <= 1 {
+		return ""
+	}
+	return template.HTML(`<li class="first"><a href="` + esc(p.url(1)) + `">` + esc(title) + `</a></li>`)
+}
+
+// Last equivale a $this->Paginator->last($title): some na última página.
+func (p Paginator) Last(title string) template.HTML {
+	if p.paging.PageCount <= 1 || p.paging.CurrentPage >= p.paging.PageCount {
+		return ""
+	}
+	return template.HTML(`<li class="last"><a href="` + esc(p.url(p.paging.PageCount)) + `">` + esc(title) + `</a></li>`)
 }
 
 func esc(s string) string { return template.HTMLEscapeString(s) }

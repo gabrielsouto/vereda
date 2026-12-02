@@ -94,11 +94,12 @@ func Post(v *view.View, param, redirect string, action func(ctx context.Context,
 	}
 }
 
-// formValue é implementada por validation.Field.
+// formValue é implementada por validation.Field; formValues, por validation.IDs.
 type formValue interface{ SetFormValue(string) }
+type formValues interface{ SetFormValues([]string) }
 
-// decodeForm preenche os campos de dst que implementam SetFormValue, pelo nome
-// da tag json. Campos ausentes do formulário ficam como "não enviados", e
+// decodeForm preenche os campos de dst que implementam SetFormValue ou
+// SetFormValues, pelo nome da tag json. Campos ausentes do formulário ficam como "não enviados", e
 // campos do formulário que dst não declara são ignorados, como $_accessible.
 func decodeForm(values url.Values, dst any) {
 	v := reflect.ValueOf(dst).Elem()
@@ -108,12 +109,18 @@ func decodeForm(values url.Values, dst any) {
 		if name == "" || name == "-" || !field.IsExported() {
 			continue
 		}
-		setter, ok := v.Field(i).Addr().Interface().(formValue)
-		if !ok {
-			continue
-		}
-		if vals, sent := values[name]; sent {
-			setter.SetFormValue(vals[0])
+		switch setter := v.Field(i).Addr().Interface().(type) {
+		case formValue:
+			if vals, sent := values[name]; sent {
+				setter.SetFormValue(vals[0])
+			}
+		case formValues:
+			// <select multiple name="articles[_ids][]"> e o campo oculto articles[_ids].
+			list, sent := values[name+"[]"]
+			_, hidden := values[name]
+			if sent || hidden {
+				setter.SetFormValues(list)
+			}
 		}
 	}
 }

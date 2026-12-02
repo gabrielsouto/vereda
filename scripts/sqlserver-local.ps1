@@ -72,7 +72,7 @@ GO
 IF USER_ID('vereda_app') IS NULL CREATE USER vereda_app FOR LOGIN vereda_app;
 GRANT SELECT ON dbo.users TO vereda_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.articles TO vereda_app;
-GRANT SELECT, INSERT ON dbo.tags TO vereda_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.tags TO vereda_app;
 GRANT SELECT, INSERT, DELETE ON dbo.articles_tags TO vereda_app;
 COMMIT;
 SELECT CAST(SERVERPROPERTY('Edition') AS varchar(80)) AS edition,

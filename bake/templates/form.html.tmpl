@@ -1,0 +1,36 @@
+{{define "title"}}[[.Action]] [[.Human | title]]{{end}}
+{{define "content"}}
+<div class="row">
+    <aside class="column">
+        <div class="side-nav">
+            <h4 class="heading">Actions</h4>
+[[- if eq .Action "Edit"]]
+            {{postLink "Delete" (printf "/[[.Table]]/delete/%d" .Data.[[.Entity]].ID) (printf "Are you sure you want to delete # %d?" .Data.[[.Entity]].ID)}}
+[[- end]]
+            <a class="side-nav-item" href="/[[.Table]]">List [[.Plural]]</a>
+        </div>
+    </aside>
+    <div class="column column-80">
+        <div class="[[.Table]] form content">
+            {{with form .}}
+            <form method="post" accept-charset="utf-8" action="[[.FormAction]]">
+                <fieldset>
+                    <legend>[[.Action]] [[.Human | title]]</legend>
+[[- range .Editable]]
+    [[- if eq .GoType "string"]]
+                    {{.Text "[[.Name]]" "[[.Label]]" [[.MaxLength]]}}
+    [[- else]]
+                    {{.Input "[[.Name]]" "[[.Label]]"}}
+    [[- end]]
+[[- end]]
+[[- range .Many]]
+                    {{.MultiSelect "[[.JSON]]._ids" "[[.Field]]" $.Data.[[.Field]]}}
+[[- end]]
+                </fieldset>
+                <button type="submit">Submit</button>
+            </form>
+            {{end}}
+        </div>
+    </div>
+</div>
+{{end}}

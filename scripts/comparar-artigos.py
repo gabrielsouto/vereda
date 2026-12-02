@@ -1,4 +1,4 @@
-"""Compara as respostas HTTP locais do Go e do CakePHP com a fixture esperada."""
+﻿"""Compara as respostas HTTP locais do Go e do CakePHP com a fixture esperada."""
 
 import argparse
 from html.parser import HTMLParser
@@ -170,7 +170,7 @@ class Navegador:
         self.abrir = build_opener(HTTPCookieProcessor(CookieJar()), SemRedirect).open
 
     def pedir(self, caminho, campos=None, site="same-origin"):
-        dados = None if campos is None else urlencode(campos).encode()
+        dados = None if campos is None else urlencode(campos, doseq=True).encode()
         pedido = Request(f"http://127.0.0.1:{self.porta}{caminho}", data=dados)
         pedido.add_header("Accept", NAVEGADOR)
         if dados is not None:
@@ -413,6 +413,116 @@ def comparar_tags(portas):
     print(f"Go e CakePHP: {len(caminhos)} listas por tag iguais em JSON e HTML; tags criadas e editadas por um aparecem iguais no outro.")
 
 
+class Linhas(HTMLParser):
+    """Texto das células de cada linha do <tbody> (ou das tabelas sem tbody) e o <h3>."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.linhas, self.titulo = [], None
+        self._linha = self._celula = self._h3 = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "tr":
+            self._linha = []
+        elif tag in ("td", "th") and self._linha is not None:
+            self._celula = ""
+        elif tag == "h3":
+            self._h3 = ""
+
+    def handle_data(self, data):
+        if self._celula is not None:
+            self._celula += data
+        if self._h3 is not None:
+            self._h3 += data
+
+    def handle_endtag(self, tag):
+        if tag in ("td", "th") and self._celula is not None:
+            self._linha.append(" ".join(self._celula.split()))
+            self._celula = None
+        elif tag == "tr" and self._linha is not None:
+            self.linhas.append(tuple(self._linha))
+            self._linha = None
+        elif tag == "h3" and self._h3 is not None:
+            self.titulo = " ".join(self._h3.split())
+            self._h3 = None
+
+
+def linhas(corpo):
+    p = Linhas()
+    p.feed(corpo)
+    return p.titulo, p.linhas
+
+
+def flashes(corpo):
+    return re.findall(r'<div class="message (success|error)"[^>]*>([^<]*)</div>', corpo)
+
+
+def comparar_bake(portas):
+    """CRUD de Tags gerado pelo Bake do Cake e pelo bake do Vereda, pelo navegador."""
+    navegadores = [Navegador(porta) for _, porta in portas]
+
+    def iguais(caso, respostas, extrair):
+        a, b = (extrair(r) for r in respostas)
+        if a != b:
+            raise SystemExit(f"Bake divergente em {caso}:" + chr(10) + f"Go {a!r}" + chr(10) + f"CakePHP {b!r}")
+        return a
+
+    # O index do Bake pagina sem ORDER BY, e a ordem fica a cargo do banco (no SQL Server, a do
+    # índice único de title). O bake do Vereda ordena por id. As linhas são comparadas sem ordem.
+    iguais("índice", [n.pedir("/tags") for n in navegadores],
+           lambda r: (r[0], linhas(r[2])[0], sorted(linhas(r[2])[1])))
+    iguais("formulário vazio", [n.formulario("/tags/add")[0] for n in navegadores], lambda x: x)
+    for caso, campos in [("título vazio", {"title": ""}), ("título repetido", {"title": "go"}),
+                         ("título longo", {"title": "x" * 192}), ("sem campos", {})]:
+        iguais(caso, [n.enviar(campos, caminho="/tags/add") for n in navegadores],
+               lambda r: (r[0], itens(r[2])))
+    print("Go e CakePHP: índice, formulário e 4 envios inválidos do CRUD de Tags iguais (campos, erros e Flash).")
+
+    criados = []
+    try:
+        for (nome, _), n, (_, outra), titulo in zip(portas, navegadores, reversed(portas), ["tag-do-go", "tag-do-cake"]):
+            status, cab, _ = n.enviar({"title": titulo, "articles[_ids]": "", "articles[_ids][]": ["10", "20"]}, caminho="/tags/add")
+            criados.append(titulo)
+            if status != 302 or urlparse(cab.get("Location", "")).path != "/tags":
+                raise SystemExit(f"{nome}: criação de tag recebeu HTTP {status}")
+            _, _, corpo = n.pedir("/tags")
+            if ("success", "The tag has been saved.") not in flashes(corpo):
+                raise SystemExit(f"{nome}: faltou o Flash da criação")
+            novo = [l for l in linhas(corpo)[1] if len(l) > 1 and l[1] == titulo]
+            if not novo:
+                raise SystemExit(f"{nome}: a tag criada não aparece no índice")
+            tag_id = novo[0][0]
+            # A outra aplicação mostra a tag criada com os artigos ligados.
+            iguais(f"visualização da tag criada pelo {nome}", [m.pedir(f"/tags/view/{tag_id}") for m in navegadores],
+                   lambda r: (r[0], linhas(r[2])))
+            vista = linhas(navegadores[1].pedir(f"/tags/view/{tag_id}")[2])
+            if vista[0] != titulo or not any("Primeira pauta" in l for l in vista[1]):
+                raise SystemExit(f"Visualização sem o título ou os artigos: {vista!r}")
+            # A outra aplicação edita: troca o título e deixa só um artigo.
+            outro = next(m for m in navegadores if m.porta == outra)
+            iguais(f"edição da tag criada pelo {nome}", [m.formulario(f"/tags/edit/{tag_id}")[0] for m in navegadores], lambda x: x)
+            status, _, _ = outro.enviar({"title": titulo + "-editada", "articles[_ids]": "", "articles[_ids][]": ["30"]},
+                                        caminho=f"/tags/edit/{tag_id}")
+            criados.append(titulo + "-editada")
+            vista = linhas(n.pedir(f"/tags/view/{tag_id}")[2])
+            if status != 302 or vista[0] != titulo + "-editada" or not any("Notas de campo" in l for l in vista[1])                     or any("Primeira pauta" in l for l in vista[1]):
+                raise SystemExit(f"Edição cruzada: HTTP {status}, {vista!r}")
+            # E exclui.
+            status, _, _ = outro.enviar({}, caminho=f"/tags/delete/{tag_id}", tela="/tags")
+            _, _, corpo = outro.pedir("/tags")
+            if status != 302 or ("success", "The tag has been deleted.") not in flashes(corpo):
+                raise SystemExit(f"Exclusão da tag {tag_id}: HTTP {status}")
+            for m in navegadores:
+                if m.pedir(f"/tags/view/{tag_id}")[0] != 404:
+                    raise SystemExit(f"Porta {m.porta}: a tag excluída ainda abre")
+        for caminho in ["/tags/view/999999", "/tags/edit/999999"]:
+            iguais(caminho, [n.pedir(caminho) for n in navegadores], lambda r: r[0])
+    finally:
+        if criados:
+            sqlcmd_sa("vereda_cms", "DELETE FROM tags WHERE title IN (" + ", ".join(f"N'{t}'" for t in criados) + ");" + RESTAURA_TAGS)
+    print("Go e CakePHP: tag criada por um é vista, editada e excluída pelo outro; 404 para id inexistente.")
+
+
 def comparar_escrita(portas):
     for caso, corpo, erros in INVALIDOS:
         for nome, porta in portas:
@@ -474,6 +584,8 @@ parser.add_argument("--formulario", action="store_true",
                     help="Compara o formulário HTML de criação: erros, CSRF, redirect e Flash; remove os artigos criados")
 parser.add_argument("--tags", action="store_true",
                     help="Compara tags: listas por tag, tag_string na criação e na edição; restaura os dados ao final")
+parser.add_argument("--bake", action="store_true",
+                    help="Compara o CRUD de Tags gerado pelo Bake do Cake e pelo bake do Vereda; restaura os dados")
 parser.add_argument("--crud", action="store_true",
                     help="Compara edição e exclusão pelo navegador; restaura os dados ao final")
 parser.add_argument("--escrita", action="store_true",
@@ -535,6 +647,11 @@ if args.tags:
     if args.vazia:
         raise SystemExit("--tags usa os artigos de vereda_cms; rode sem --vazia.")
     comparar_tags(portas)
+
+if args.bake:
+    if args.vazia:
+        raise SystemExit("--bake usa os dados de vereda_cms; rode sem --vazia.")
+    comparar_bake(portas)
 
 if args.crud:
     if args.vazia:

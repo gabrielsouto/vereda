@@ -78,3 +78,36 @@ func (f *Field[T]) UnmarshalJSON(data []byte) error {
 	}
 	return nil
 }
+
+// IDs recebe uma lista de ids de um <select multiple>, como o campo
+// articles._ids que o FormHelper do Cake gera para uma associação belongsToMany.
+// O Cake acompanha o select com um campo oculto vazio, para que desmarcar
+// todas as opções ainda envie o campo; aqui ele marca Present.
+type IDs struct {
+	Values  []int64
+	Present bool
+	Invalid bool
+}
+
+func (f *IDs) SetFormValues(values []string) {
+	*f = IDs{Present: true, Values: []int64{}}
+	for _, s := range values {
+		if s == "" {
+			continue
+		}
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			f.Invalid = true
+			continue
+		}
+		f.Values = append(f.Values, n)
+	}
+}
+
+func (f *IDs) UnmarshalJSON(data []byte) error {
+	*f = IDs{Present: true}
+	if json.Unmarshal(data, &f.Values) != nil {
+		f.Invalid = true
+	}
+	return nil
+}

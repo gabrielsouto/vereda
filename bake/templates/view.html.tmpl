@@ -1,0 +1,56 @@
+{{define "title"}}{{.[[.Display.Go]]}}{{end}}
+{{define "content"}}
+<div class="row">
+    <aside class="column">
+        <div class="side-nav">
+            <h4 class="heading">Actions</h4>
+            <a class="side-nav-item" href="/[[.Table]]/edit/{{.ID}}">Edit [[.Human | title]]</a>
+            {{postLink "Delete [[.Human | title]]" (printf "/[[.Table]]/delete/%d" .ID) (printf "Are you sure you want to delete # %d?" .ID)}}
+            <a class="side-nav-item" href="/[[.Table]]">List [[.Plural]]</a>
+            <a class="side-nav-item" href="/[[.Table]]/add">New [[.Human | title]]</a>
+        </div>
+    </aside>
+    <div class="column column-80">
+        <div class="[[.Table]] view content">
+            <h3>{{.[[.Display.Go]]}}</h3>
+            <table>
+[[- range .ViewFields]]
+                <tr>
+                    <th>[[.FullLabel]]</th>
+                    <td>{{.[[.Go]]}}</td>
+                </tr>
+[[- end]]
+            </table>
+[[- range .Many]]
+            <div class="related">
+                <h4>Related [[.Field]]</h4>
+                {{if .[[.Field]]}}
+                <div class="table-responsive">
+                    <table>
+                        <tr>
+[[- range .TargetFields]]
+                            <th>[[.FullLabel]]</th>
+[[- end]]
+                            <th class="actions">Actions</th>
+                        </tr>
+                        {{range .[[.Field]]}}
+                        <tr>
+[[- range .TargetFields]]
+                            <td>{{.[[.Go]]}}</td>
+[[- end]]
+                            <td class="actions">
+                                <a href="/[[.Target]]/view/{{.ID}}">View</a>
+                                <a href="/[[.Target]]/edit/{{.ID}}">Edit</a>
+                                {{postLink "Delete" (printf "/[[.Target]]/delete/%d" .ID) (printf "Are you sure you want to delete # %d?" .ID)}}
+                            </td>
+                        </tr>
+                        {{end}}
+                    </table>
+                </div>
+                {{end}}
+            </div>
+[[- end]]
+        </div>
+    </div>
+</div>
+{{end}}

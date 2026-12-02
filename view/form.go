@@ -3,6 +3,8 @@ package view
 import (
 	"html/template"
 	"net/url"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -50,9 +52,7 @@ func (f Form) wrapClass(class, field, label, control string) template.HTML {
 	var b strings.Builder
 	b.WriteString(`<div class="` + class + `"><label for="` + esc(domID(field)) + `">` + esc(label) + `</label>`)
 	b.WriteString(control)
-	if msg != "" {
-		b.WriteString(`<div class="error-message" id="` + esc(domID(field)) + `-error">` + esc(msg) + `</div>`)
-	}
+	b.WriteString(f.errorHTML(field))
 	b.WriteString(`</div>`)
 	return template.HTML(b.String())
 }
@@ -64,12 +64,54 @@ func (f Form) errorClass(field string) string {
 	return ""
 }
 
-// firstError devolve a mensagem do campo. Com setStopOnFailure() há uma por campo.
+// ruleOrder é a ordem em que o validador do Cake confere as regras; as
+// mensagens de um campo aparecem nessa ordem.
+var ruleOrder = []string{"_required", "_empty", "scalar", "integer", "minLength", "maxLength", "unique", "_existsIn", "_isUnique"}
+
+// messages devolve as mensagens do campo em ordem de regra.
+func (f Form) messages(field string) []string {
+	errs := f.data.Errors[field]
+	var out []string
+	for _, rule := range ruleOrder {
+		if msg, ok := errs[rule]; ok {
+			out = append(out, msg)
+		}
+	}
+	var rest []string
+	for rule := range errs {
+		if !slices.Contains(ruleOrder, rule) {
+			rest = append(rest, rule)
+		}
+	}
+	sort.Strings(rest)
+	for _, rule := range rest {
+		out = append(out, errs[rule])
+	}
+	return out
+}
+
 func (f Form) firstError(field string) string {
-	for _, msg := range f.data.Errors[field] {
-		return msg
+	if msgs := f.messages(field); len(msgs) > 0 {
+		return msgs[0]
 	}
 	return ""
+}
+
+// errorHTML segue o FormHelper: uma mensagem vai direto na div; várias, numa lista.
+func (f Form) errorHTML(field string) string {
+	msgs := f.messages(field)
+	if len(msgs) == 0 {
+		return ""
+	}
+	body := esc(msgs[0])
+	if len(msgs) > 1 {
+		body = "<ul>"
+		for _, m := range msgs {
+			body += "<li>" + esc(m) + "</li>"
+		}
+		body += "</ul>"
+	}
+	return `<div class="error-message" id="` + esc(domID(field)) + `-error">` + body + `</div>`
 }
 
 // Text equivale a $this->Form->control($field, ['label' => $label]) num campo de texto.
@@ -102,12 +144,39 @@ func (f Form) Select(field, label, empty string, options []orm.Option) template.
 	return f.wrap("select", field, label, b.String())
 }
 
+// MultiSelect equivale a $this->Form->control('articles._ids', ['options' => ...]):
+// o campo oculto vazio e o <select multiple> de uma associação belongsToMany.
+func (f Form) MultiSelect(field, label string, options []orm.Option) template.HTML {
+	name := formName(field)
+	selected := f.data.Values[name+"[]"]
+	var b strings.Builder
+	b.WriteString(`<input type="hidden" name="` + esc(name) + `" value="">`)
+	b.WriteString(`<select name="` + esc(name) + `[]" multiple="multiple" id="` + esc(domID(strings.ReplaceAll(field, ".", "-"))) + `">`)
+	for _, o := range options {
+		sel := ""
+		for _, v := range selected {
+			if v == o.Value {
+				sel = ` selected="selected"`
+				break
+			}
+		}
+		b.WriteString(`<option value="` + esc(o.Value) + `"` + sel + `>` + esc(o.Label) + `</option>`)
+	}
+	b.WriteString(`</select>`)
+	return f.wrapClass("input select", strings.ReplaceAll(field, ".", "-"), label, b.String())
+}
+
+// formName converte a notação do Cake em nome de campo: articles._ids vira articles[_ids].
+func formName(field string) string {
+	head, rest, found := strings.Cut(field, ".")
+	if !found {
+		return field
+	}
+	return head + "[" + strings.ReplaceAll(rest, ".", "][") + "]"
+}
+
 // Error equivale a $this->Form->error($field): a mensagem de um campo sem controle
 // próprio na tela, como o slug calculado a partir do título.
 func (f Form) Error(field string) template.HTML {
-	msg := f.firstError(field)
-	if msg == "" {
-		return ""
-	}
-	return template.HTML(`<div class="error-message" id="` + esc(domID(field)) + `-error">` + esc(msg) + `</div>`)
+	return template.HTML(f.errorHTML(field))
 }

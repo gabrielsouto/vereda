@@ -6,6 +6,8 @@ import (
 	"errors"
 	"math"
 	"net/url"
+	"slices"
+	"strings"
 )
 
 // Dialect guarda os trechos de SQL que mudam entre bancos, como os Drivers do Cake.
@@ -30,10 +32,13 @@ type PageSettings struct {
 	MaxLimit int
 }
 
-// PageRequest é a página e o limite já normalizados.
+// PageRequest é a página, o limite e a ordenação já normalizados.
 type PageRequest struct {
 	Page  int
 	Limit int
+	// Sort e Direction vêm de ?sort=title&direction=desc; Sort vazio mantém a ordem da consulta.
+	Sort      string
+	Direction string
 	// custom indica um limite diferente do padrão, que os links de página precisam repetir.
 	custom bool
 }
@@ -51,6 +56,13 @@ func (s PageSettings) Request(query url.Values) PageRequest {
 	req.Page = max(req.Page, 1)
 	req.Limit = max(min(req.Limit, s.MaxLimit), 1)
 	req.custom = req.Limit != s.Limit
+	// Como no Cake, a direção é asc salvo "desc"; a coluna é conferida em Paginate.
+	if sort := query.Get("sort"); sort != "" {
+		req.Sort, req.Direction = sort, "asc"
+		if strings.EqualFold(query.Get("direction"), "desc") {
+			req.Direction = "desc"
+		}
+	}
 	return req
 }
 
@@ -69,6 +81,9 @@ type Paging struct {
 	// Limit vale o limite pedido quando difere do padrão e 0 no caso contrário,
 	// como o 'limit' de pagingParams(). Fica fora do JSON e entra nos links de página.
 	Limit int `json:"-"`
+	// Sort e Direction repetem a ordenação aceita, para os links de página e de coluna.
+	Sort      string `json:"-"`
+	Direction string `json:"-"`
 }
 
 type Page[T any] struct {
@@ -88,6 +103,15 @@ func (q Query[T]) Paginate(ctx context.Context, req PageRequest) (Page[T], error
 	}
 	if req.Page < 1 || req.Limit < 1 {
 		return page, errors.New("orm: PageRequest inválido; use PageSettings.Request")
+	}
+
+	// Uma coluna de ordenação fora da Projection é ignorada, como os campos que o
+	// Cake não aceita em sort. A coluna aceita substitui a ordem por id.
+	if req.Sort != "" && !slices.Contains(q.table.Columns, req.Sort) {
+		req.Sort, req.Direction = "", ""
+	}
+	if req.Sort != "" {
+		q.orderBy = q.table.Name + "." + req.Sort + " " + strings.ToUpper(req.Direction)
 	}
 
 	page.Items = make([]T, 0)
@@ -111,6 +135,7 @@ func (q Query[T]) Paginate(ctx context.Context, req PageRequest) (Page[T], error
 	if req.custom {
 		p.Limit = req.Limit
 	}
+	p.Sort, p.Direction = req.Sort, req.Direction
 	p.PageCount = max((total+req.Limit-1)/req.Limit, 1)
 	p.CurrentPage = min(req.Page, p.PageCount)
 	if p.Count > 0 {

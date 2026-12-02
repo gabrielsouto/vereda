@@ -51,6 +51,7 @@ type Query[T any] struct {
 	where     []string
 	args      []any
 	orderByID bool
+	orderBy   string // ordenação escolhida em Paginate; substitui a ordem por id
 }
 
 func (t Table[T]) Find() Query[T] {
@@ -118,7 +119,10 @@ func (q Query[T]) statement(column string) string {
 		columns += ", " + r.columnsSQL()
 	}
 	statement := "SELECT " + columns + " FROM " + q.from() + q.whereSQL(column)
-	if q.orderByID {
+	switch {
+	case q.orderBy != "":
+		statement += " ORDER BY " + q.orderBy
+	case q.orderByID:
 		statement += " ORDER BY " + t.Name + ".id ASC"
 	}
 	return statement
@@ -235,11 +239,19 @@ type Option struct {
 // RelatedList lista id e rótulo da tabela de destino da associação, ordenados
 // pelo rótulo: o find('list', valueField: ...) do Cake.
 func (t Table[T]) RelatedList(ctx context.Context, related BelongsTo[T], labelColumn string) ([]Option, error) {
-	if !identifier.MatchString(labelColumn) {
-		return nil, fmt.Errorf("orm: coluna inválida %q", labelColumn)
+	return List(ctx, t.DB, related.Name, labelColumn, labelColumn)
+}
+
+// List lista id e rótulo de uma tabela na ordem da coluna indicada, como o
+// find('list') do Cake. É o que preenche um <select> de associação.
+func List(ctx context.Context, db Queryer, table, labelColumn, orderColumn string) ([]Option, error) {
+	for _, name := range []string{table, labelColumn, orderColumn} {
+		if !identifier.MatchString(name) {
+			return nil, fmt.Errorf("orm: identificador inválido %q", name)
+		}
 	}
-	r := related.Name
-	rows, err := t.DB.QueryContext(ctx, "SELECT "+r+".id, "+r+"."+labelColumn+" FROM "+r+" ORDER BY "+r+"."+labelColumn+" ASC")
+	r := table
+	rows, err := db.QueryContext(ctx, "SELECT "+r+".id, "+r+"."+labelColumn+" FROM "+r+" ORDER BY "+r+"."+orderColumn+" ASC")
 	if err != nil {
 		return nil, err
 	}

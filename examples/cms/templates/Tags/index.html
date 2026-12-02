@@ -1,0 +1,42 @@
+{{define "title"}}Tags{{end}}
+{{define "content"}}
+{{$p := paginator .Paging}}
+<div class="tags index content">
+    <a class="button float-right" href="/tags/add">New Tag</a>
+    <h3>Tags</h3>
+    <div class="table-responsive">
+        <table>
+            <thead>
+                <tr>
+                    <th>{{$p.Sort "id" "Id"}}</th>
+                    <th>{{$p.Sort "title" "Title"}}</th>
+                    <th class="actions">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{range .Tags}}
+                <tr>
+                    <td>{{.ID}}</td>
+                    <td>{{.Title}}</td>
+                    <td class="actions">
+                        <a href="/tags/view/{{.ID}}">View</a>
+                        <a href="/tags/edit/{{.ID}}">Edit</a>
+                        {{postLink "Delete" (printf "/tags/delete/%d" .ID) (printf "Are you sure you want to delete # %d?" .ID)}}
+                    </td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+    </div>
+    <div class="paginator">
+        <ul class="pagination">
+            {{$p.First "<< first"}}
+            {{$p.Prev "< previous"}}
+            {{$p.Numbers}}
+            {{$p.Next "next >"}}
+            {{$p.Last "last >>"}}
+        </ul>
+        <p>{{$p.Counter "Page {{page}} of {{pages}}, showing {{current}} record(s) out of {{count}} total"}}</p>
+    </div>
+</div>
+{{end}}

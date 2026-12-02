@@ -11,11 +11,6 @@ type User struct {
 	Email string `json:"email"`
 }
 
-type Tag struct {
-	ID    int64  `json:"id"`
-	Title string `json:"title"`
-}
-
 type Article struct {
 	ID     int64  `json:"id"`
 	Title  string `json:"title"`

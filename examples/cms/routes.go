@@ -16,6 +16,9 @@ import (
 //go:embed templates
 var templates embed.FS
 
+// bakedRoutes recebe as rotas dos arquivos routes_<tabela>.go criados pelo bake.
+var bakedRoutes []func(*http.ServeMux, *view.View, orm.Queryer, orm.Dialect)
+
 func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	views := mustViews()
 	articles := controller.ArticlesController{Articles: table.NewArticles(db, dialect)}
@@ -41,6 +44,9 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	mux.HandleFunc("GET /articles/tagged", tagged)
 	mux.HandleFunc("GET /articles/tagged/{tags...}", tagged)
 	mux.HandleFunc("GET /articles/{slug}", web.Render(views, "Articles/view", web.Param("slug", articles.View)))
+	for _, register := range bakedRoutes {
+		register(mux, views, db, dialect)
+	}
 
 	// Equivale ao CsrfProtectionMiddleware do Application.php. O Go 1.25 traz
 	// http.CrossOriginProtection, que recusa POST de outro site pelos cabeçalhos

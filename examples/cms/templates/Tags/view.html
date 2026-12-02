@@ -1,0 +1,58 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+<div class="row">
+    <aside class="column">
+        <div class="side-nav">
+            <h4 class="heading">Actions</h4>
+            <a class="side-nav-item" href="/tags/edit/{{.ID}}">Edit Tag</a>
+            {{postLink "Delete Tag" (printf "/tags/delete/%d" .ID) (printf "Are you sure you want to delete # %d?" .ID)}}
+            <a class="side-nav-item" href="/tags">List Tags</a>
+            <a class="side-nav-item" href="/tags/add">New Tag</a>
+        </div>
+    </aside>
+    <div class="column column-80">
+        <div class="tags view content">
+            <h3>{{.Title}}</h3>
+            <table>
+                <tr>
+                    <th>Title</th>
+                    <td>{{.Title}}</td>
+                </tr>
+                <tr>
+                    <th>Id</th>
+                    <td>{{.ID}}</td>
+                </tr>
+            </table>
+            <div class="related">
+                <h4>Related Articles</h4>
+                {{if .Articles}}
+                <div class="table-responsive">
+                    <table>
+                        <tr>
+                            <th>Id</th>
+                            <th>Title</th>
+                            <th>Slug</th>
+                            <th>User Id</th>
+                            <th class="actions">Actions</th>
+                        </tr>
+                        {{range .Articles}}
+                        <tr>
+                            <td>{{.ID}}</td>
+                            <td>{{.Title}}</td>
+                            <td>{{.Slug}}</td>
+                            <td>{{.UserID}}</td>
+                            <td class="actions">
+                                <a href="/articles/view/{{.ID}}">View</a>
+                                <a href="/articles/edit/{{.ID}}">Edit</a>
+                                {{postLink "Delete" (printf "/articles/delete/%d" .ID) (printf "Are you sure you want to delete # %d?" .ID)}}
+                            </td>
+                        </tr>
+                        {{end}}
+                    </table>
+                </div>
+                {{end}}
+            </div>
+        </div>
+    </div>
+</div>
+{{end}}

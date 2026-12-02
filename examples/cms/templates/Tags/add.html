@@ -1,0 +1,25 @@
+{{define "title"}}Add Tag{{end}}
+{{define "content"}}
+<div class="row">
+    <aside class="column">
+        <div class="side-nav">
+            <h4 class="heading">Actions</h4>
+            <a class="side-nav-item" href="/tags">List Tags</a>
+        </div>
+    </aside>
+    <div class="column column-80">
+        <div class="tags form content">
+            {{with form .}}
+            <form method="post" accept-charset="utf-8" action="/tags/add">
+                <fieldset>
+                    <legend>Add Tag</legend>
+                    {{.Text "title" "Title" 191}}
+                    {{.MultiSelect "articles._ids" "Articles" $.Data.Articles}}
+                </fieldset>
+                <button type="submit">Submit</button>
+            </form>
+            {{end}}
+        </div>
+    </div>
+</div>
+{{end}}

@@ -1,0 +1,44 @@
+{{define "title"}}[[.Plural]]{{end}}
+{{define "content"}}
+{{$p := paginator .Paging}}
+<div class="[[.Table]] index content">
+    <a class="button float-right" href="/[[.Table]]/add">New [[.Human | title]]</a>
+    <h3>[[.Plural]]</h3>
+    <div class="table-responsive">
+        <table>
+            <thead>
+                <tr>
+[[- range .Fields]]
+                    <th>{{$p.Sort "[[.Name]]" "[[.Label]]"}}</th>
+[[- end]]
+                    <th class="actions">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{range .[[.Plural]]}}
+                <tr>
+[[- range .Fields]]
+                    <td>{{.[[.Go]]}}</td>
+[[- end]]
+                    <td class="actions">
+                        <a href="/[[.Table]]/view/{{.ID}}">View</a>
+                        <a href="/[[.Table]]/edit/{{.ID}}">Edit</a>
+                        {{postLink "Delete" (printf "/[[.Table]]/delete/%d" .ID) (printf "Are you sure you want to delete # %d?" .ID)}}
+                    </td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+    </div>
+    <div class="paginator">
+        <ul class="pagination">
+            {{$p.First "<< first"}}
+            {{$p.Prev "< previous"}}
+            {{$p.Numbers}}
+            {{$p.Next "next >"}}
+            {{$p.Last "last >>"}}
+        </ul>
+        <p>{{$p.Counter "Page {{page}} of {{pages}}, showing {{current}} record(s) out of {{count}} total"}}</p>
+    </div>
+</div>
+{{end}}
