@@ -3,7 +3,7 @@ package entity
 import (
 	"strings"
 
-	"example.org/vereda/validation"
+	"github.com/gabrielsouto/vereda/validation"
 )
 
 type User struct {

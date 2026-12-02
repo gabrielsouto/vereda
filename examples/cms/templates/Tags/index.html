@@ -2,15 +2,15 @@
 {{define "content"}}
 {{$p := paginator .Paging}}
 <div class="tags index content">
-    <a class="button float-right" href="/tags/add">New Tag</a>
+    <a class="button float-right" href="/tags/add">Adicionar Tag</a>
     <h3>Tags</h3>
     <div class="table-responsive">
         <table>
             <thead>
                 <tr>
-                    <th>{{$p.Sort "id" "Id"}}</th>
-                    <th>{{$p.Sort "title" "Title"}}</th>
-                    <th class="actions">Actions</th>
+                    <th>{{$p.Sort "id" "ID"}}</th>
+                    <th>{{$p.Sort "title" "Título"}}</th>
+                    <th class="actions">Ações</th>
                 </tr>
             </thead>
             <tbody>
@@ -19,9 +19,9 @@
                     <td>{{.ID}}</td>
                     <td>{{.Title}}</td>
                     <td class="actions">
-                        <a href="/tags/view/{{.ID}}">View</a>
-                        <a href="/tags/edit/{{.ID}}">Edit</a>
-                        {{postLink "Delete" (printf "/tags/delete/%d" .ID) (printf "Are you sure you want to delete # %d?" .ID)}}
+                        <a href="/tags/view/{{.ID}}">Ver</a>
+                        <a href="/tags/edit/{{.ID}}">Editar</a>
+                        {{postLink "Excluir" (printf "/tags/delete/%d" .ID) (printf "Confirma a exclusão do registro %d?" .ID)}}
                     </td>
                 </tr>
                 {{end}}
@@ -30,13 +30,13 @@
     </div>
     <div class="paginator">
         <ul class="pagination">
-            {{$p.First "<< first"}}
-            {{$p.Prev "< previous"}}
+            {{$p.First "<< primeira"}}
+            {{$p.Prev "< anterior"}}
             {{$p.Numbers}}
-            {{$p.Next "next >"}}
-            {{$p.Last "last >>"}}
+            {{$p.Next "próxima >"}}
+            {{$p.Last "última >>"}}
         </ul>
-        <p>{{$p.Counter "Page {{page}} of {{pages}}, showing {{current}} record(s) out of {{count}} total"}}</p>
+        <p>{{$p.Counter "Página {{page}} de {{pages}} · {{current}} de {{count}} registros"}}</p>
     </div>
 </div>
 {{end}}

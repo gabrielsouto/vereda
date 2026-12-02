@@ -8,12 +8,14 @@ caso, com uma aplicação de referência em CakePHP 5.4.5 (`reference/cakephp`).
 
 - Converse com Gabriel em português do Brasil. Explique as decisões em Go
   usando o que ele conhece do CakePHP, em passos pequenos e executáveis.
-- O framework é o módulo da raiz (`example.org/vereda`); o CMS é outro módulo,
+- O framework é o módulo da raiz (`github.com/gabrielsouto/vereda`); o CMS é outro módulo,
   que o importa por `replace`. O que é do framework fica fora de `examples/`.
 - Prefira a biblioteca padrão, structs tipadas, erros explícitos e
   `context.Context` nas operações de banco.
 - Cada comportamento novo vem com teste Go (SQLite em memória) e com a mesma
   funcionalidade na referência CakePHP, comparada por `scripts/comparar-artigos.py`.
+- A livraria em `examples/livraria` tem referência em `reference/livraria`.
+  Use `scripts/comparar-livraria.py` para conferir o contrato das três rotas.
 - Comente o código e escreva o README em português.
 
 ## Comandos
@@ -21,6 +23,7 @@ caso, com uma aplicação de referência em CakePHP 5.4.5 (`reference/cakephp`).
 ```powershell
 go vet ./... ; go test ./...                           # framework
 go -C examples/cms vet ./... ; go -C examples/cms test ./...
+go -C examples/livraria vet ./... ; go -C examples/livraria test ./...
 .\scripts\sqlserver-local.ps1                          # SQL Server 2025 no Docker (porta 11433)
 .\scripts\mysql-local.ps1                              # MySQL 8.4 no Docker (porta 13306)
 python scripts/comparar-artigos.py --detalhe --html      # comparação somente de leitura

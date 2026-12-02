@@ -2,7 +2,7 @@
 {{define "content"}}
 {{$p := paginator .Paging}}
 <div class="[[.Table]] index content">
-    <a class="button float-right" href="/[[.Table]]/add">New [[.Human | title]]</a>
+    <a class="button float-right" href="/[[.Table]]/add">Adicionar [[.Human | title]]</a>
     <h3>[[.Plural]]</h3>
     <div class="table-responsive">
         <table>
@@ -11,7 +11,7 @@
 [[- range .Fields]]
                     <th>{{$p.Sort "[[.Name]]" "[[.Label]]"}}</th>
 [[- end]]
-                    <th class="actions">Actions</th>
+                    <th class="actions">Ações</th>
                 </tr>
             </thead>
             <tbody>
@@ -21,9 +21,9 @@
                     <td>{{.[[.Go]]}}</td>
 [[- end]]
                     <td class="actions">
-                        <a href="/[[.Table]]/view/{{.ID}}">View</a>
-                        <a href="/[[.Table]]/edit/{{.ID}}">Edit</a>
-                        {{postLink "Delete" (printf "/[[.Table]]/delete/%d" .ID) (printf "Are you sure you want to delete # %d?" .ID)}}
+                        <a href="/[[.Table]]/view/{{.ID}}">Ver</a>
+                        <a href="/[[.Table]]/edit/{{.ID}}">Editar</a>
+                        {{postLink "Excluir" (printf "/[[.Table]]/delete/%d" .ID) (printf "Confirma a exclusão do registro %d?" .ID)}}
                     </td>
                 </tr>
                 {{end}}
@@ -32,13 +32,13 @@
     </div>
     <div class="paginator">
         <ul class="pagination">
-            {{$p.First "<< first"}}
-            {{$p.Prev "< previous"}}
+            {{$p.First "<< primeira"}}
+            {{$p.Prev "< anterior"}}
             {{$p.Numbers}}
-            {{$p.Next "next >"}}
-            {{$p.Last "last >>"}}
+            {{$p.Next "próxima >"}}
+            {{$p.Last "última >>"}}
         </ul>
-        <p>{{$p.Counter "Page {{page}} of {{pages}}, showing {{current}} record(s) out of {{count}} total"}}</p>
+        <p>{{$p.Counter "Página {{page}} de {{pages}} · {{current}} de {{count}} registros"}}</p>
     </div>
 </div>
 {{end}}

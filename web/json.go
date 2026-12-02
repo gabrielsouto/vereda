@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"net/url"
 
-	"example.org/vereda/validation"
-	"example.org/vereda/view"
+	"github.com/gabrielsouto/vereda/validation"
+	"github.com/gabrielsouto/vereda/view"
 )
 
 var ErrNotFound = errors.New("recurso não encontrado")
@@ -31,6 +31,14 @@ func Query[T any](action func(context.Context, url.Values) (T, error)) Action[T]
 // Param entrega à action o parâmetro nomeado no padrão do ServeMux.
 func Param[T any](param string, action func(context.Context, string) (T, error)) Action[T] {
 	return func(r *http.Request) (T, error) { return action(r.Context(), r.PathValue(param)) }
+}
+
+// JSON responde com a mesma serialização e tratamento de erros de Render.
+func JSON[T any](action Action[T]) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		value, err := action(r)
+		writeJSON(w, http.StatusOK, value, err)
+	}
 }
 
 // Render responde HTML com o template indicado ou JSON, conforme o cabeçalho

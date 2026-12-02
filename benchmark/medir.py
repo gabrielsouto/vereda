@@ -28,11 +28,12 @@ ROUND_SECONDS = 15
 SQL_REQUESTS = 20
 
 
-def sql(batch):
+def sql(batch, database="vereda_cms"):
     command = [
         "docker", "exec", "-i", "vereda-sqlserver-1", "sh", "-c",
         'export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"; exec /opt/mssql-tools18/bin/sqlcmd '
-        '-S localhost -U sa -C -b -I -d vereda_cms -h -1 -W -w 4096 -s "|"',
+        '-S localhost -U sa -C -b -I -l 5 -t 20 -d "$1" -h -1 -W -w 4096 -s "|"',
+        "sh", database,
     ]
     result = subprocess.run(command, input="SET NOCOUNT ON;\n" + batch, text=True, capture_output=True)
     if result.returncode:
@@ -79,31 +80,32 @@ def start(stack, cmd, cwd, env, name):
     return server
 
 
-def count_sql(tag, apps, expected):
+def collect_sql(tag, apps, do_request, database="vereda_cms"):
     events = []
     for event in ("sql_batch_completed", "rpc_completed"):
         events.append(f"""ADD EVENT sqlserver.{event}(
             ACTION(sqlserver.client_app_name)
             WHERE (sqlserver.client_app_name=N'{apps["Go"]}' OR sqlserver.client_app_name=N'{apps["CakePHP"]}'))""")
     sql(f"CREATE EVENT SESSION [{tag}] ON SERVER {', '.join(events)} "
-        "ADD TARGET package0.ring_buffer WITH (MAX_DISPATCH_LATENCY=1 SECONDS);")
+        "ADD TARGET package0.ring_buffer WITH (MAX_DISPATCH_LATENCY=1 SECONDS);", database)
     try:
-        sql(f"ALTER EVENT SESSION [{tag}] ON SERVER STATE=START;")
+        sql(f"ALTER EVENT SESSION [{tag}] ON SERVER STATE=START;", database)
         for name in apps:
             for _ in range(SQL_REQUESTS):
-                check(name, expected)
+                do_request(name)
         # Esta consulta à DMV força o envio dos buffers aos targets da sessão.
         lines = sql(f"""
-            WITH target AS (
-                SELECT CAST(t.target_data AS xml) AS doc FROM sys.dm_xe_session_targets t
-                JOIN sys.dm_xe_sessions s ON s.address=t.event_session_address WHERE s.name='{tag}'
-            )
+            DECLARE @doc xml;
+            SELECT @doc = CAST(t.target_data AS xml)
+            FROM sys.dm_xe_session_targets t
+            JOIN sys.dm_xe_sessions s ON s.address=t.event_session_address
+            WHERE s.name='{tag}' AND t.target_name='ring_buffer';
             SELECT e.value('(action[@name="client_app_name"]/value/text())[1]', 'varchar(128)'),
                    e.value('@name','varchar(64)'),
                    REPLACE(REPLACE(COALESCE(e.value('(data[@name="batch_text"]/value/text())[1]', 'varchar(2048)'),
                            e.value('(data[@name="statement"]/value/text())[1]', 'varchar(2048)')),CHAR(13),' '),CHAR(10),' ')
-            FROM target CROSS APPLY doc.nodes('/RingBufferTarget/event') x(e);
-        """)
+            FROM @doc.nodes('/RingBufferTarget/event') x(e);
+        """, database)
         summary = {}
         for name, app in apps.items():
             counts = Counter()
@@ -111,17 +113,21 @@ def count_sql(tag, apps, expected):
                 client, event, statement = line.split("|", 2)
                 if client.strip() == app:
                     counts[(event.strip(), statement.strip())] += 1
-            # Desde a paginação, cada pedido faz a página (OFFSET) e o COUNT(*), ambos com o JOIN.
-            listing = sum(n for (_, stmt), n in counts.items()
-                          if "JOIN USERS" in stmt.upper() and "OFFSET" in stmt.upper())
-            counting = sum(n for (_, stmt), n in counts.items()
-                           if "JOIN USERS" in stmt.upper() and "COUNT(" in stmt.upper())
-            if (listing, counting) != (SQL_REQUESTS, SQL_REQUESTS):
-                raise RuntimeError(f"Contagem SQL incompleta em {name}: {counts}")
             summary[name] = [{"evento": e, "sql": s, "vezes": n} for (e, s), n in counts.items()]
         return summary
     finally:
-        sql(f"DROP EVENT SESSION [{tag}] ON SERVER;")
+        sql(f"DROP EVENT SESSION [{tag}] ON SERVER;", database)
+
+
+def count_sql(tag, apps, expected):
+    summary = collect_sql(tag, apps, lambda name: check(name, expected))
+    for name, events in summary.items():
+        for marker in ("OFFSET", "COUNT("):
+            count = sum(e["vezes"] for e in events
+                        if "JOIN USERS" in e["sql"].upper() and marker in e["sql"].upper())
+            if count != SQL_REQUESTS:
+                raise RuntimeError(f"Contagem SQL incompleta em {name}: {events}")
+    return summary
 
 
 def measure(name, server, expected):

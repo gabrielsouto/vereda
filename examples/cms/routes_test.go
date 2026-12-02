@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"example.org/vereda-cms/model/entity"
-	"example.org/vereda/orm"
+	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
+	"github.com/gabrielsouto/vereda/orm"
 )
 
 // Registra chamadas do handler e delega cada consulta ao banco real do teste.

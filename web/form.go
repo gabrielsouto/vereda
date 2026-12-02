@@ -8,8 +8,8 @@ import (
 	"reflect"
 	"strings"
 
-	"example.org/vereda/validation"
-	"example.org/vereda/view"
+	"github.com/gabrielsouto/vereda/validation"
+	"github.com/gabrielsouto/vereda/view"
 )
 
 // Form atende uma tela de formulário HTML, como o add() e o edit() do tutorial do Cake:

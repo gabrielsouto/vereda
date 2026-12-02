@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.org/vereda-cms/model/entity"
+	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
 )
 
 func tagTitles(tags []entity.Tag) []string {

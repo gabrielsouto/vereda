@@ -2,7 +2,9 @@
 
 Primeira fatia de um framework web em Go inspirado nas convenções do CakePHP. O CMS de exemplo responde a `GET /articles` com uma página de artigos e seus autores e a `GET /articles/{slug}` com um artigo e seu autor. As duas leituras respondem HTML com layout para o navegador e JSON para clientes de API. `POST /articles` cria um artigo com validação e regras no estilo do Cake. A relação obrigatória `articles.user_id → users.id` é declarada em `ArticlesTable`. A action escolhe quando carregá-la.
 
-**Vereda** é um nome de trabalho. O módulo usa o caminho provisório `example.org/vereda`. A licença proposta para o código original é a [MIT](https://opensource.org/license/mit).
+**Vereda** é o nome do framework. O módulo Go usa `github.com/gabrielsouto/vereda` e o código original é distribuído sob a [licença MIT](LICENSE).
+
+O [CMS](#rodar-a-primeira-rota) acompanha o tutorial do CakePHP. A [livraria](examples/livraria/README.md) compara as quatro associações do ORM com CakePHP 5.4.5. O [benchmark](benchmark/README.md) registra o método e os resultados de cada aplicação.
 
 ## Rodar a primeira rota
 
@@ -374,6 +376,8 @@ No JSON, `GET /articles/{slug}` e a criação pela API trazem `"tags": [...]`. A
 
 ## Gerador estilo Bake
 
+O gerador escreve rótulos, ações, paginação, mensagens Flash e erros de validação em português. Os nomes de domínio vêm da tabela e das colunas descritas no esquema.
+
 O `bake all` do Vereda lê o esquema de uma tabela e gera o CRUD completo, como o `bin/cake bake all` do Cake:
 
 ```powershell
@@ -411,7 +415,7 @@ Com `CMS_SQLSERVER_DSN` definido, o esquema vem do SQL Server. Os dois bancos ge
 **A comparação, com `--bake`.** As duas versões geradas foram comparadas pelo navegador:
 - **Índice.** Mostrou as mesmas linhas. O `index` do Bake pagina sem `ORDER BY` e a ordem fica a cargo do banco, enquanto o do Vereda ordena por id. Por isso as linhas são comparadas sem ordem.
 - **Formulário e erros.** O formulário vazio e quatro envios inválidos deram os mesmos campos, mensagens e Flash: título vazio, título repetido, título com 192 caracteres e envio sem campos.
-- **CRUD cruzado.** Uma tag criada com dois artigos em uma aplicação foi vista, editada (outro título e outro artigo) e excluída pela outra, com os Flash do Bake ("The tag has been saved.", "The tag has been deleted.").
+- **CRUD cruzado.** Uma tag criada com dois artigos em uma aplicação foi vista, editada (outro título e outro artigo) e excluída pela outra, com os Flash "Registro salvo." e "Registro excluído.".
 - **Id inexistente.** `/tags/view/999999` e `/tags/edit/999999` responderam `404` nas duas.
 
 **O que o Bake gera e o gerador do Vereda reproduz, mesmo sem ser ideal.** A lista de artigos relacionados monta os links com o id do artigo. No CMS, as rotas de artigo usam o slug, e esses links dão `404` nas duas versões. O Cake resolve o link de visualização pela rota de slug e gera `/articles/10`. O Vereda gera `/articles/view/10`. Os links de edição (`/articles/edit/10`) e de exclusão (`/articles/delete/10`) são iguais nas duas. É a convenção do Bake, que não conhece rotas personalizadas.

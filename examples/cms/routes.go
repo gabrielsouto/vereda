@@ -7,12 +7,12 @@ import (
 	"io/fs"
 	"net/http"
 
-	"example.org/vereda-cms/controller"
-	"example.org/vereda-cms/model/entity"
-	"example.org/vereda-cms/model/table"
-	"example.org/vereda/orm"
-	"example.org/vereda/view"
-	"example.org/vereda/web"
+	"github.com/gabrielsouto/vereda/examples/cms/controller"
+	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
+	"github.com/gabrielsouto/vereda/examples/cms/model/table"
+	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/view"
+	"github.com/gabrielsouto/vereda/web"
 )
 
 //go:embed templates

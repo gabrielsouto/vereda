@@ -39,12 +39,12 @@ func TestGenerate(t *testing.T) {
 	}
 	checks := map[string][]string{
 		"model/entity/tag.go":       {"type Tag struct", "Articles []Article `json:\"articles,omitzero\"`", "ArticlesIDs validation.IDs", "`json:\"articles[_ids]\"`"},
-		"model/table/tags.go":       {"func NewTags(", `"The provided value must be at most ` + "`191`" + ` characters long"`, `errs.Add("title", "unique", "The provided value is invalid")`},
+		"model/table/tags.go":       {"func NewTags(", `"Informe até 191 caracteres"`, `errs.Add("title", "unique", "Já existe um registro com este valor")`},
 		"controller/tags.go":        {"type TagsController struct", `orm.List(ctx, c.Tags.DB, "articles", "title", "id")`},
 		"routes_tags.go":            {`mux.Handle("POST /tags/delete/{id}", protect(`},
 		"tags_baked_test.go":        {"func TestTagsBaked("},
-		"templates/Tags/index.html": {`{{$p.Sort "title" "Title"}}`, `{{postLink "Delete"`},
-		"templates/Tags/edit.html":  {`{{.MultiSelect "articles._ids" "Articles" $.Data.Articles}}`, `action="/tags/edit/{{$.Data.Tag.ID}}"`},
+		"templates/Tags/index.html": {`{{$p.Sort "title" "Título"}}`, `{{postLink "Excluir"`},
+		"templates/Tags/edit.html":  {`{{.MultiSelect "articles._ids" "Artigos" $.Data.Articles}}`, `action="/tags/edit/{{$.Data.Tag.ID}}"`},
 	}
 	for path, wants := range checks {
 		content, ok := byPath[path]

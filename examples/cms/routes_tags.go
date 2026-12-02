@@ -5,12 +5,12 @@ package main
 import (
 	"net/http"
 
-	"example.org/vereda-cms/controller"
-	"example.org/vereda-cms/model/entity"
-	"example.org/vereda-cms/model/table"
-	"example.org/vereda/orm"
-	"example.org/vereda/view"
-	"example.org/vereda/web"
+	"github.com/gabrielsouto/vereda/examples/cms/controller"
+	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
+	"github.com/gabrielsouto/vereda/examples/cms/model/table"
+	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/view"
+	"github.com/gabrielsouto/vereda/web"
 )
 
 // As rotas seguem as do fallbacks() do Cake: /tags, /tags/view/1,
@@ -24,12 +24,12 @@ func tagRoutes(mux *http.ServeMux, views *view.View, db orm.Queryer, dialect orm
 	add := form{
 		View: views, Template: "Tags/add",
 		Load: c.LoadAdd, Save: c.Add, Redirect: "/tags",
-		Saved: "The tag has been saved.", Failed: "The tag could not be saved. Please, try again.",
+		Saved: "Registro salvo.", Failed: "Não foi possível salvar o registro.",
 	}
 	edit := form{
 		View: views, Template: "Tags/edit", Param: "id",
 		Load: c.LoadEdit, Save: c.Edit, Redirect: "/tags",
-		Saved: "The tag has been saved.", Failed: "The tag could not be saved. Please, try again.",
+		Saved: "Registro salvo.", Failed: "Não foi possível salvar o registro.",
 	}
 	mux.HandleFunc("GET /tags", web.Render(views, "Tags/index", web.Query(c.Index)))
 	mux.HandleFunc("GET /tags/view/{id}", web.Render(views, "Tags/view", web.Param("id", c.View)))

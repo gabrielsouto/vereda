@@ -3,11 +3,11 @@
 <div class="row">
     <aside class="column">
         <div class="side-nav">
-            <h4 class="heading">Actions</h4>
-            <a class="side-nav-item" href="/[[.Table]]/edit/{{.ID}}">Edit [[.Human | title]]</a>
-            {{postLink "Delete [[.Human | title]]" (printf "/[[.Table]]/delete/%d" .ID) (printf "Are you sure you want to delete # %d?" .ID)}}
-            <a class="side-nav-item" href="/[[.Table]]">List [[.Plural]]</a>
-            <a class="side-nav-item" href="/[[.Table]]/add">New [[.Human | title]]</a>
+            <h4 class="heading">Ações</h4>
+            <a class="side-nav-item" href="/[[.Table]]/edit/{{.ID}}">Editar [[.Human | title]]</a>
+            {{postLink "Excluir [[.Human | title]]" (printf "/[[.Table]]/delete/%d" .ID) (printf "Confirma a exclusão do registro %d?" .ID)}}
+            <a class="side-nav-item" href="/[[.Table]]">Listar [[.Plural]]</a>
+            <a class="side-nav-item" href="/[[.Table]]/add">Adicionar [[.Human | title]]</a>
         </div>
     </aside>
     <div class="column column-80">
@@ -23,7 +23,7 @@
             </table>
 [[- range .Many]]
             <div class="related">
-                <h4>Related [[.Field]]</h4>
+                <h4>Relacionados · [[.Label]]</h4>
                 {{if .[[.Field]]}}
                 <div class="table-responsive">
                     <table>
@@ -31,7 +31,7 @@
 [[- range .TargetFields]]
                             <th>[[.FullLabel]]</th>
 [[- end]]
-                            <th class="actions">Actions</th>
+                            <th class="actions">Ações</th>
                         </tr>
                         {{range .[[.Field]]}}
                         <tr>
@@ -39,9 +39,9 @@
                             <td>{{.[[.Go]]}}</td>
 [[- end]]
                             <td class="actions">
-                                <a href="/[[.Target]]/view/{{.ID}}">View</a>
-                                <a href="/[[.Target]]/edit/{{.ID}}">Edit</a>
-                                {{postLink "Delete" (printf "/[[.Target]]/delete/%d" .ID) (printf "Are you sure you want to delete # %d?" .ID)}}
+                                <a href="/[[.Target]]/view/{{.ID}}">Ver</a>
+                                <a href="/[[.Target]]/edit/{{.ID}}">Editar</a>
+                                {{postLink "Excluir" (printf "/[[.Target]]/delete/%d" .ID) (printf "Confirma a exclusão do registro %d?" .ID)}}
                             </td>
                         </tr>
                         {{end}}

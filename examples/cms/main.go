@@ -8,8 +8,8 @@ import (
 	"os"
 	"time"
 
-	"example.org/vereda-cms/data"
-	"example.org/vereda/orm"
+	"github.com/gabrielsouto/vereda/examples/cms/data"
+	"github.com/gabrielsouto/vereda/orm"
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/microsoft/go-mssqldb"
 )

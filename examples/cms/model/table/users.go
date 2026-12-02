@@ -3,8 +3,8 @@ package table
 import (
 	"context"
 
-	"example.org/vereda-cms/model/entity"
-	"example.org/vereda/orm"
+	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
+	"github.com/gabrielsouto/vereda/orm"
 )
 
 // UsersTable lê os usuários para o login, como o Identifier Password do plugin

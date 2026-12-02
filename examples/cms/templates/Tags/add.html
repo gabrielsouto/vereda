@@ -1,10 +1,10 @@
-{{define "title"}}Add Tag{{end}}
+{{define "title"}}Adicionar Tag{{end}}
 {{define "content"}}
 <div class="row">
     <aside class="column">
         <div class="side-nav">
-            <h4 class="heading">Actions</h4>
-            <a class="side-nav-item" href="/tags">List Tags</a>
+            <h4 class="heading">Ações</h4>
+            <a class="side-nav-item" href="/tags">Listar Tags</a>
         </div>
     </aside>
     <div class="column column-80">
@@ -12,11 +12,11 @@
             {{with form .}}
             <form method="post" accept-charset="utf-8" action="/tags/add">
                 <fieldset>
-                    <legend>Add Tag</legend>
-                    {{.Text "title" "Title" 191}}
-                    {{.MultiSelect "articles._ids" "Articles" $.Data.Articles}}
+                    <legend>Adicionar Tag</legend>
+                    {{.Text "title" "Título" 191}}
+                    {{.MultiSelect "articles._ids" "Artigos" $.Data.Articles}}
                 </fieldset>
-                <button type="submit">Submit</button>
+                <button type="submit">Salvar</button>
             </form>
             {{end}}
         </div>

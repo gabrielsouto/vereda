@@ -4,7 +4,7 @@
 //	go run ./cmd/bake all tags -force   # sobrescreve arquivos existentes
 //
 // Com CMS_SQLSERVER_DSN ou CMS_MYSQL_DSN definido, o esquema vem do SQL Server ou do MySQL.
-// O gerador fica no framework (example.org/vereda/bake); este comando só abre a
+// O gerador fica no framework (github.com/gabrielsouto/vereda/bake); este comando só abre a
 // conexão com os drivers da aplicação e grava os arquivos.
 package main
 
@@ -17,8 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"example.org/vereda-cms/data"
-	"example.org/vereda/bake"
+	"github.com/gabrielsouto/vereda/examples/cms/data"
+	"github.com/gabrielsouto/vereda/bake"
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/microsoft/go-mssqldb"
 )

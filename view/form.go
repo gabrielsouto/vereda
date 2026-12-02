@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"example.org/vereda/orm"
-	"example.org/vereda/validation"
+	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/validation"
 )
 
 // FormData é o que um template de formulário recebe: os valores enviados,

@@ -59,11 +59,11 @@ class TagsTable extends Table
     public function validationDefault(Validator $validator): Validator
     {
         $validator
-            ->scalar('title')
-            ->maxLength('title', 191)
-            ->requirePresence('title', 'create')
-            ->notEmptyString('title')
-            ->add('title', 'unique', ['rule' => 'validateUnique', 'provider' => 'table']);
+            ->scalar('title', 'Informe um texto')
+            ->maxLength('title', 191, 'Informe até 191 caracteres')
+            ->requirePresence('title', 'create', 'Campo obrigatório')
+            ->notEmptyString('title', 'Preencha este campo')
+            ->add('title', 'unique', ['rule' => 'validateUnique', 'provider' => 'table', 'message' => 'Já existe um registro com este valor']);
 
         return $validator;
     }
@@ -77,7 +77,7 @@ class TagsTable extends Table
      */
     public function buildRules(RulesChecker $rules): RulesChecker
     {
-        $rules->add($rules->isUnique(['title']), ['errorField' => 'title']);
+        $rules->add($rules->isUnique(['title']), ['errorField' => 'title', 'message' => 'Já existe um registro com este valor']);
 
         return $rules;
     }

@@ -1,0 +1,15 @@
+{
+    "name": "vereda/livraria-referencia",
+    "description": "Aplicação de referência da livraria no CakePHP",
+    "require": {
+        "php": ">=8.2",
+        "cakephp/cakephp": "5.4.5"
+    },
+    "config": {
+        "platform": {"php": "8.2.23"},
+        "sort-packages": true
+    },
+    "autoload": {
+        "psr-4": {"App\\": "src/"}
+    }
+}

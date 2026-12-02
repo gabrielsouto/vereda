@@ -3,11 +3,11 @@
 <div class="row">
     <aside class="column">
         <div class="side-nav">
-            <h4 class="heading">Actions</h4>
-            <a class="side-nav-item" href="/tags/edit/{{.ID}}">Edit Tag</a>
-            {{postLink "Delete Tag" (printf "/tags/delete/%d" .ID) (printf "Are you sure you want to delete # %d?" .ID)}}
-            <a class="side-nav-item" href="/tags">List Tags</a>
-            <a class="side-nav-item" href="/tags/add">New Tag</a>
+            <h4 class="heading">Ações</h4>
+            <a class="side-nav-item" href="/tags/edit/{{.ID}}">Editar Tag</a>
+            {{postLink "Excluir Tag" (printf "/tags/delete/%d" .ID) (printf "Confirma a exclusão do registro %d?" .ID)}}
+            <a class="side-nav-item" href="/tags">Listar Tags</a>
+            <a class="side-nav-item" href="/tags/add">Adicionar Tag</a>
         </div>
     </aside>
     <div class="column column-80">
@@ -15,25 +15,25 @@
             <h3>{{.Title}}</h3>
             <table>
                 <tr>
-                    <th>Title</th>
+                    <th>Título</th>
                     <td>{{.Title}}</td>
                 </tr>
                 <tr>
-                    <th>Id</th>
+                    <th>ID</th>
                     <td>{{.ID}}</td>
                 </tr>
             </table>
             <div class="related">
-                <h4>Related Articles</h4>
+                <h4>Relacionados · Artigos</h4>
                 {{if .Articles}}
                 <div class="table-responsive">
                     <table>
                         <tr>
-                            <th>Id</th>
-                            <th>Title</th>
+                            <th>ID</th>
+                            <th>Título</th>
                             <th>Slug</th>
-                            <th>User Id</th>
-                            <th class="actions">Actions</th>
+                            <th>ID do usuário</th>
+                            <th class="actions">Ações</th>
                         </tr>
                         {{range .Articles}}
                         <tr>
@@ -42,9 +42,9 @@
                             <td>{{.Slug}}</td>
                             <td>{{.UserID}}</td>
                             <td class="actions">
-                                <a href="/articles/view/{{.ID}}">View</a>
-                                <a href="/articles/edit/{{.ID}}">Edit</a>
-                                {{postLink "Delete" (printf "/articles/delete/%d" .ID) (printf "Are you sure you want to delete # %d?" .ID)}}
+                                <a href="/articles/view/{{.ID}}">Ver</a>
+                                <a href="/articles/edit/{{.ID}}">Editar</a>
+                                {{postLink "Excluir" (printf "/articles/delete/%d" .ID) (printf "Confirma a exclusão do registro %d?" .ID)}}
                             </td>
                         </tr>
                         {{end}}

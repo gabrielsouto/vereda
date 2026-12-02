@@ -1,0 +1,87 @@
+"""Compara o contrato JSON das duas aplicações da livraria."""
+
+import argparse
+import http.client
+import json
+
+
+def consultar(porta, caminho):
+    conn = http.client.HTTPConnection("127.0.0.1", porta, timeout=15)
+    try:
+        conn.request("GET", caminho, headers={"Accept": "application/json", "Connection": "close"})
+        resposta = conn.getresponse()
+        corpo = resposta.read()
+        if resposta.headers.get_content_type() != "application/json":
+            raise ValueError(f"Porta {porta}, {caminho}: HTTP {resposta.status}, corpo {corpo[:200]!r}")
+        return resposta.status, json.loads(corpo)
+    finally:
+        conn.close()
+
+
+def comparar(portas, n):
+    casos = {
+        "/livros?limit=4": (4, n, 1),
+        "/livros?page=2&limit=4": (min(n - 4, 4), n, 5),
+        "/livros?editora_id=1": (min((n - 1) // 20 + 1, 20), (n - 1) // 20 + 1, 1),
+        "/livros?editora_id=99": (0, 0, None),
+        "/livros?sort=titulo&direction=desc&limit=4": (4, n, 1),
+        f"/livros?page={n + 1}": None,
+    }
+    for caminho, esperado in casos.items():
+        go, cake = (consultar(porta, caminho) for porta in portas)
+        if json.dumps(go, sort_keys=True) != json.dumps(cake, sort_keys=True):
+            raise SystemExit(f"Divergência em {caminho}:\nGo: {go!r}\nCakePHP: {cake!r}")
+        status, corpo = go
+        if esperado is None:
+            if go != (404, {"error": "Recurso não encontrado"}):
+                raise SystemExit(f"404 inesperado em {caminho}: {go!r}")
+        else:
+            qtd, total, primeiro = esperado
+            livros = corpo["livros"]
+            if status != 200 or len(livros) != qtd or corpo["paging"]["totalCount"] != total:
+                raise SystemExit(f"Página inesperada em {caminho}: {corpo!r}")
+            if livros and livros[0]["id"] != primeiro:
+                raise SystemExit(f"Primeiro livro inesperado em {caminho}: {livros[0]!r}")
+            for livro in livros:
+                ids = [autor["id"] for autor in livro["autores"]]
+                if len(ids) != livro["id"] % 4 or ids != sorted(ids) or livro["editora"]["id"] != livro["editora_id"]:
+                    raise SystemExit(f"Associações inesperadas em {caminho}: {livro!r}")
+        print(f"{caminho}: Go e CakePHP devolveram HTTP {status} e o mesmo JSON.")
+
+    gerente = {"id": 1, "nome": "Gerente 01"}
+    funcionarios = [
+        {**gerente, "gerente_id": None, "gerente": None, "habilitacao": None},
+        {"id": 2, "nome": "Funcionario 02", "gerente_id": 1, "gerente": gerente,
+         "habilitacao": {"id": 1, "numero": "00000000001", "categoria": "B"}},
+        {"id": 3, "nome": "Funcionario 03", "gerente_id": 1, "gerente": gerente, "habilitacao": None},
+    ]
+    pedido = {"id": 1, "cliente_id": 1, "funcionario_id": 2,
+              "cliente": {"id": 1, "nome": "Cliente 01"}, "funcionario": {"id": 2, "nome": "Funcionario 02"},
+              "itens": [
+                  {"id": i, "livro_id": livro, "quantidade": qtd,
+                   "livro": {"id": livro, "titulo": f"Livro {livro:06d}"}}
+                  for i, livro, qtd in [(1, 1, 2), (2, 3, 1)]
+              ]}
+    pedido_vazio = {"id": 2, "cliente_id": 2, "funcionario_id": 3,
+                    "cliente": {"id": 2, "nome": "Cliente 02"}, "funcionario": {"id": 3, "nome": "Funcionario 03"},
+                    "itens": []}
+    for caminho, status, esperado in [
+        ("/funcionarios", 200, funcionarios), ("/pedidos/1", 200, pedido), ("/pedidos/2", 200, pedido_vazio),
+        ("/pedidos/999", 404, {"error": "Recurso não encontrado"}),
+    ]:
+        for porta in portas:
+            resposta = consultar(porta, caminho)
+            if json.dumps(resposta, sort_keys=True) != json.dumps((status, esperado), sort_keys=True):
+                raise SystemExit(f"Porta {porta}, {caminho}: resposta divergente {resposta!r}")
+        print(f"{caminho}: Go e CakePHP devolveram HTTP {status} e o mesmo JSON.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--go", type=int, default=8090)
+    parser.add_argument("--cake", type=int, default=8790)
+    parser.add_argument("--livros", type=int, default=20000)
+    args = parser.parse_args()
+    if args.livros < 8:
+        parser.error("a comparação da segunda página exige ao menos oito livros")
+    comparar((args.go, args.cake), args.livros)

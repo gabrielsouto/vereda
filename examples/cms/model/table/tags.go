@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	"example.org/vereda-cms/model/entity"
-	"example.org/vereda/orm"
-	"example.org/vereda/validation"
+	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
+	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/validation"
 )
 
 // TagsTable é a Table de tags, como src/Model/Table/TagsTable.php.
@@ -72,18 +72,18 @@ func validateTag(e *entity.Tag, in entity.TagInput, create bool) error {
 	errs := validation.Errors{}
 	if f := in.Title; !f.Present {
 		if create {
-			errs.Add("title", "_required", "This field is required")
+			errs.Add("title", "_required", "Campo obrigatório")
 		}
 	} else if f.Null || (!f.Invalid && f.Value == "") {
-		errs.Add("title", "_empty", "This field cannot be left empty")
+		errs.Add("title", "_empty", "Preencha este campo")
 	} else {
 		valid := true
 		if f.Invalid {
-			errs.Add("title", "scalar", "The provided value must be scalar")
+			errs.Add("title", "scalar", "Informe um texto")
 			valid = false
 		}
 		if f.Invalid || utf8.RuneCountInString(f.Value) > 191 {
-			errs.Add("title", "maxLength", "The provided value must be at most `191` characters long")
+			errs.Add("title", "maxLength", "Informe até 191 caracteres")
 			valid = false
 		}
 		if valid {
@@ -158,7 +158,7 @@ func (t TagsTable) checkUnique(ctx context.Context, before *entity.Tag, e entity
 			return err
 		}
 		if taken {
-			errs.Add("title", "unique", "The provided value is invalid")
+			errs.Add("title", "unique", "Já existe um registro com este valor")
 		}
 	}
 	return errs.Err()

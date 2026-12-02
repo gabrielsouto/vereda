@@ -1,4 +1,4 @@
-module example.org/vereda
+module github.com/gabrielsouto/vereda
 
 go 1.25.0
 

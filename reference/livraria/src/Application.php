@@ -1,0 +1,47 @@
+<?php
+declare(strict_types=1);
+
+namespace App;
+
+use Cake\Cache\Cache;
+use Cake\Cache\Engine\FileEngine;
+use Cake\Core\Configure;
+use Cake\Error\Middleware\ErrorHandlerMiddleware;
+use Cake\Http\BaseApplication;
+use Cake\Http\MiddlewareQueue;
+use Cake\Log\Engine\ConsoleLog;
+use Cake\Log\Log;
+use Cake\Routing\Middleware\RoutingMiddleware;
+use Cake\Routing\RouteBuilder;
+use Cake\Routing\Router;
+
+final class Application extends BaseApplication
+{
+    public function bootstrap(): void
+    {
+        Configure::write('debug', false);
+        Configure::write('App', ['namespace' => 'App', 'encoding' => 'UTF-8']);
+        Log::setConfig('error', ['className' => ConsoleLog::class, 'stream' => 'php://stderr', 'levels' => ['error']]);
+        Router::reload();
+        Cache::setConfig('_cake_core_', [
+            'className' => FileEngine::class,
+            'path' => sys_get_temp_dir(),
+            'prefix' => 'vereda_livraria_core_',
+        ]);
+        require dirname(__DIR__) . '/config/app.php';
+    }
+
+    public function middleware(MiddlewareQueue $queue): MiddlewareQueue
+    {
+        return $queue
+            ->add(new ErrorHandlerMiddleware(['log' => true]))
+            ->add(new RoutingMiddleware($this));
+    }
+
+    public function routes(RouteBuilder $routes): void
+    {
+        $routes->get('/livros', 'Livros::index');
+        $routes->get('/funcionarios', 'Funcionarios::index');
+        $routes->get('/pedidos/{id}', 'Pedidos::view')->setPass(['id']);
+    }
+}

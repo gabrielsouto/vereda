@@ -1,11 +1,11 @@
-{{define "title"}}Edit Tag{{end}}
+{{define "title"}}Editar Tag{{end}}
 {{define "content"}}
 <div class="row">
     <aside class="column">
         <div class="side-nav">
-            <h4 class="heading">Actions</h4>
-            {{postLink "Delete" (printf "/tags/delete/%d" .Data.Tag.ID) (printf "Are you sure you want to delete # %d?" .Data.Tag.ID)}}
-            <a class="side-nav-item" href="/tags">List Tags</a>
+            <h4 class="heading">Ações</h4>
+            {{postLink "Excluir" (printf "/tags/delete/%d" .Data.Tag.ID) (printf "Confirma a exclusão do registro %d?" .Data.Tag.ID)}}
+            <a class="side-nav-item" href="/tags">Listar Tags</a>
         </div>
     </aside>
     <div class="column column-80">
@@ -13,11 +13,11 @@
             {{with form .}}
             <form method="post" accept-charset="utf-8" action="/tags/edit/{{$.Data.Tag.ID}}">
                 <fieldset>
-                    <legend>Edit Tag</legend>
-                    {{.Text "title" "Title" 191}}
-                    {{.MultiSelect "articles._ids" "Articles" $.Data.Articles}}
+                    <legend>Editar Tag</legend>
+                    {{.Text "title" "Título" 191}}
+                    {{.MultiSelect "articles._ids" "Artigos" $.Data.Articles}}
                 </fieldset>
-                <button type="submit">Submit</button>
+                <button type="submit">Salvar</button>
             </form>
             {{end}}
         </div>

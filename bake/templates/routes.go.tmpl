@@ -8,9 +8,9 @@ import (
 	"[[.Module]]/controller"
 	"[[.Module]]/model/entity"
 	"[[.Module]]/model/table"
-	"example.org/vereda/orm"
-	"example.org/vereda/view"
-	"example.org/vereda/web"
+	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/view"
+	"github.com/gabrielsouto/vereda/web"
 )
 
 // As rotas seguem as do fallbacks() do Cake: /[[.Table]], /[[.Table]]/view/1,
@@ -24,12 +24,12 @@ func [[.Var]]Routes(mux *http.ServeMux, views *view.View, db orm.Queryer, dialec
 	add := form{
 		View: views, Template: "[[.Plural]]/add",
 		Load: c.LoadAdd, Save: c.Add, Redirect: "/[[.Table]]",
-		Saved: "The [[.Human]] has been saved.", Failed: "The [[.Human]] could not be saved. Please, try again.",
+		Saved: "Registro salvo.", Failed: "Não foi possível salvar o registro.",
 	}
 	edit := form{
 		View: views, Template: "[[.Plural]]/edit", Param: "id",
 		Load: c.LoadEdit, Save: c.Edit, Redirect: "/[[.Table]]",
-		Saved: "The [[.Human]] has been saved.", Failed: "The [[.Human]] could not be saved. Please, try again.",
+		Saved: "Registro salvo.", Failed: "Não foi possível salvar o registro.",
 	}
 	mux.HandleFunc("GET /[[.Table]]", web.Render(views, "[[.Plural]]/index", web.Query(c.Index)))
 	mux.HandleFunc("GET /[[.Table]]/view/{id}", web.Render(views, "[[.Plural]]/view", web.Param("id", c.View)))

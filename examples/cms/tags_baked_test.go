@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.org/vereda/orm"
+	"github.com/gabrielsouto/vereda/orm"
 )
 
 // TestTagsBaked percorre o CRUD gerado: lista, criação, visualização,
@@ -63,7 +63,7 @@ func TestTagsBaked(t *testing.T) {
 	if w := do("POST", "/tags/edit/"+id, valid); w.Code != http.StatusFound {
 		t.Fatalf("POST /tags/edit/%s: %d %s", id, w.Code, w.Body)
 	}
-	if w := do("POST", "/tags/add", url.Values{"title": {""}}); w.Code != 200 || !strings.Contains(w.Body.String(), "This field cannot be left empty") {
+	if w := do("POST", "/tags/add", url.Values{"title": {""}}); w.Code != 200 || !strings.Contains(w.Body.String(), "Preencha este campo") {
 		t.Fatalf("POST inválido: %d %s", w.Code, w.Body)
 	}
 	if w := do("POST", "/tags/delete/"+id, nil); w.Code != http.StatusFound {

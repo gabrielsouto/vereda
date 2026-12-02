@@ -5,10 +5,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"example.org/vereda-cms/model/entity"
-	"example.org/vereda/orm"
-	"example.org/vereda/text"
-	"example.org/vereda/validation"
+	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
+	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/text"
+	"github.com/gabrielsouto/vereda/validation"
 )
 
 type ArticlesTable struct {

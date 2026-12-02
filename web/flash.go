@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"example.org/vereda/view"
+	"github.com/gabrielsouto/vereda/view"
 )
 
 // O Cake guarda o Flash na sessão. A biblioteca padrão do Go não tem sessão,

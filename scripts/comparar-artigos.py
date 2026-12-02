@@ -540,7 +540,7 @@ def comparar_bake(portas):
             if status != 302 or urlparse(cab.get("Location", "")).path != "/tags":
                 raise SystemExit(f"{nome}: criação de tag recebeu HTTP {status}")
             _, _, corpo = n.pedir("/tags")
-            if ("success", "The tag has been saved.") not in flashes(corpo):
+            if ("success", "Registro salvo.") not in flashes(corpo):
                 raise SystemExit(f"{nome}: faltou o Flash da criação")
             novo = [l for l in linhas(corpo)[1] if len(l) > 1 and l[1] == titulo]
             if not novo:
@@ -564,7 +564,7 @@ def comparar_bake(portas):
             # E exclui.
             status, _, _ = outro.enviar({}, caminho=f"/tags/delete/{tag_id}", tela="/tags")
             _, _, corpo = outro.pedir("/tags")
-            if status != 302 or ("success", "The tag has been deleted.") not in flashes(corpo):
+            if status != 302 or ("success", "Registro excluído.") not in flashes(corpo):
                 raise SystemExit(f"Exclusão da tag {tag_id}: HTTP {status}")
             for m in navegadores:
                 if m.pedir(f"/tags/view/{tag_id}")[0] != 404:

@@ -24,9 +24,13 @@ type Projection[T any] struct {
 }
 
 func (p Projection[T]) columnsSQL() string {
+	return p.qualifiedColumns(p.Name)
+}
+
+func (p Projection[T]) qualifiedColumns(qualifier string) string {
 	qualified := make([]string, len(p.Columns))
 	for i, col := range p.Columns {
-		qualified[i] = p.Name + "." + col
+		qualified[i] = qualifier + "." + col
 	}
 	return strings.Join(qualified, ", ")
 }
@@ -41,12 +45,21 @@ type Table[T any] struct {
 // BelongsTo liga uma chave estrangeira obrigatória à coluna id da tabela de destino.
 type BelongsTo[T any] struct {
 	ForeignKey string
+	// Alias distingue dois JOINs à mesma tabela quando a Table tem mais de uma relação com ela.
+	Alias string
 	Projection[T]
+}
+
+func (b BelongsTo[T]) qualifier() string {
+	if b.Alias != "" {
+		return b.Alias
+	}
+	return b.Name
 }
 
 type Query[T any] struct {
 	table     Table[T]
-	related   *BelongsTo[T]
+	related   []BelongsTo[T]
 	many      []loader[T]
 	where     []string
 	args      []any
@@ -65,10 +78,19 @@ type Association[T any] interface {
 	containIn(q *Query[T])
 }
 
-func (b BelongsTo[T]) containIn(q *Query[T]) { q.related = &b }
+func (b BelongsTo[T]) containIn(q *Query[T]) {
+	for i, existing := range q.related {
+		if existing.qualifier() == b.qualifier() {
+			q.related[i] = b
+			return
+		}
+	}
+	q.related = append(q.related, b)
+}
 
 // Contain seleciona as associações a carregar junto com a entidade.
 func (q Query[T]) Contain(assocs ...Association[T]) Query[T] {
+	q.related = append([]BelongsTo[T](nil), q.related...)
 	q.many = append([]loader[T](nil), q.many...)
 	for _, a := range assocs {
 		a.containIn(&q)
@@ -102,12 +124,16 @@ func (q Query[T]) OrderByID() Query[T] {
 	return q
 }
 
-// from devolve a tabela principal e o JOIN da associação escolhida com Contain.
+// from devolve a tabela principal com os JOINs escolhidos em Contain.
 func (q Query[T]) from() string {
 	t := q.table
 	from := t.Name
-	if r := q.related; r != nil {
-		from += " INNER JOIN " + r.Name + " ON " + t.Name + "." + r.ForeignKey + " = " + r.Name + ".id"
+	for _, r := range q.related {
+		from += " INNER JOIN " + r.Name
+		if r.Alias != "" {
+			from += " AS " + r.Alias
+		}
+		from += " ON " + t.Name + "." + r.ForeignKey + " = " + r.qualifier() + ".id"
 	}
 	return from
 }
@@ -115,8 +141,8 @@ func (q Query[T]) from() string {
 func (q Query[T]) statement(column string) string {
 	t := q.table
 	columns := t.columnsSQL()
-	if r := q.related; r != nil {
-		columns += ", " + r.columnsSQL()
+	for _, r := range q.related {
+		columns += ", " + r.qualifiedColumns(r.qualifier())
 	}
 	statement := "SELECT " + columns + " FROM " + q.from() + q.whereSQL(column)
 	switch {
@@ -282,8 +308,8 @@ func (t Table[T]) exists(ctx context.Context, table, column string, value any) (
 
 func (q Query[T]) scan(rows *sql.Rows, item *T) error {
 	targets := q.table.Targets(item)
-	if q.related != nil {
-		targets = append(targets, q.related.Targets(item)...)
+	for _, r := range q.related {
+		targets = append(targets, r.Targets(item)...)
 	}
 	return rows.Scan(targets...)
 }

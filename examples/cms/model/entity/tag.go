@@ -2,7 +2,7 @@
 
 package entity
 
-import "example.org/vereda/validation"
+import "github.com/gabrielsouto/vereda/validation"
 
 // Tag é uma linha de tags.
 type Tag struct {

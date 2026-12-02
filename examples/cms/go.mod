@@ -1,9 +1,9 @@
-module example.org/vereda-cms
+module github.com/gabrielsouto/vereda/examples/cms
 
 go 1.26.0
 
 require (
-	example.org/vereda v0.0.0
+	github.com/gabrielsouto/vereda v0.0.0
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/microsoft/go-mssqldb v1.12.0
 	modernc.org/sqlite v1.63.0
@@ -27,4 +27,4 @@ require (
 	modernc.org/memory v1.12.1 // indirect
 )
 
-replace example.org/vereda => ../..
+replace github.com/gabrielsouto/vereda => ../..

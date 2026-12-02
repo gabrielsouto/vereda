@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"example.org/vereda/orm"
+	"github.com/gabrielsouto/vereda/orm"
 )
 
 // helperStubs registra os nomes dos helpers na leitura dos templates.

@@ -1,0 +1,6 @@
+.git
+.handoff
+HANDOFF.md
+**/vendor
+**/__pycache__
+**/*.exe

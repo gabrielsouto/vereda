@@ -9,10 +9,10 @@ import (
 	"net/url"
 	"strconv"
 
-	"example.org/vereda-cms/model/entity"
-	"example.org/vereda-cms/model/table"
-	"example.org/vereda/orm"
-	"example.org/vereda/web"
+	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
+	"github.com/gabrielsouto/vereda/examples/cms/model/table"
+	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/web"
 )
 
 // TagsController tem as actions que o Bake gera: index, view, add, edit e delete.
@@ -111,5 +111,5 @@ func (c TagsController) Delete(ctx context.Context, id string) (string, error) {
 	if err := c.Tags.Delete(ctx, e); err != nil {
 		return "", err
 	}
-	return "The tag has been deleted.", nil
+	return "Registro excluído.", nil
 }

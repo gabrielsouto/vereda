@@ -13,8 +13,8 @@ import (
 
 	"[[.Module]]/model/entity"
 	"[[.Module]]/model/table"
-	"example.org/vereda/orm"
-	"example.org/vereda/web"
+	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/web"
 )
 
 // [[.Plural]]Controller tem as actions que o Bake gera: index, view, add, edit e delete.
@@ -127,5 +127,5 @@ func (c [[.Plural]]Controller) Delete(ctx context.Context, id string) (string, e
 	if err := c.[[.Plural]].Delete(ctx, e); err != nil {
 		return "", err
 	}
-	return "The [[.Human]] has been deleted.", nil
+	return "Registro excluído.", nil
 }

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"example.org/vereda/view"
+	"github.com/gabrielsouto/vereda/view"
 )
 
 // ErrForbidden corresponde à ForbiddenException do plugin Authorization: o

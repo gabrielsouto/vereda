@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.org/vereda/orm"
+	"github.com/gabrielsouto/vereda/orm"
 )
 
 // Test[[.Plural]]Baked percorre o CRUD gerado: lista, criação, visualização,
@@ -64,7 +64,7 @@ func Test[[.Plural]]Baked(t *testing.T) {
 		t.Fatalf("POST /[[.Table]]/edit/%s: %d %s", id, w.Code, w.Body)
 	}
 [[- with .Required]]
-	if w := do("POST", "/[[$.Table]]/add", url.Values{"[[.Name]]": {""}}); w.Code != 200 || !strings.Contains(w.Body.String(), "This field cannot be left empty") {
+	if w := do("POST", "/[[$.Table]]/add", url.Values{"[[.Name]]": {""}}); w.Code != 200 || !strings.Contains(w.Body.String(), "Preencha este campo") {
 		t.Fatalf("POST inválido: %d %s", w.Code, w.Body)
 	}
 [[- end]]

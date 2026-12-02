@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.org/vereda/orm"
+	"github.com/gabrielsouto/vereda/orm"
 )
 
 // Trechos que cada página precisa conter, na ordem, depois de juntar os espaços.

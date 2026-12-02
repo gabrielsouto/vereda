@@ -1,0 +1,76 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/gabrielsouto/vereda/examples/livraria/controller"
+	"github.com/gabrielsouto/vereda/examples/livraria/data"
+	"github.com/gabrielsouto/vereda/examples/livraria/model/table"
+	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/web"
+	_ "github.com/go-sql-driver/mysql"
+	_ "github.com/microsoft/go-mssqldb"
+	_ "modernc.org/sqlite"
+)
+
+func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
+	livros := controller.LivrosController{Livros: table.NewLivros(db, dialect)}
+	funcionarios := controller.FuncionariosController{Funcionarios: table.NewFuncionarios(db)}
+	pedidos := controller.PedidosController{Pedidos: table.NewPedidos(db)}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /livros", web.JSON(web.Query(livros.Index)))
+	mux.HandleFunc("GET /funcionarios", web.JSON(web.Query(funcionarios.Index)))
+	mux.HandleFunc("GET /pedidos/{id}", web.JSON(web.Param("id", pedidos.View)))
+	return mux
+}
+
+func run() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	driver, dsn, dialect := "sqlite", ":memory:", orm.SQLite
+	if value := os.Getenv("LIVRARIA_SQLSERVER_DSN"); value != "" {
+		driver, dsn, dialect = "sqlserver", value, orm.SQLServer
+	} else if value := os.Getenv("LIVRARIA_MYSQL_DSN"); value != "" {
+		driver, dsn, dialect = "mysql", value, orm.MySQL
+	}
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if driver == "sqlite" {
+		db.SetMaxOpenConns(1)
+		if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
+			return err
+		}
+		if err := data.Prepare(ctx, db, 40); err != nil {
+			return err
+		}
+	}
+	if err := db.PingContext(ctx); err != nil {
+		return err
+	}
+	var conn orm.Queryer = db
+	if driver == "mysql" {
+		conn = orm.Positional(db)
+	}
+	addr := os.Getenv("LIVRARIA_HTTP_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:8090"
+	}
+	server := http.Server{Addr: addr, Handler: routes(conn, dialect), ReadHeaderTimeout: 5 * time.Second}
+	log.Printf("Livraria em http://%s/livros", addr)
+	return server.ListenAndServe()
+}
+
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}

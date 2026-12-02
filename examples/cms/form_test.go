@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.org/vereda/orm"
+	"github.com/gabrielsouto/vereda/orm"
 )
 
 func newForm(t *testing.T) (*sql.DB, http.Handler) {

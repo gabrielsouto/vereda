@@ -14,8 +14,8 @@ import (
 [[- end]]
 
 	"[[.Module]]/model/entity"
-	"example.org/vereda/orm"
-	"example.org/vereda/validation"
+	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/validation"
 )
 
 // [[.Plural]]Table é a Table de [[.Table]], como src/Model/Table/[[.Plural]]Table.php.
@@ -83,29 +83,29 @@ func validate[[.Entity]](e *entity.[[.Entity]], in entity.[[.Entity]]Input, crea
 	if f := in.[[.Go]]; !f.Present {
 	[[- if .NotNull]]
 		if create {
-			errs.Add("[[.Name]]", "_required", "This field is required")
+			errs.Add("[[.Name]]", "_required", "Campo obrigatório")
 		}
 	[[- end]]
 	} else if f.Null[[if eq .GoType "string"]] || (!f.Invalid && f.Value == "")[[end]] {
 	[[- if .NotNull]]
-		errs.Add("[[.Name]]", "_empty", "This field cannot be left empty")
+		errs.Add("[[.Name]]", "_empty", "Preencha este campo")
 	[[- end]]
 	} else {
 		valid := true
 	[[- if eq .GoType "string"]]
 		if f.Invalid {
-			errs.Add("[[.Name]]", "scalar", "The provided value must be scalar")
+			errs.Add("[[.Name]]", "scalar", "Informe um texto")
 			valid = false
 		}
 		[[- if .MaxLength]]
 		if f.Invalid || utf8.RuneCountInString(f.Value) > [[.MaxLength]] {
-			errs.Add("[[.Name]]", "maxLength", "The provided value must be at most `[[.MaxLength]]` characters long")
+			errs.Add("[[.Name]]", "maxLength", "Informe até [[.MaxLength]] caracteres")
 			valid = false
 		}
 		[[- end]]
 	[[- else]]
 		if f.Invalid {
-			errs.Add("[[.Name]]", "[[if eq .GoType "bool"]]boolean[[else]]integer[[end]]", "The provided value must be [[if eq .GoType "bool"]]a boolean[[else]]an integer[[end]]")
+			errs.Add("[[.Name]]", "[[if eq .GoType "bool"]]boolean[[else]]integer[[end]]", "[[if eq .GoType "bool"]]Informe um valor booleano[[else]]Informe um número inteiro[[end]]")
 			valid = false
 		}
 	[[- end]]
@@ -189,7 +189,7 @@ func (t [[.Plural]]Table) checkUnique(ctx context.Context, before *entity.[[.Ent
 			return err
 		}
 		if taken {
-			errs.Add("[[.Name]]", "unique", "The provided value is invalid")
+			errs.Add("[[.Name]]", "unique", "Já existe um registro com este valor")
 		}
 	}
 [[- end]][[end]]

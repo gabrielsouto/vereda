@@ -1,4 +1,31 @@
-# Benchmark local de GET /articles
+# Benchmarks locais do Vereda
+
+## Livraria em SQL Server
+
+O ensaio usa `GET /livros?page=3&limit=20`, que traz 20 livros, uma editora para cada livro, a lista de autores e os metadados de paginação. As duas aplicações consultam a mesma base isolada de 20 mil livros, 20 editoras e 200 autores. O esquema, os índices e a ordem por ID de livros e autores são iguais. O ensaio cronometrado usa a lista sem filtro, e o comparador executado antes da medição também confere o filtro por editora.
+
+O cliente Python compara o JSON dos dois servidores antes de cronometrar e confere cada resposta contra o corpo já verificado daquele servidor. Cada requisição abre uma conexão HTTP em loopback e lê o corpo inteiro. As aplicações rodam em contêineres Linux com limite de quatro CPUs cada. O PHP usa o servidor embutido de testes com múltiplos processos e OPcache. O script alterna a ordem em quatro pares de rodadas, de 12 segundos por aplicação, com carga de um e de quatro clientes simultâneos. O p95 é calculado por rodada, e a vazão é o total de respostas válidas dividido pelo tempo decorrido.
+
+Para a contagem de SQL, Extended Events observa 20 chamadas por aplicação depois do aquecimento. Separa as consultas da página, dos autores e do total de livros dos eventos auxiliares do driver. A sessão é encerrada antes da cronometragem. A memória usada abaixo é a leitura amostrada de `docker stats` do contêiner da aplicação, incluindo os processos do PHP, medida em MiB. O contêiner do banco fica fora dessa métrica.
+
+### Reproduzir a medição da livraria
+
+Na raiz, com Go 1.26 ou superior, Docker Desktop, PowerShell e Python 3:
+
+```powershell
+.\scripts\livraria-local.ps1
+docker build -f examples/livraria/Dockerfile -t vereda-livraria-go:bench .
+docker build -t vereda-livraria-cake:bench reference/livraria
+$venv = Join-Path $env:LOCALAPPDATA 'Vereda/bench-python'
+python -m venv $venv
+$python = Join-Path $venv 'Scripts/python.exe'
+& $python -m pip install psutil==7.1.3
+& $python benchmark/livraria.py --output "$venv/nova-medicao-livraria.json"
+```
+
+Execute o script na mesma sessão que preparou a base. Ele abre portas locais próprias (19091 e 19766) e encerra os contêineres das aplicações ao terminar. Os parâmetros `--pares` e `--segundos` ajustam a duração de cada cenário.
+
+## CMS em SQL Server
 
 ## Com paginação, 1º de dezembro de 2026
 

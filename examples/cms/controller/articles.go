@@ -7,10 +7,10 @@ import (
 	"net/url"
 	"strings"
 
-	"example.org/vereda-cms/model/entity"
-	"example.org/vereda-cms/model/table"
-	"example.org/vereda/orm"
-	"example.org/vereda/web"
+	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
+	"github.com/gabrielsouto/vereda/examples/cms/model/table"
+	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/web"
 )
 
 type ArticlesController struct {

@@ -4,11 +4,11 @@ import (
 	"net/http"
 	"net/url"
 
-	"example.org/vereda-cms/model/entity"
-	"example.org/vereda-cms/model/table"
-	"example.org/vereda/auth"
-	"example.org/vereda/view"
-	"example.org/vereda/web"
+	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
+	"github.com/gabrielsouto/vereda/examples/cms/model/table"
+	"github.com/gabrielsouto/vereda/auth"
+	"github.com/gabrielsouto/vereda/view"
+	"github.com/gabrielsouto/vereda/web"
 )
 
 // UsersController tem o login e o logout do capítulo de autenticação do tutorial.

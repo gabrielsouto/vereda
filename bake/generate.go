@@ -18,8 +18,8 @@ type Field struct {
 	Column
 	Go        string // Title
 	GoType    string // string
-	Label     string // Title; sem o sufixo _id, como em Paginator->sort()
-	FullLabel string // User Id; com o sufixo, como no __('User Id') das tabelas do Bake
+	Label     string // Rótulo de formulário, sem o sufixo _id.
+	FullLabel string // Rótulo de tabela, com o sufixo _id quando houver.
 }
 
 // Many é uma associação belongsToMany com os nomes do código gerado.
@@ -28,8 +28,30 @@ type Many struct {
 	Field        string // Articles
 	Entity       string // Article
 	JSON         string // articles
+	Label        string // Artigos
 	DisplayField string // title
 	TargetFields []Field
+}
+
+// localLabel traduz os termos comuns do scaffolding. Nomes próprios do
+// domínio continuam vindo do esquema e podem ser editados no template gerado.
+func localLabel(name string) string {
+	switch name {
+	case "Id":
+		return "ID"
+	case "Title":
+		return "Título"
+	case "Name":
+		return "Nome"
+	case "User":
+		return "Usuário"
+	case "User Id":
+		return "ID do usuário"
+	case "Articles":
+		return "Artigos"
+	default:
+		return name
+	}
 }
 
 type data struct {
@@ -50,7 +72,8 @@ func fields(cols []Column) []Field {
 	out := make([]Field, len(cols))
 	for i, c := range cols {
 		goType := map[string]string{"int": "int64", "string": "string", "bool": "bool"}[c.Kind]
-		out[i] = Field{Column: c, Go: GoName(c.Name), GoType: goType, Label: Humanize(c.Name), FullLabel: HumanizeFull(c.Name)}
+		out[i] = Field{Column: c, Go: GoName(c.Name), GoType: goType,
+			Label: localLabel(Humanize(c.Name)), FullLabel: localLabel(HumanizeFull(c.Name))}
 	}
 	return out
 }
@@ -96,7 +119,8 @@ func newData(module string, t Table) data {
 		target := Table{Name: m.Target, Columns: m.TargetColumns}
 		d.Many = append(d.Many, Many{
 			BelongsToMany: m, Field: Camelize(m.Target), Entity: Camelize(Singular(m.Target)),
-			JSON: m.Target, DisplayField: target.DisplayField(), TargetFields: fields(m.TargetColumns),
+			JSON: m.Target, Label: localLabel(Humanize(m.Target)),
+			DisplayField: target.DisplayField(), TargetFields: fields(m.TargetColumns),
 		})
 		d.NeedsStrconv = true
 	}
@@ -111,7 +135,7 @@ type File struct {
 
 // Generate produz os arquivos de uma tabela, como o bake all do Cake:
 // entidade, Table, controller, rotas e os templates index, view, add e edit.
-// module é o caminho do módulo da aplicação (example.org/vereda-cms).
+// module é o caminho do módulo da aplicação (github.com/gabrielsouto/vereda/examples/cms).
 func Generate(module string, t Table) ([]File, error) {
 	if len(t.Columns) == 0 || t.Columns[0].Name != "id" || !t.Columns[0].PrimaryKey {
 		return nil, fmt.Errorf("bake: %s precisa de uma chave primária id na primeira coluna", t.Name)
@@ -149,8 +173,8 @@ func Generate(module string, t Table) ([]File, error) {
 		}
 	}
 	addForm, editForm := d, d
-	addForm.Action, addForm.FormAction = "Add", "/"+t.Name+"/add"
-	editForm.Action, editForm.FormAction = "Edit", "/"+t.Name+"/edit/{{$.Data."+d.Entity+".ID}}"
+	addForm.Action, addForm.FormAction = "Adicionar", "/"+t.Name+"/add"
+	editForm.Action, editForm.FormAction = "Editar", "/"+t.Name+"/edit/{{$.Data."+d.Entity+".ID}}"
 	if err := add("form.html.tmpl", path.Join("templates", d.Plural, "add.html"), addForm); err != nil {
 		return nil, err
 	}
