@@ -16,6 +16,9 @@ type [[.Entity]] struct {
 [[- range .Direct]]
 	[[.Field]] [[if .One]]*[[else]][][[end]][[.Entity]] `json:"[[.JSON]][[if not .One]],omitzero[[end]]"`
 [[- end]]
+[[- range .Parents]]
+	[[.Field]] *[[.Entity]] `json:"[[.JSON]],omitempty"`
+[[- end]]
 }
 
 // [[.Entity]]Input declara os campos que o formulário pode preencher, como $_accessible.

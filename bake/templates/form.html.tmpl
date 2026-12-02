@@ -17,7 +17,11 @@
                 <fieldset>
                     <legend>[[.Action]] [[.Human | title]]</legend>
 [[- range .Editable]]
-    [[- if eq .GoType "string"]]
+    [[- if index $.ParentByColumn .Name]]
+        [[- with index $.ParentByColumn .Name]]
+                    {{.[[if .Key.Nullable]]OptionalSelect[[else]]Select[[end]] "[[.Key.Name]]" "[[.Key.Label]]" "[[if .Key.Nullable]]Sem vínculo[[else]]Selecione[[end]]" $.Data.[[.Field]]Options}}
+        [[- end]]
+    [[- else if eq .GoType "string"]]
                     {{.Text "[[.Name]]" "[[.Label]]" [[.MaxLength]]}}
     [[- else]]
                     {{.Input "[[.Name]]" "[[.Label]]"}}

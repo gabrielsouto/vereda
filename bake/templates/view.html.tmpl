@@ -17,7 +17,17 @@
 [[- range .ViewFields]]
                 <tr>
                     <th>[[.FullLabel]]</th>
+[[- if index $.ParentByColumn .Name]]
+[[- with index $.ParentByColumn .Name]]
+                    <td>
+                        {{with .[[.Field]]}}
+                        <a href="/[[.Target]]/view/{{.ID}}">[[if .Label.Nullable]]{{if .[[.Label.Go]]}}{{.[[.Label.Go]]}}{{else}}{{.ID}}{{end}}[[else]]{{.[[.Label.Go]]}}[[end]]</a>
+                        {{end}}
+                    </td>
+[[- end]]
+[[- else]]
                     <td>[[if .Nullable]]{{with .[[.Go]]}}{{.}}{{end}}[[else]]{{.[[.Go]]}}[[end]]</td>
+[[- end]]
                 </tr>
 [[- end]]
             </table>

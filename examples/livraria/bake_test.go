@@ -54,10 +54,12 @@ func TestBakeRelacoes(t *testing.T) {
 		"model/entity/funcionario.go": {"GerenteID *int64", "*Habilitacao", "[]Funcionario"},
 		"model/table/funcionario.go": {
 			"orm.HasOne[entity.Funcionario, entity.Habilitacao]", "orm.HasMany[entity.Funcionario, entity.Funcionario]",
+			"orm.OptionalBelongsTo[entity.Funcionario, entity.Funcionario]",
 			"ForeignKey: \"gerente_id\"", "return *e.GerenteID",
-			"Contain(t.Habilitacao, t.FuncionarioPorGerenteID, t.Pedido)",
+			"Contain(t.Gerente, t.Habilitacao, t.FuncionarioPorGerenteID, t.Pedido)",
 		},
 		"templates/Funcionario/view.html": {"{{with .Habilitacao}}", "{{range .FuncionarioPorGerenteID}}"},
+		"templates/Funcionario/edit.html": {`{{.OptionalSelect "gerente_id" "Gerente" "Sem vínculo" $.Data.GerenteOptions}}`},
 	} {
 		content := strings.Join(strings.Fields(funcionario[path]), " ")
 		for _, s := range snippets {
@@ -68,8 +70,17 @@ func TestBakeRelacoes(t *testing.T) {
 	}
 	pedido := check("pedido", nil, []key{{"item_pedido", "pedido_id"}})
 	if !strings.Contains(pedido["model/table/pedido.go"], "orm.HasMany[entity.Pedido, entity.ItemPedido]") ||
+		!strings.Contains(pedido["model/table/pedido.go"], "Contain(t.Cliente, t.Funcionario, t.ItemPedido)") ||
+		!strings.Contains(pedido["model/table/pedido.go"], `t.RelatedExists(ctx, t.Cliente, e.ClienteID)`) ||
+		!strings.Contains(pedido["controller/pedido.go"], `orm.List(ctx, c.Pedido.DB, "cliente", "nome", "nome")`) ||
+		!strings.Contains(pedido["templates/Pedido/add.html"], `{{.Select "cliente_id" "Cliente" "Selecione" $.Data.ClienteOptions}}`) ||
+		!strings.Contains(pedido["templates/Pedido/view.html"], `href="/cliente/view/{{.ID}}">{{.Nome}}</a>`) ||
 		!strings.Contains(pedido["templates/Pedido/view.html"], `href="/item_pedido/view/{{.ID}}"`) {
-		t.Fatal("faltou gerar a relação e o link para os itens do pedido")
+		t.Fatal("faltou gerar as relações, os campos de seleção ou os links do pedido")
+	}
+	if strings.Contains(pedido["templates/Pedido/add.html"], `.Select "data"`) ||
+		!strings.Contains(pedido["templates/Pedido/add.html"], `.Text "data"`) {
+		t.Fatal("o campo sem FK precisa continuar sendo um controle de texto")
 	}
 
 	// Um índice único parcial ou composto não torna a FK única por si só.
@@ -91,5 +102,11 @@ CREATE TABLE sem_id (origem_id INTEGER REFERENCES origem(id));`)
 	origem := check("origem", []key{{"detalhe", "id"}}, []key{{"filhos", "origem_id"}, {"filhos", "outra_id"}})
 	if !strings.Contains(origem["model/table/origem.go"], "Contain(t.Detalhe, t.FilhosPorOrigemID, t.FilhosPorOutraID)") {
 		t.Fatal("faltaram aliases distintos para as duas FKs da mesma tabela")
+	}
+	for _, nome := range []string{"composto", "alternativo"} {
+		files := check(nome, nil, nil)
+		if strings.Contains(files["model/table/"+nome+".go"], "orm.BelongsTo[") {
+			t.Fatalf("%s: o Bake gerou uma associação incompatível com a PK id", nome)
+		}
 	}
 }

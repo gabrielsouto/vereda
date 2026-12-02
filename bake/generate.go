@@ -48,6 +48,12 @@ type direct struct {
 	Owner                    Field
 }
 
+type parent struct {
+	Field, Entity, JSON, Target, SQLAlias string
+	Key, Label                            Field
+	Projection                            []Field
+}
+
 // localLabel traduz os termos comuns do scaffolding. Nomes próprios do
 // domínio continuam vindo do esquema e podem ser editados no template gerado.
 func localLabel(name string) string {
@@ -77,6 +83,9 @@ type data struct {
 	Many                                      []Many
 	Direct                                    []direct
 	Related                                   []relatedView
+	Parents                                   []parent
+	ParentByColumn                            map[string]*parent
+	Load                                      []string
 	Required                                  *Field // primeira coluna obrigatória, para o teste de erro
 	NeedsStrconv                              bool
 	HasStringRule                             bool
@@ -166,10 +175,7 @@ func newData(module string, t Table) (data, error) {
 			if used[GoName(alias)] || strings.EqualFold(r.Target, t.Name) || targets[r.Target] > 1 {
 				alias += "_por_" + r.ForeignKey
 			}
-			name := alias
-			for suffix := 2; used[GoName(name)]; suffix++ {
-				name = alias + "_" + strconv.Itoa(suffix)
-			}
+			name := reserveAssociationName(used, alias)
 			related := relatedView{Target: r.Target, Field: GoName(name), Label: localLabel(HumanizeFull(name)),
 				TargetFields: fields(r.TargetColumns), One: one}
 			var owner Field
@@ -185,10 +191,66 @@ func newData(module string, t Table) (data, error) {
 			d.Direct = append(d.Direct, direct{relatedView: related, ForeignKey: r.ForeignKey,
 				Entity: Camelize(Singular(r.Target)), JSON: name, Owner: owner})
 			d.Related = append(d.Related, related)
-			used[related.Field] = true
 		}
 	}
+	d.ParentByColumn = make(map[string]*parent)
+	for _, r := range t.BelongsTo {
+		columns := t.BelongsToColumns[r]
+		if len(columns) == 0 {
+			continue
+		}
+		var key Field
+		for _, f := range d.Fields {
+			if f.Name == r.Column {
+				key = f
+				break
+			}
+		}
+		if key.GoType != "int64" || !hasID(columns) {
+			return data{}, fmt.Errorf("bake: relação %s.%s precisa de FK inteira e chave primária id", t.Name, r.Column)
+		}
+		alias := strings.TrimSuffix(r.Column, "_id")
+		if alias == r.Column {
+			alias = Singular(r.Target)
+		}
+		if used[GoName(alias)] {
+			alias += "_por_" + r.Column
+		}
+		name := reserveAssociationName(used, alias)
+		target := Table{Columns: columns}
+		targetFields := fields(columns)
+		display := targetFields[0]
+		projection := []Field{display}
+		for _, f := range targetFields[1:] {
+			if f.Name == target.DisplayField() {
+				display = f
+				projection = append(projection, f)
+				break
+			}
+		}
+		sqlAlias := "bake_" + name
+		if strings.EqualFold(sqlAlias, t.Name) {
+			sqlAlias += "_parent"
+		}
+		p := parent{Field: GoName(name), Entity: Camelize(Singular(r.Target)), JSON: name, Target: r.Target,
+			SQLAlias: sqlAlias, Key: key, Label: display, Projection: projection}
+		d.Parents = append(d.Parents, p)
+		d.ParentByColumn[key.Name] = &p
+		d.Load = append(d.Load, p.Field)
+	}
+	for _, r := range d.Related {
+		d.Load = append(d.Load, r.Field)
+	}
 	return d, nil
+}
+
+func reserveAssociationName(used map[string]bool, alias string) string {
+	name := alias
+	for suffix := 2; used[GoName(name)]; suffix++ {
+		name = alias + "_" + strconv.Itoa(suffix)
+	}
+	used[GoName(name)] = true
+	return name
 }
 
 // File é um arquivo gerado, com o caminho relativo à raiz da aplicação.

@@ -330,8 +330,13 @@ func List(ctx context.Context, db Queryer, table, labelColumn, orderColumn strin
 	options := make([]Option, 0)
 	for rows.Next() {
 		var o Option
-		if err := rows.Scan(&o.Value, &o.Label); err != nil {
+		var label sql.NullString
+		if err := rows.Scan(&o.Value, &label); err != nil {
 			return nil, err
+		}
+		o.Label = o.Value
+		if label.Valid {
+			o.Label = label.String
 		}
 		options = append(options, o)
 	}

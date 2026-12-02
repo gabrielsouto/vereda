@@ -52,6 +52,9 @@ type [[.Entity]]Form struct {
 [[- range .Many]]
 	[[.Field]] []orm.Option
 [[- end]]
+[[- range .Parents]][[if not .Key.PrimaryKey]]
+	[[.Field]]Options []orm.Option
+[[- end]][[end]]
 }
 
 func (c [[.Plural]]Controller) form(ctx context.Context, e entity.[[.Entity]]) ([[.Entity]]Form, error) {
@@ -65,6 +68,15 @@ func (c [[.Plural]]Controller) form(ctx context.Context, e entity.[[.Entity]]) (
 		f.[[.Field]] = options
 	}
 [[- end]]
+[[- range .Parents]][[if not .Key.PrimaryKey]]
+	{
+		options, err := orm.List(ctx, c.[[$.Plural]].DB, "[[.Target]]", "[[.Label.Name]]", "[[.Label.Name]]")
+		if err != nil {
+			return f, err
+		}
+		f.[[.Field]]Options = options
+	}
+[[- end]][[end]]
 	return f, nil
 }
 

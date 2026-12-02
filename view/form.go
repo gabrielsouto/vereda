@@ -138,9 +138,22 @@ func (f Form) Text(field, label string, maxLength int) template.HTML {
 
 // Select equivale a $this->Form->control($field, ['options' => ..., 'empty' => $empty]).
 func (f Form) Select(field, label, empty string, options []orm.Option) template.HTML {
+	return f.selectControl(field, label, empty, options, true)
+}
+
+// OptionalSelect deixa a opção vazia selecionável em chaves estrangeiras opcionais.
+func (f Form) OptionalSelect(field, label, empty string, options []orm.Option) template.HTML {
+	return f.selectControl(field, label, empty, options, false)
+}
+
+func (f Form) selectControl(field, label, empty string, options []orm.Option, required bool) template.HTML {
 	current := f.data.Values.Get(field)
 	var b strings.Builder
-	b.WriteString(`<select name="` + esc(field) + `" id="` + esc(domID(field)) + `" required="required"` + f.errorClass(field) + `>`)
+	b.WriteString(`<select name="` + esc(field) + `" id="` + esc(domID(field)) + `"`)
+	if required {
+		b.WriteString(` required="required"`)
+	}
+	b.WriteString(f.errorClass(field) + `>`)
 	// Como no Cake, a opção vazia fica marcada quando o formulário voltou com o campo vazio.
 	if _, sent := f.data.Values[field]; sent && current == "" {
 		b.WriteString(`<option value="" selected="selected">` + esc(empty) + `</option>`)
@@ -155,7 +168,10 @@ func (f Form) Select(field, label, empty string, options []orm.Option) template.
 		b.WriteString(`<option value="` + esc(o.Value) + `"` + selected + `>` + esc(o.Label) + `</option>`)
 	}
 	b.WriteString(`</select>`)
-	return f.wrap("select", field, label, b.String())
+	if required {
+		return f.wrap("select", field, label, b.String())
+	}
+	return f.wrapClass("input select", field, label, b.String())
 }
 
 // MultiSelect equivale a $this->Form->control('articles._ids', ['options' => ...]):

@@ -405,6 +405,7 @@ Com `CMS_SQLSERVER_DSN` definido, o esquema vem do SQL Server. Os dois bancos ge
 
 **O que é lido do esquema e o que vira código, como o Bake faz.**
 
+- **`BelongsTo`.** Uma FK inteira simples para `id` gera `BelongsTo` ou `OptionalBelongsTo` conforme a coluna aceite `NULL`. O detalhe mostra o nome ou título do relacionado. O formulário usa um seletor e a gravação valida a referência, como `existsIn` no Cake.
 - **Relações inversas.** Para uma FK inteira simples que aponta para `id`, a FK com unicidade própria gera `HasOne` e as demais geram `HasMany`. O `Get` gerado passa essas associações a `Contain` e a página de detalhe exibe os registros relacionados com links para o cadastro de destino. Gere também as tabelas de destino para usar suas entidades e rotas. [Exemplo na livraria](examples/livraria/README.md#gerar-os-cadastros-com-o-bake)
 - **Validação.** Uma coluna `NOT NULL` vira `requirePresence` e `notEmptyString`. Um `NVARCHAR(191)` vira `maxLength(191)`, e um índice único vira `validateUnique`. As mensagens são as padrão do Cake, em inglês, como "This field cannot be left empty".
 - **Erros por campo.** Como o validador gerado pelo Bake não para no primeiro erro, um campo pode ter várias mensagens. O helper de formulário as mostra numa lista, como o `FormHelper`.

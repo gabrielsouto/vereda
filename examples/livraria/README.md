@@ -88,6 +88,8 @@ O comparador `--escrita` cria, edita e exclui registros fictícios nos dois sent
 
 O Bake lê as FKs que chegam à tabela. `habilitacao.funcionario_id` é única e gera `orm.HasOne` em `FuncionarioTable`. `item_pedido.pedido_id` admite vários registros e gera `orm.HasMany` em `PedidoTable`. A FK `funcionario.gerente_id` também gera um `HasMany`, com o nome `FuncionarioPorGerenteID` para identificar a associação à própria tabela.
 
+Ao gerar o pedido, `cliente_id` e `funcionario_id` criam associações `BelongsTo`. O detalhe mostra links com os nomes de cliente e funcionário e lista os itens. O formulário oferece os nomes nos seletores. O gerente usa `OptionalBelongsTo` e o seletor **Sem vínculo** grava `NULL`. A gravação valida IDs de relações alteradas e devolve erro no campo quando a referência não existe.
+
 Na entidade de funcionário, a habilitação é um ponteiro e vale `nil` quando ausente. No pedido, os itens são uma slice tipada, carregada em ordem de ID. O `Get` gerado chama `Contain` para preencher os campos da página de detalhe. Em outra action, é possível pedir as mesmas associações com `Find().Contain(...)`. Para editar um registro relacionado, use seu próprio cadastro.
 
 Use uma cópia do CMS para navegar pelas páginas de detalhe geradas. A partir da raiz do repositório, prepare uma base fictícia de leitura e gere as nove tabelas, incluindo as entidades referenciadas e as rotas dos links.
