@@ -35,17 +35,25 @@ AQUECIMENTO_LEITURA = 5
 AQUECIMENTO_ESCRITA = 40
 
 
-def request(port, path, *, method="GET", payload=None, status=200):
+class HttpStatusError(ValueError):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+def request(port, path, *, method="GET", payload=None, status=200, timeout=15):
     headers = {"Connection": "close", "Accept": "application/json"}
     if payload is not None:
         headers["Content-Type"] = "application/json"
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         conn.request(method, path, payload, headers)
         res = conn.getresponse()
         raw = res.read()
-        if (res.status, res.headers.get_content_type()) != (status, "application/json"):
-            raise ValueError(f"{method} {path} na porta {port} retornou HTTP {res.status}: {raw[:250]!r}")
+        if res.status != status:
+            raise HttpStatusError(res.status, f"{method} {path} na porta {port}: HTTP {res.status}: {raw[:250]!r}")
+        if res.headers.get_content_type() != "application/json":
+            raise ValueError(f"{method} {path} na porta {port} devolveu uma resposta que não é JSON")
         return raw, res.getheader("Location")
     finally:
         conn.close()
@@ -53,7 +61,8 @@ def request(port, path, *, method="GET", payload=None, status=200):
 
 def start_apps(stack, local, database, apps):
     ports, containers = {}, {}
-    for name, image in IMAGES.items():
+    for name in apps:
+        image = IMAGES[name]
         app_key = "app name" if name == "Go" else "app_name"
         query = urlencode({"database": database, "encrypt": "true",
                            "TrustServerCertificate": "true", app_key: apps[name]})
@@ -96,15 +105,16 @@ def verify_baseline(database):
 
 
 class Criacoes:
-    def __init__(self, database, port):
+    def __init__(self, database, port, timeout=15):
         self.database = database
         self.port = port
+        self.timeout = timeout
         self.payload = json.dumps(PEDIDO, separators=(",", ":")).encode()
         self.results = {}
         self.lock = threading.Lock()
 
     def enviar(self):
-        raw, location = request(self.port, ESCRITA, method="POST", payload=self.payload, status=201)
+        raw, location = request(self.port, ESCRITA, method="POST", payload=self.payload, status=201, timeout=self.timeout)
         order = json.loads(raw)
         order_id = order["id"]
         items = order["itens"]
@@ -122,7 +132,7 @@ class Criacoes:
             self.results[order_id] = items
         return {"json": order, "location": location, "bytes": len(raw)}
 
-    def verificar_e_restaurar(self, count):
+    def verificar(self, count):
         expected = list(BASELINE)
         for order_id, items in sorted(self.results.items()):
             for item in items:
@@ -132,6 +142,8 @@ class Criacoes:
         if len(self.results) != count or snapshot(self.database) != expected:
             raise ValueError("O estado gravado no banco divergiu das respostas HTTP")
 
+    def verificar_e_restaurar(self, count):
+        self.verificar(count)
         # O sqlcmd limita o tamanho de uma linha de entrada. As listas continuam
         # na mesma instrução, em linhas curtas mesmo com centenas de pedidos.
         order_ids = fill(", ".join(map(str, self.results)), width=100)

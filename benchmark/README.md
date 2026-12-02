@@ -49,6 +49,30 @@ $python = Join-Path $venv 'Scripts/python.exe'
 
 Para ajustar a carga, use `--pares`, `--segundos-leitura` ou `--pedidos-escrita`.
 
+## Deadlocks na criação concorrente de pedidos
+
+No SQL Server 2025 Developer (17.0.5065.9), foram feitas 40 criações de pedido em cada combinação, em grupos de quatro requisições iniciadas juntas. Cada caso partiu de uma base fictícia nova com 40 livros, dois pedidos e dois itens. Go e CakePHP 5.4.5 receberam o mesmo pedido de dois itens usado no benchmark.
+
+| Aplicação | `READ_COMMITTED_SNAPSHOT` | HTTP 201 | HTTP 500 | Deadlocks |
+| --- | --- | ---: | ---: | ---: |
+| Vereda em Go | `OFF` | 14 | 26 | 26 |
+| CakePHP | `OFF` | 28 | 12 | 12 |
+| Vereda em Go | `ON` | 40 | 0 | 0 |
+| CakePHP | `ON` | 40 | 0 | 0 |
+
+Os 38 grafos capturados pelo Extended Events com `OFF` identificaram a tabela `item_pedido` entre os recursos bloqueados. A leitura final do banco confirmou que só ficaram gravados os pedidos e itens das respostas `201`. Os resultados descrevem uma rodada por combinação nesse laboratório. [Dados da execução](resultado-concorrencia-pedidos.json)
+
+Para repetir, use as imagens e o Python do benchmark acima. Execute o comando de preparação de uma base nova antes de cada combinação.
+
+```powershell
+foreach ($snapshot in 'OFF', 'ON') {
+    foreach ($app in 'Go', 'CakePHP') {
+        .\scripts\livraria-local.ps1 -Escrita -Livros 40
+        & $python benchmark/concorrencia-pedidos.py --app $app --snapshot $snapshot --output "$venv/$app-$snapshot.json"
+    }
+}
+```
+
 ## Livraria em SQL Server
 
 ### Resultado de 2 de dezembro de 2026

@@ -1,0 +1,210 @@
+[
+  {
+    "app": "Go",
+    "sql_server": "17.0.5065.9",
+    "livros": 40,
+    "snapshot": "OFF",
+    "clientes": 4,
+    "tentativas": 40,
+    "http": {
+      "201": 14,
+      "500": 26
+    },
+    "pedidos_confirmados": 14,
+    "deadlocks": [
+      {
+        "utc": "2026-12-02T18:33:17.859Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:22.874Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:25.378Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:26.632Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:27.264Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:27.579Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:27.740Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:27.865Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:27.968Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:28.076Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:28.176Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:28.283Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:28.391Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:28.499Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:28.605Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:28.713Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:28.820Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:28.924Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:29.028Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:29.132Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:29.238Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:29.343Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:29.448Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:29.552Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:29.657Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:29.760Z",
+        "chave_item_pedido": true
+      }
+    ]
+  },
+  {
+    "app": "CakePHP",
+    "sql_server": "17.0.5065.9",
+    "livros": 40,
+    "snapshot": "OFF",
+    "clientes": 4,
+    "tentativas": 40,
+    "http": {
+      "500": 12,
+      "201": 28
+    },
+    "pedidos_confirmados": 28,
+    "deadlocks": [
+      {
+        "utc": "2026-12-02T18:33:41.396Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:46.402Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:48.908Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:50.164Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:50.793Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:51.111Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:51.271Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:51.376Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:51.588Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:51.796Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:52.036Z",
+        "chave_item_pedido": true
+      },
+      {
+        "utc": "2026-12-02T18:33:52.241Z",
+        "chave_item_pedido": true
+      }
+    ]
+  },
+  {
+    "app": "Go",
+    "sql_server": "17.0.5065.9",
+    "livros": 40,
+    "snapshot": "ON",
+    "clientes": 4,
+    "tentativas": 40,
+    "http": {
+      "201": 40
+    },
+    "pedidos_confirmados": 40,
+    "deadlocks": []
+  },
+  {
+    "app": "CakePHP",
+    "sql_server": "17.0.5065.9",
+    "livros": 40,
+    "snapshot": "ON",
+    "clientes": 4,
+    "tentativas": 40,
+    "http": {
+      "201": 40
+    },
+    "pedidos_confirmados": 40,
+    "deadlocks": []
+  }
+]
