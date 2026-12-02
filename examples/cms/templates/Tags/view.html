@@ -42,9 +42,9 @@
                             <td>{{.Slug}}</td>
                             <td>{{.UserID}}</td>
                             <td class="actions">
-                                <a href="/articles/view/{{.ID}}">Ver</a>
-                                <a href="/articles/edit/{{.ID}}">Editar</a>
-                                {{postLink "Excluir" (printf "/articles/delete/%d" .ID) (printf "Confirma a exclusão do registro %d?" .ID)}}
+                                <a href="{{articleURL "view" .Slug}}">Ver</a>
+                                <a href="{{articleURL "edit" .Slug}}">Editar</a>
+                                {{postLink "Excluir" (articleURL "delete" .Slug) (printf "Confirma a exclusão do registro %d?" .ID)}}
                             </td>
                         </tr>
                         {{end}}

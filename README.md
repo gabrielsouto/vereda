@@ -6,6 +6,8 @@ Primeira fatia de um framework web em Go inspirado nas convenções do CakePHP. 
 
 O [CMS](#rodar-a-primeira-rota) acompanha o tutorial do CakePHP. A [livraria](examples/livraria/README.md) oferece os cadastros das nove tabelas e compara suas relações com CakePHP 5.4.5. O [benchmark](benchmark/README.md) registra as medições de listagem, consulta e gravação.
 
+O [inventário de paridade](docs/paridade-cakephp.md) acompanha os componentes do CakePHP e os casos verificados no Vereda.
+
 Para importar o ORM de outro projeto Go, rode `go get github.com/gabrielsouto/vereda/orm@latest`. Os módulos dos exemplos usam `replace` para apontar para o framework do mesmo clone. [Notas da v0.2.0](release-notes/v0.2.0.md)
 
 ## Rodar a primeira rota
@@ -423,7 +425,7 @@ Com `CMS_SQLSERVER_DSN` definido, o esquema vem do SQL Server. Os dois bancos ge
 - **CRUD cruzado.** Uma tag criada com dois artigos em uma aplicação foi vista, editada (outro título e outro artigo) e excluída pela outra, com os Flash "Registro salvo." e "Registro excluído.".
 - **Id inexistente.** `/tags/view/999999` e `/tags/edit/999999` responderam `404` nas duas.
 
-**O que o Bake gera e o gerador do Vereda reproduz, mesmo sem ser ideal.** A lista de artigos relacionados monta os links com o id do artigo. No CMS, as rotas de artigo usam o slug, e esses links dão `404` nas duas versões. O Cake resolve o link de visualização pela rota de slug e gera `/articles/10`. O Vereda gera `/articles/view/10`. Os links de edição (`/articles/edit/10`) e de exclusão (`/articles/delete/10`) são iguais nas duas. É a convenção do Bake, que não conhece rotas personalizadas.
+O Bake usa a chave primária nos links que gera. O CMS usa o slug para os artigos, então as duas versões personalizam o template da ficha da tag para gerar os links pelas rotas com nome. O comparador verifica os destinos de visualização, edição e exclusão e segue o link de visualização. [Rotas com nome](docs/paridade-cakephp.md#primeiro-caso-entregue--rotas-com-nome)
 
 ## MySQL como segundo banco
 

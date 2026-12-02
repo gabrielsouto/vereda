@@ -46,11 +46,11 @@
                             <td><?= h($article->slug) ?></td>
                             <td><?= h($article->user_id) ?></td>
                             <td class="actions">
-                                <?= $this->Html->link(__('Ver'), ['controller' => 'Articles', 'action' => 'view', $article->id]) ?>
-                                <?= $this->Html->link(__('Editar'), ['controller' => 'Articles', 'action' => 'edit', $article->id]) ?>
+                                <?= $this->Html->link(__('Ver'), ['_name' => 'articles:view', 'slug' => $article->slug]) ?>
+                                <?= $this->Html->link(__('Editar'), ['_name' => 'articles:edit', 'slug' => $article->slug]) ?>
                                 <?= $this->Form->postLink(
                                     __('Excluir'),
-                                    ['controller' => 'Articles', 'action' => 'delete', $article->id],
+                                    ['_name' => 'articles:delete', 'slug' => $article->slug, '_method' => 'DELETE'],
                                     [
                                         'method' => 'delete',
                                         'confirm' => __('Confirma a exclusão do registro {0}?', $article->id),

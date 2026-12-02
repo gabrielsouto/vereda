@@ -128,6 +128,23 @@ def comparar_html(portas, casos=PAGINAS_HTML):
     print(f"Go e CakePHP: {len(casos)} pedidos por navegador ou API com o mesmo status, tipo ({', '.join(sorted(tipos))}) e conteúdo.")
 
 
+def comparar_links_artigo(portas):
+    href = "/articles/primeira-pauta"
+    for nome, porta in portas:
+        status, tipo, tokens = pagina(porta, "/tags/view/1", NAVEGADOR)
+        if status != 200 or tipo != "text/html":
+            raise SystemExit(f"{nome}: a ficha da tag respondeu HTTP {status} ({tipo})")
+        destinos = {(t[1], valor) for t in tokens if t[0] == "abre"
+                    for atributo, valor in t[2] if atributo in ("href", "action")}
+        esperados = {("a", href), ("a", "/articles/edit/primeira-pauta"),
+                     ("form", "/articles/delete/primeira-pauta")}
+        if not esperados <= destinos:
+            raise SystemExit(f"{nome}: links do artigo relacionado incorretos em /tags/view/1")
+        if pagina(porta, href, NAVEGADOR)[0] != 200:
+            raise SystemExit(f"{nome}: o link do artigo relacionado não abre")
+    print("Go e CakePHP: os três destinos usam o slug na ficha da tag e o link Ver abre o artigo.")
+
+
 class Formulario(HTMLParser):
     """Extrai o que o usuário vê e envia num formulário, sem os atributos de marcação
     que cada framework escolhe (o FormHelper acrescenta data-validity-message e oninvalid,
@@ -767,6 +784,7 @@ if grava_dados:
 
 if args.html and not args.vazia:
     comparar_html(portas)
+    comparar_links_artigo(portas)
 
 if args.formulario:
     comparar_formulario(portas)

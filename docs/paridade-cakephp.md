@@ -1,0 +1,89 @@
+# Paridade com CakePHP
+
+A referência de comportamento é **CakePHP 5.4.5**, fixado no [Composer da livraria](../reference/livraria/composer.lock). O inventário cobre os 24 namespaces do núcleo e os projetos oficiais destacados no guia. O CakePHP 4.4.17 entra quando um fluxo precisar reproduzir o comportamento dessa versão. [API 5.4](https://api.cakephp.org/5.4/namespace-Cake.html) · [Guia 5.x](https://book.cakephp.org/5.x/index.html) · [API 4.4](https://api.cakephp.org/4.4/namespace-Cake.html)
+
+Cada entrega parte de um comportamento observável na aplicação. A verificação compara código de uso, resposta HTTP e estado do banco quando houver gravação. O inventário inicial é por componente. Os detalhes de cada API entram conforme viram casos de comparação.
+
+## Aplicação web
+
+| Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
+| --- | --- | --- |
+| `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [`web.Router`](../web/router.go) registra nomes e gera caminhos com parâmetros e query. | Escopos e prefixos, rotas de recursos, restrições de parâmetros, URL absoluta, host, extensão e geração por destino. |
+| `Cake\Controller` | [Actions tipadas](../web/json.go), controllers do CMS, paginação e Flash. | Ciclo de vida do controller, callbacks, registro de Components, cache condicional e ação genérica de páginas. |
+| `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários e redirecionamento](../web/form.go), [cookie assinado de identidade](../web/auth.go) e [Flash](../web/flash.go). | Sessão de dados genérica, upload, cliente HTTP com opções reutilizáveis, filas de middleware por escopo, CORS e rate limiting. |
+| `Cake\View` | [Templates com layout](../view/view.go), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | Elements, Cells, temas, blocos extensíveis, helpers de HTML/URL/ativos, Breadcrumbs, formatos e views XML. |
+| `Cake\Error` | [Respostas de erro](../web/json.go) e telas de erro no CMS. | Tratamento integrado de erros e panics com logging, renderizadores configuráveis e relatórios da aplicação. |
+| `Cake\Network` | `net`, `net/tls` e `net/http` oferecem as operações básicas de socket e transporte. | Demonstrar timeout, TLS e falhas de conexão em um cliente reutilizável. |
+| `Cake\Core` | [Composição explícita da aplicação](../examples/cms/routes.go) e parâmetros de ambiente. A estrutura do CMS segue as convenções de controller e model. | Configuração em camadas, registro e inicialização de plugins, serviços, eventos da aplicação e retry configurável. |
+| `Cake\Container` | Injeção por construtores e interfaces nos exemplos. | Registro de serviços, escopos de instância, fábricas e substituição de dependências em testes. |
+
+As proteções atuais incluem [middleware de origem](../examples/cms/routes.go) e hashing de senha em [`auth`](../auth/password.go). O catálogo de segurança também inclui tokens CSRF e de integridade de formulário, políticas de cabeçalhos, CSP, cookies e redirecionamento para HTTPS. Esses casos precisam de testes com requisições aceitas e recusadas. [Segurança no CakePHP](https://book.cakephp.org/5.x/security.html)
+
+## Dados e regras
+
+| Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
+| --- | --- | --- |
+| `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações e chaves geradas. SQLite, SQL Server e MySQL estão nos exemplos. | Builder de expressões e joins explícitos, agregações, unions, subconsultas, locking, conversão de tipos e operações em lote. |
+| `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados e [paginação](../orm/paginate.go). | Localização de repositórios configuráveis, result sets com transformação, regras reutilizáveis e cache de consultas. |
+| `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go). A livraria cobre relações opcionais e autorreferentes. Políticas de escrita de coleções são código dos exemplos. | Finders reutilizáveis, tipos compostos, hidratação configurável, gravação de árvores de associações, alternativas de carregamento, callbacks e Behaviors. |
+| `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O Bake emite regras a partir do esquema e os exemplos exercitam unicidade e referências. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores, validação aninhada e regras por operação. |
+| `Cake\Form` | [`web.Form`](../web/form.go) decodifica formulários, chama ações tipadas e volta a exibir erros. [`view.Form`](../view/form.go) renderiza controles e valores. | Formulários sem Table com esquema e validação declarativos, formulários aninhados, campos compostos e execução reutilizável. |
+| `Cake\Event` | Chamadas explícitas nos fluxos dos exemplos. | Registrador de listeners, prioridades, propagação, eventos de Table e eventos após commit. |
+| `Cake\Collection` | Slices, iteração e funções padrão do Go. | Equivalentes demonstrados para pipeline preguiçoso, agrupar, indexar, combinar e reduzir result sets. |
+| `Cake\Utility` | [Slugs](../text/slug.go), [inflexão do Bake](../bake/inflect.go) e pacotes padrão para arquivos, JSON e XML. | Casos de `Hash` e transformação de árvores, pluralização e convenções, texto, arquivos, XML e utilitários de segurança. |
+| `Cake\I18n` | Unicode, datas e fusos pelos pacotes do Go. Mensagens atuais são definidas nos exemplos e geradores. | Tradução com pluralização, formatação local de data/número/moeda e regras sensíveis à localidade. |
+
+Para aprofundar o ORM, o próximo nível do inventário inclui `Timestamp`, `CounterCache`, `Tree` e `Translate`. Cada um precisa de casos de criação, edição e rollback quando envolver persistência. [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
+
+## Operação e testes
+
+| Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
+| --- | --- | --- |
+| `Cake\Cache` | — | API de cache com expiração, grupos, invalidação, nomes de configuração e armazenamento em memória e backend externo. |
+| `Cake\Lock` | Transações e bloqueios são aplicados a operações específicas da livraria. | Locks nomeados com expiração, aquisição, liberação e backend compartilhado. |
+| `Cake\Log` | Logs de inicialização via `log` na aplicação. | Logs estruturados, canais, níveis, integração com request/SQL e destinos configuráveis. |
+| `Cake\Mailer` | SMTP e composição de mensagens podem ser construídos com bibliotecas Go. | Mensagens multipart, templates, anexos, transportes e testes de envio. |
+| `Cake\Console` | `flag` no [comando do Bake](../examples/cms/cmd/bake/main.go). | Descoberta e registro de comandos, argumentos, execução encadeada, interação, ajuda e completion. |
+| `Cake\Command` | Bake e seed entram como comandos nas aplicações. | Inspeção de rotas, administração de cache e manutenção como schema cache, i18n e scaffolding de comandos. |
+| `Cake\TestSuite` | `testing`, `httptest`, [fixtures SQLite](../examples/cms/data/data.go) e [comparação HTTP](../scripts/comparar-artigos.py). | Helpers de integração e fixtures reutilizáveis, isolamento por transação e verificação de eventos, logs e e-mails. |
+
+## Projetos oficiais do ecossistema
+
+| Projeto | Situação no Vereda |
+| --- | --- |
+| Authentication | [Senha, login e middleware de identidade](../web/auth.go). Provedores, autenticação por outros identificadores e estratégias combináveis são casos futuros. |
+| Authorization | O CMS aplica regras de autoria no [controller](../examples/cms/controller/articles.go). Políticas reutilizáveis, escopos de consulta e mensagens por decisão estão em aberto. |
+| Bake | [Gera CRUD e associações](../bake/generate.go). Gerar estrutura de aplicação, comandos, configurações por projeto e opções adicionais de scaffolding são casos futuros. |
+| Chronos | `time` no Go cobre instantes, duração e fusos. A equivalência de manipulação de datas, recorrências e relógio de teste ainda precisa de casos. O CakePHP da referência fixa `cakephp/chronos` 3.5.2. |
+| Debug Kit | Diagnóstico hoje por testes, logs e coleta do benchmark. Uma inspeção local de requests, consultas, cache e tempos está em aberto. |
+| Elasticsearch | Integração de pesquisa, mapeamento de documentos e atualização de índices estão em aberto. |
+| Migrations | [Scripts por dialeto](../examples/cms/data) preparam os exemplos. Runner reutilizável com status, histórico, rollback e testes em banco real está em aberto. |
+| Phinx | A execução de migrations terá um contrato Go que cobre versão, mudança de esquema e reversão. |
+| Queue | Jobs, retries, atraso e acompanhamento de execução estão em aberto. |
+
+O guia lista individualmente os [projetos oficiais e seus manuais](https://book.cakephp.org/5.x/index.html).
+
+## Primeiro caso entregue · Rotas com nome
+
+O CMS registra a rota de artigo com o nome `articles:view`. A lista, a pesquisa por tags e a ficha da tag geram o destino usando esse nome e o slug. Alterar o padrão na configuração atualiza a ação de entrada e as URLs geradas.
+
+**CakePHP**
+
+```php
+use Cake\Routing\Router;
+
+$builder->get('/articles/{slug}', 'Articles::view', 'articles:view')->setPass(['slug']);
+Router::url(['_name' => 'articles:view', 'slug' => $article->slug]);
+```
+
+**Vereda**
+
+```go
+named := web.NewRouter(mux)
+named.Handle("articles:view", "GET /articles/{slug}", handler)
+target, err := named.URL("articles:view", map[string]string{"slug": article.Slug}, nil)
+```
+
+O roteador gera caminhos locais e escapa parâmetros de um segmento e a query string. O ServeMux continua responsável por reconhecer o método e entregar o parâmetro à action. [Rotas com nome no CakePHP](https://book.cakephp.org/5.x/development/routing.html#using-named-routes) · [Rotas no CMS Go](../examples/cms/routes.go) · [Rotas na referência](../reference/cakephp/config/routes.php)
+
+O teste Go altera o prefixo da rota e segue a URL resultante até a action. O comparador em `--html` confere os três destinos na ficha da tag e abre o artigo. [Teste do roteador](../web/router_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)

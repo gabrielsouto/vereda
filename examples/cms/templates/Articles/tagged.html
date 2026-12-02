@@ -8,7 +8,7 @@
     <tbody>
     {{range .Articles}}
         <tr>
-            <td><a href="/articles/{{.Slug}}">{{.Title}}</a></td>
+            <td><a href="{{articleURL "view" .Slug}}">{{.Title}}</a></td>
             <td>{{.User.Email}}</td>
             <td>{{.TagList}}</td>
         </tr>

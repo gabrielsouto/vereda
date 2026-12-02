@@ -26,12 +26,17 @@ type View struct {
 // New lê o layout e todos os templates de fsys. Cada template é combinado ao
 // layout uma única vez, na inicialização.
 func New(fsys fs.FS) (*View, error) {
+	return NewWithHelpers(fsys, nil)
+}
+
+// NewWithHelpers acrescenta funções da aplicação aos helpers padrão de View.
+func NewWithHelpers(fsys fs.FS, funcs template.FuncMap) (*View, error) {
 	v := &View{pages: map[string]*template.Template{}}
 	err := fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || name == layout || path.Ext(name) != ".html" {
 			return err
 		}
-		t, err := template.New(path.Base(layout)).Funcs(helperStubs).ParseFS(fsys, layout, name)
+		t, err := template.New(path.Base(layout)).Funcs(funcs).Funcs(helperStubs).ParseFS(fsys, layout, name)
 		if err != nil {
 			return fmt.Errorf("view: %s: %w", name, err)
 		}

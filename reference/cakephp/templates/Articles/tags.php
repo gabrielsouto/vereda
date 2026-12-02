@@ -14,7 +14,7 @@ $this->assign('title', 'Artigos por tag');
     <tbody>
     <?php foreach ($articles as $article): ?>
         <tr>
-            <td><?= $this->Html->link($article->title, ['action' => 'view', $article->slug]) ?></td>
+            <td><?= $this->Html->link($article->title, ['_name' => 'articles:view', 'slug' => $article->slug]) ?></td>
             <td><?= h($article->user->email) ?></td>
             <td><?= h($article->tag_string) ?></td>
         </tr>

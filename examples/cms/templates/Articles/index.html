@@ -9,11 +9,11 @@
     <tbody>
     {{range .Articles}}
         <tr>
-            <td><a href="/articles/{{.Slug}}">{{.Title}}</a></td>
+            <td><a href="{{articleURL "view" .Slug}}">{{.Title}}</a></td>
             <td>{{.User.Email}}</td>
             <td>
-                <a href="/articles/edit/{{.Slug}}">Editar</a>
-                <form method="post" accept-charset="utf-8" action="/articles/delete/{{.Slug}}"><button type="submit" onclick="return confirm('Excluir este artigo?')">Excluir</button></form>
+                <a href="{{articleURL "edit" .Slug}}">Editar</a>
+                <form method="post" accept-charset="utf-8" action="{{articleURL "delete" .Slug}}"><button type="submit" onclick="return confirm('Excluir este artigo?')">Excluir</button></form>
             </td>
         </tr>
     {{end}}

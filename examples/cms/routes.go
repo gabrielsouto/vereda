@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"embed"
+	"html/template"
 	"io/fs"
 	"net/http"
 
@@ -31,7 +32,13 @@ var sessionKey = func() []byte {
 }()
 
 func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
-	views := mustViews()
+	mux := http.NewServeMux()
+	named := web.NewRouter(mux)
+	views := mustViews(template.FuncMap{
+		"articleURL": func(action, slug string) (string, error) {
+			return named.URL("articles:"+action, map[string]string{"slug": slug}, nil)
+		},
+	})
 	users := table.NewUsers(db, dialect)
 	authn := web.Auth[entity.User]{
 		Key:      sessionKey,
@@ -43,7 +50,6 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	articles := controller.ArticlesController{Articles: table.NewArticles(db, dialect)}
 	accounts := controller.UsersController{Users: users, Auth: authn, Views: views}
 
-	mux := http.NewServeMux()
 	mux.HandleFunc("GET /users/login", accounts.Login)
 	mux.HandleFunc("POST /users/login", accounts.Login)
 	mux.HandleFunc("GET /users/logout", accounts.Logout)
@@ -53,7 +59,7 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	tagged := web.Render(views, "Articles/tagged", web.Param("tags", articles.Tagged))
 	mux.HandleFunc("GET /articles/tagged", tagged)
 	mux.HandleFunc("GET /articles/tagged/{tags...}", tagged)
-	mux.HandleFunc("GET /articles/{slug}", web.Render(views, "Articles/view", web.Param("slug", articles.View)))
+	named.Handle("articles:view", "GET /articles/{slug}", web.Render(views, "Articles/view", web.Param("slug", articles.View)))
 
 	// Escrita só com login; editar e excluir só para o autor (ArticlesController.owned).
 	add := articleForm{
@@ -69,9 +75,9 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	mux.Handle("POST /articles", protect(web.Created(articles.Add, controller.Location)))
 	mux.Handle("GET /articles/add", protect(add))
 	mux.Handle("POST /articles/add", protect(add))
-	mux.Handle("GET /articles/edit/{slug}", protect(edit))
+	named.Handle("articles:edit", "GET /articles/edit/{slug}", protect(edit))
 	mux.Handle("POST /articles/edit/{slug}", protect(edit))
-	mux.Handle("POST /articles/delete/{slug}", protect(web.Post(views, "slug", "/articles", articles.Delete)))
+	named.Handle("articles:delete", "POST /articles/delete/{slug}", protect(web.Post(views, "slug", "/articles", articles.Delete)))
 
 	for _, register := range bakedRoutes {
 		register(mux, views, db, dialect, protect)
@@ -90,12 +96,12 @@ type articleForm = web.Form[entity.ArticleInput, entity.Article, controller.Arti
 
 // mustViews lê os templates embutidos no executável. Um template inválido
 // interrompe a inicialização, em vez de falhar na primeira requisição.
-func mustViews() *view.View {
+func mustViews(helpers template.FuncMap) *view.View {
 	dir, err := fs.Sub(templates, "templates")
 	if err != nil {
 		panic(err)
 	}
-	v, err := view.New(dir)
+	v, err := view.NewWithHelpers(dir, helpers)
 	if err != nil {
 		panic(err)
 	}

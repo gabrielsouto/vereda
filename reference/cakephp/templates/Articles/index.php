@@ -14,11 +14,11 @@ $this->assign('title', 'Artigos');
     <tbody>
     <?php foreach ($articles as $article): ?>
         <tr>
-            <td><?= $this->Html->link($article->title, ['action' => 'view', $article->slug]) ?></td>
+            <td><?= $this->Html->link($article->title, ['_name' => 'articles:view', 'slug' => $article->slug]) ?></td>
             <td><?= h($article->user->email) ?></td>
             <td>
-                <?= $this->Html->link('Editar', ['action' => 'edit', $article->slug]) ?>
-                <?= $this->Form->create(null, ['url' => ['action' => 'delete', $article->slug]]) ?><?= $this->Form->button('Excluir', ['onclick' => "return confirm('Excluir este artigo?')"]) ?><?= $this->Form->end() ?>
+                <?= $this->Html->link('Editar', ['_name' => 'articles:edit', 'slug' => $article->slug]) ?>
+                <?= $this->Form->create(null, ['url' => ['_name' => 'articles:delete', 'slug' => $article->slug, '_method' => 'POST']]) ?><?= $this->Form->button('Excluir', ['onclick' => "return confirm('Excluir este artigo?')"]) ?><?= $this->Form->end() ?>
             </td>
         </tr>
     <?php endforeach; ?>
