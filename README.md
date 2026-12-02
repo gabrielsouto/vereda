@@ -4,7 +4,7 @@ Primeira fatia de um framework web em Go inspirado nas convenções do CakePHP. 
 
 **Vereda** é o nome do framework. O módulo Go usa `github.com/gabrielsouto/vereda` e o código original é distribuído sob a [licença MIT](LICENSE).
 
-O [CMS](#rodar-a-primeira-rota) acompanha o tutorial do CakePHP. A [livraria](examples/livraria/README.md) oferece os cadastros das nove tabelas e compara suas relações com CakePHP 5.4.5. O [benchmark](benchmark/README.md) registra o método e os resultados das rotas de listagem.
+O [CMS](#rodar-a-primeira-rota) acompanha o tutorial do CakePHP. A [livraria](examples/livraria/README.md) oferece os cadastros das nove tabelas e compara suas relações com CakePHP 5.4.5. O [benchmark](benchmark/README.md) registra as medições de listagem, consulta e gravação.
 
 Para importar o ORM de outro projeto Go, rode `go get github.com/gabrielsouto/vereda/orm@v0.1.0`. Os módulos dos exemplos usam `replace` para apontar para o framework do mesmo clone.
 

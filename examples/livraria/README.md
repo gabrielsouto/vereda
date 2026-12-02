@@ -110,4 +110,4 @@ q := c.Livros.Find().Contain(c.Livros.Editoras, c.Livros.Autores).OrderByID()
 page, err := q.Paginate(ctx, req)
 ```
 
-O Vereda carrega vários `belongsTo` no mesmo SELECT. `HasMany` consulta um lote de chaves e suporta associações dos filhos por meio de `Contains`. `OptionalBelongsTo` e `HasOne` também carregam em lote, com `null` para o destino ausente. Em funcionários, o Cake usa dois `LEFT JOIN` no SELECT principal. Os testes HTTP em Go verificam esses contratos, o CRUD e as transações. O benchmark publicado mede a listagem de livros da v0.1.0. [Relatório do benchmark](../../benchmark/README.md)
+O Vereda carrega vários `belongsTo` no mesmo SELECT. `HasMany` consulta um lote de chaves e suporta associações dos filhos por meio de `Contains`. `OptionalBelongsTo` e `HasOne` também carregam em lote, com `null` para o destino ausente. Em funcionários, o Cake usa dois `LEFT JOIN` no SELECT principal. Os testes HTTP em Go verificam esses contratos, o CRUD e as transações. Os benchmarks cobrem a listagem de livros, a consulta de um pedido e a criação de um pedido com dois itens. [Relatório do benchmark](../../benchmark/README.md)

@@ -1,5 +1,54 @@
 # Benchmarks locais do Vereda
 
+## Consulta e criação de pedidos em SQL Server
+
+### Resultado de 2 de dezembro de 2026
+
+| Fluxo | Clientes simultâneos | Aplicação | p95 | Vazão | Memória do contêiner |
+| --- | ---: | --- | ---: | ---: | ---: |
+| Consulta | 1 | Vereda em Go | 24,29 ms | 160,09 req/s | 9,21 MiB |
+| Consulta | 1 | CakePHP | 31,73 ms | 70,85 req/s | 58,35 MiB |
+| Consulta | 4 | Vereda em Go | 10,03 ms | 602,59 req/s | 9,70 MiB |
+| Consulta | 4 | CakePHP | 30,70 ms | 244,40 req/s | 136,10 MiB |
+| Criação | 1 | Vereda em Go | 31,30 ms | 68,49 req/s | 9,34 MiB |
+| Criação | 1 | CakePHP | 45,38 ms | 37,45 req/s | 220,63 MiB |
+| Criação | 4 | Vereda em Go | 27,45 ms | 205,85 req/s | 9,88 MiB |
+| Criação | 4 | CakePHP | 64,36 ms | 101,16 req/s | 287,90 MiB |
+
+A tabela traz as medianas de quatro rodadas para cada combinação de fluxo, concorrência e aplicação. As 35.063 consultas e 9.600 criações cronometradas passaram na validação. Com quatro clientes, o Go teve 2,47 vezes a vazão do CakePHP na consulta e 2,03 vezes na criação. O p95 foi 67,3% menor na consulta e 57,4% menor na criação. Na criação com quatro clientes, houve duas amostras de memória por rodada em Go e três a quatro no CakePHP. As medianas do CakePHP nesse cenário variaram de 263,2 a 312,3 MiB. [Dados por rodada e eventos SQL](resultado-pedidos.json)
+
+O SQL Server registrou **dois SELECT por consulta** e **sete SELECT e três INSERT por criação** em ambas as versões. Os eventos auxiliares observados no `rpc_completed` foram dois por consulta em cada aplicação e, na criação, um por requisição em Go (`sp_reset_connection`) e dez no CakePHP (`sp_unprepare`).
+
+O ensaio rodou no Windows 11 com Docker Engine 29.9.3 e WSL2, em um Core i7-1065G7. O Docker tinha oito processadores lógicos disponíveis e 2,84 GiB de RAM. As versões foram SQL Server 2025 Enterprise Developer 17.0.5065.9, Go 1.27.4, CakePHP 5.4.5 e PHP 8.2.36 com PDO_SQLSRV 5.12.0. O contêiner CakePHP tinha cinco processos PHP, incluindo o principal. O Go usou um pool de até quatro conexões abertas e quatro ociosas. O PHP usou pooling do unixODBC e OPcache na CLI.
+
+### Carga e equivalência
+
+- **Consulta.** `GET /pedidos/1` retorna cliente, funcionário e dois itens em ordem crescente de ID, cada item com o título do livro. A carga consulta o mesmo pedido por oito segundos em cada rodada.
+- **Criação.** `POST /api/pedidos` recebe o mesmo cliente, funcionário, data e dois itens em cada requisição. A API valida as referências, grava o pedido e os dois itens em uma transação e devolve `201`, `Location` e o pedido com os itens. Cada rodada faz 600 criações.
+
+As duas aplicações compartilham o mesmo SQL Server, o mesmo esquema e a mesma base sintética com 20 mil livros. Antes de cronometrar, o script compara o JSON nos dois fluxos, o cabeçalho `Location` na criação e os dados efetivamente gravados. Toda resposta medida é validada. A cada rodada de escrita, o script confere todas as novas linhas no banco, apaga os pedidos e itens identificados pelas respostas e restaura a numeração das chaves. Cada rodada de escrita começa com os mesmos dois pedidos e dois itens. A verificação no banco e a restauração ficam fora do tempo medido.
+
+Cada aplicação roda em um contêiner com limite de quatro CPUs. O cliente abre uma conexão HTTP local por requisição. São quatro pares de rodadas por fluxo e por nível de concorrência, com um e quatro clientes, alternando quem começa o par. Os contêineres permanecem ativos ao longo dos dois fluxos. A memória vem de amostras de `docker stats` do contêiner inteiro, incluindo os workers do PHP. A latência vai do início da requisição HTTP até a validação da resposta. A auditoria SQL captura 20 requisições por aplicação e nível de concorrência usando Extended Events. A auditoria é feita fora das rodadas cronometradas.
+
+No ensaio preliminar com `READ COMMITTED` baseado em bloqueios, quatro criações simultâneas em Go causaram deadlock. O `system_health` registrou transações aguardando chaves da PK de `item_pedido` ao reler os itens do pedido. A medição usa `READ_COMMITTED_SNAPSHOT ON` na base fictícia compartilhada, com leituras de dados confirmados por versões de linha. A opção é ativada antes de iniciar as aplicações e fica registrada no resultado.
+
+### Reproduzir a medição dos pedidos
+
+Na raiz do projeto, com Go, Python 3, PowerShell e Docker Desktop em execução, prepare uma base nova para a escrita.
+
+```powershell
+.\scripts\livraria-local.ps1 -Escrita
+docker build -f examples/livraria/Dockerfile -t vereda-livraria-go:bench .
+docker build -f reference/livraria/Dockerfile -t vereda-livraria-cake:bench .
+$venv = Join-Path $env:LOCALAPPDATA 'Vereda/bench-python'
+python -m venv $venv
+$python = Join-Path $venv 'Scripts/python.exe'
+& $python -m pip install psutil==7.1.3
+& $python benchmark/pedidos.py --output "$venv/nova-medicao-pedidos.json"
+```
+
+Para ajustar a carga, use `--pares`, `--segundos-leitura` ou `--pedidos-escrita`.
+
 ## Livraria em SQL Server
 
 ### Resultado de 2 de dezembro de 2026

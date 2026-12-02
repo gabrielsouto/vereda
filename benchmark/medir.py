@@ -83,10 +83,11 @@ def start(stack, cmd, cwd, env, name):
 
 def collect_sql(tag, apps, do_request, database="vereda_cms", concurrency=1):
     events = []
+    clients = " OR ".join(f"sqlserver.client_app_name=N'{app}'" for app in apps.values())
     for event in ("sql_batch_completed", "rpc_completed"):
         events.append(f"""ADD EVENT sqlserver.{event}(
             ACTION(sqlserver.client_app_name)
-            WHERE (sqlserver.client_app_name=N'{apps["Go"]}' OR sqlserver.client_app_name=N'{apps["CakePHP"]}'))""")
+            WHERE ({clients}))""")
     sql(f"CREATE EVENT SESSION [{tag}] ON SERVER {', '.join(events)} "
         "ADD TARGET package0.ring_buffer WITH (MAX_DISPATCH_LATENCY=1 SECONDS);", database)
     try:

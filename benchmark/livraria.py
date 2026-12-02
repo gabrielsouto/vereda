@@ -4,7 +4,9 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from datetime import datetime, timezone
+from functools import partial
 import http.client
+from itertools import repeat
 import json
 import math
 import os
@@ -54,12 +56,14 @@ def wait_ready(name):
     raise RuntimeError(f"{name} não respondeu na porta {PORTS[name]}")
 
 
-def execute(name, expected, until):
+def execute(check, *, until=None, count=None):
     latencies = []
-    while time.perf_counter() < until:
+    requests = repeat(None) if count is None else range(count)
+    for _ in requests:
+        if until is not None and time.perf_counter() >= until:
+            break
         started = time.perf_counter()
-        if body(name) != expected:
-            raise ValueError(f"{name} devolveu JSON diferente durante a medição")
+        check()
         latencies.append((time.perf_counter() - started) * 1000)
     return latencies
 
@@ -73,7 +77,7 @@ def memory_mib(container):
     return float(match[1]) * {"B": 2**-20, "KiB": 2**-10, "MiB": 1, "GiB": 1024}[match[2]]
 
 
-def measure(name, container, expected, concurrency, seconds):
+def measure(name, container, check, concurrency, seconds=None, *, count=None):
     # Docker mede o contêiner da aplicação inteiro, incluindo todos os workers PHP.
     stop = threading.Event()
 
@@ -87,7 +91,11 @@ def measure(name, container, expected, concurrency, seconds):
     with ThreadPoolExecutor(max_workers=concurrency + 1) as pool:
         samples = pool.submit(sample)
         started = time.perf_counter()
-        futures = [pool.submit(execute, name, expected, started + seconds) for _ in range(concurrency)]
+        if count is None:
+            futures = [pool.submit(execute, check, until=started + seconds) for _ in range(concurrency)]
+        else:
+            per_worker, rest = divmod(count, concurrency)
+            futures = [pool.submit(execute, check, count=per_worker + (worker < rest)) for worker in range(concurrency)]
         try:
             latencies = sorted(ms for future in futures for ms in future.result())
             elapsed = time.perf_counter() - started
@@ -164,8 +172,13 @@ def main():
         expected = {name: body(name) for name in PORTS}
         if json.dumps(json.loads(expected["Go"]), sort_keys=True) != json.dumps(json.loads(expected["CakePHP"]), sort_keys=True):
             raise ValueError("Respostas divergentes na página usada pela carga")
+
+        def check(name):
+            if body(name) != expected[name]:
+                raise ValueError(f"{name} devolveu JSON diferente durante a medição")
+
         for name in PORTS:
-            execute(name, expected[name], time.perf_counter() + 5)
+            execute(partial(check, name), until=time.perf_counter() + 5)
         metadata = {
             "versao_php": docker("exec", containers["CakePHP"], "php", "-r", "echo PHP_VERSION;"),
             "versao_pdo_sqlsrv": docker("exec", containers["CakePHP"], "php", "-r", "echo phpversion('pdo_sqlsrv');"),
@@ -180,7 +193,7 @@ def main():
         for concurrency in (1, WORKERS):
             for pair in range(args.pares):
                 for name in (list(PORTS) if pair % 2 == 0 else list(reversed(PORTS))):
-                    row = dict(par=pair + 1, **measure(name, containers[name], expected[name], concurrency, args.segundos))
+                    row = dict(par=pair + 1, **measure(name, containers[name], partial(check, name), concurrency, args.segundos))
                     rounds.append(row)
                     print(row, flush=True)
     result = {
