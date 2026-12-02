@@ -84,28 +84,34 @@ func patch(a *entity.Article, in entity.ArticleInput, create bool) error {
 // Save completa o slug, confere as regras e grava o artigo e as tags numa
 // transação, como beforeRules, buildRules, beforeSave e o save() atômico do Cake.
 func (t ArticlesTable) Save(ctx context.Context, article *entity.Article) error {
-	article.Slug = slug(article.Title)
-	return orm.Transaction(ctx, t.DB, func(db orm.Queryer) error {
+	draft := *article
+	draft.Slug = slug(draft.Title)
+	err := orm.Transaction(ctx, t.DB, func(db orm.Queryer) error {
 		tx := t.withDB(db)
-		if err := tx.checkRules(ctx, *article, true); err != nil {
+		if err := tx.checkRules(ctx, draft, true); err != nil {
 			return err
 		}
 		err := tx.Insert(ctx,
-			orm.Column{Name: "title", Value: article.Title},
-			orm.Column{Name: "slug", Value: article.Slug},
-			orm.Column{Name: "user_id", Value: article.UserID},
+			orm.Column{Name: "title", Value: draft.Title},
+			orm.Column{Name: "slug", Value: draft.Slug},
+			orm.Column{Name: "user_id", Value: draft.UserID},
 		)
 		if err != nil {
 			return err
 		}
 		// O INSERT não devolve o id; a releitura pelo slug, que é único, o traz.
-		saved, err := tx.Find().OneBy(ctx, "slug", article.Slug)
+		saved, err := tx.Find().OneBy(ctx, "slug", draft.Slug)
 		if err != nil {
 			return err
 		}
-		article.ID = saved.ID
-		return tx.saveTags(ctx, *article)
+		draft.ID = saved.ID
+		draft.Created, draft.Modified = saved.Created, saved.Modified
+		return tx.saveTags(ctx, draft)
 	})
+	if err == nil {
+		*article = draft
+	}
+	return err
 }
 
 // SaveChanges grava só as colunas que mudaram entre before e after, como o save()
@@ -122,6 +128,9 @@ func (t ArticlesTable) SaveChanges(ctx context.Context, before, after entity.Art
 		}
 		if after.UserID != before.UserID {
 			changed = append(changed, orm.Column{Name: "user_id", Value: after.UserID})
+		}
+		if len(changed) == 0 && after.TagString != nil && tx.Timestamp != nil {
+			changed = append(changed, tx.Timestamp.Modified())
 		}
 		if err := tx.UpdateByID(ctx, before.ID, changed...); err != nil {
 			return err
@@ -236,9 +245,9 @@ func slug(title string) string {
 func NewArticles(db orm.Queryer, dialect orm.Dialect) ArticlesTable {
 	articles := orm.Projection[entity.Article]{
 		Name:    "articles",
-		Columns: []string{"id", "title", "slug", "user_id"},
+		Columns: []string{"id", "title", "slug", "user_id", "created", "modified"},
 		Targets: func(a *entity.Article) []any {
-			return []any{&a.ID, &a.Title, &a.Slug, &a.UserID}
+			return []any{&a.ID, &a.Title, &a.Slug, &a.UserID, &a.Created, &a.Modified}
 		},
 	}
 	users := orm.Projection[entity.Article]{
@@ -255,7 +264,7 @@ func NewArticles(db orm.Queryer, dialect orm.Dialect) ArticlesTable {
 		Targets: func(t *entity.Tag) []any { return []any{&t.ID, &t.Title} },
 	}
 	return ArticlesTable{
-		Table: orm.Table[entity.Article]{DB: db, Dialect: dialect, Projection: articles},
+		Table: orm.Table[entity.Article]{DB: db, Dialect: dialect, Timestamp: &orm.Timestamp{}, Projection: articles},
 		Users: orm.BelongsTo[entity.Article]{ForeignKey: "user_id", Projection: users},
 		Tags: orm.BelongsToMany[entity.Article, entity.Tag]{
 			Through: "articles_tags", ForeignKey: "article_id", TargetForeignKey: "tag_id",

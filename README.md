@@ -570,6 +570,8 @@ O comparador confere HTTP 200, tipo JSON e a lista esperada, incluindo ordem, ID
 
 Crie uma base descartável com o esquema e os dados fictícios. Use um nome novo por rodada se um teste anterior foi interrompido.
 
+O sinalizador `--timestamp` confere `created`, `modified` e o rollback dos artigos. Os scripts de preparação aplicam a migração 005 para adicionar esses campos aos bancos existentes. [Timestamp nos artigos](docs/paridade-cakephp.md#timestamp-nos-artigos)
+
 ```powershell
 $base = 'vereda_teste_' + [guid]::NewGuid().ToString('N').Substring(0, 12)
 .\scripts\sqlserver-local.ps1 -BancoTeste $base

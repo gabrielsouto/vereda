@@ -25,7 +25,7 @@ As proteções atuais incluem [middleware de origem](../examples/cms/routes.go) 
 | --- | --- | --- |
 | `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações e chaves geradas. SQLite, SQL Server e MySQL estão nos exemplos. | Builder de expressões e joins explícitos, agregações, unions, subconsultas, locking, conversão de tipos e operações em lote. |
 | `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados e [paginação](../orm/paginate.go). | Localização de repositórios configuráveis, result sets com transformação, regras reutilizáveis e cache de consultas. |
-| `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go). A livraria cobre relações opcionais e autorreferentes. Políticas de escrita de coleções são código dos exemplos. | Finders reutilizáveis, tipos compostos, hidratação configurável, gravação de árvores de associações, alternativas de carregamento, callbacks e Behaviors. |
+| `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go) e [Timestamp](../orm/timestamp.go). A livraria cobre relações opcionais e autorreferentes. Políticas de escrita de coleções são código dos exemplos. | Finders reutilizáveis, tipos compostos, hidratação configurável, gravação de árvores de associações, alternativas de carregamento, callbacks e outros Behaviors. |
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O Bake emite regras a partir do esquema e os exemplos exercitam unicidade e referências. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores, validação aninhada e regras por operação. |
 | `Cake\Form` | [`web.Form`](../web/form.go) decodifica formulários, chama ações tipadas e volta a exibir erros. [`view.Form`](../view/form.go) renderiza controles e valores. | Formulários sem Table com esquema e validação declarativos, formulários aninhados, campos compostos e execução reutilizável. |
 | `Cake\Event` | Chamadas explícitas nos fluxos dos exemplos. | Registrador de listeners, prioridades, propagação, eventos de Table e eventos após commit. |
@@ -33,7 +33,7 @@ As proteções atuais incluem [middleware de origem](../examples/cms/routes.go) 
 | `Cake\Utility` | [Slugs](../text/slug.go), [inflexão do Bake](../bake/inflect.go) e pacotes padrão para arquivos, JSON e XML. | Casos de `Hash` e transformação de árvores, pluralização e convenções, texto, arquivos, XML e utilitários de segurança. |
 | `Cake\I18n` | Unicode, datas e fusos pelos pacotes do Go. Mensagens atuais são definidas nos exemplos e geradores. | Tradução com pluralização, formatação local de data/número/moeda e regras sensíveis à localidade. |
 
-Para aprofundar o ORM, o próximo nível do inventário inclui `Timestamp`, `CounterCache`, `Tree` e `Translate`. Cada um precisa de casos de criação, edição e rollback quando envolver persistência. [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
+O inventário de Behaviors inclui `CounterCache`, `Tree` e `Translate`, além de nomes de campo configuráveis e `touch()` para ampliar o Timestamp. Cada um precisa de casos de criação, edição e rollback quando envolver persistência. [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
 
 ## Operação e testes
 
@@ -87,3 +87,15 @@ target, err := named.URL("articles:view", map[string]string{"slug": article.Slug
 O roteador gera caminhos locais e escapa parâmetros de um segmento e a query string. O ServeMux continua responsável por reconhecer o método e entregar o parâmetro à action. [Rotas com nome no CakePHP](https://book.cakephp.org/5.x/development/routing.html#using-named-routes) · [Rotas no CMS Go](../examples/cms/routes.go) · [Rotas na referência](../reference/cakephp/config/routes.php)
 
 O teste Go altera o prefixo da rota e segue a URL resultante até a action. O comparador em `--html` confere os três destinos na ficha da tag e abre o artigo. [Teste do roteador](../web/router_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)
+
+## Timestamp nos artigos
+
+A configuração fica na Table. No CakePHP, a [ArticlesTable](../reference/cakephp/src/Model/Table/ArticlesTable.php) ativa `$this->addBehavior('Timestamp')`. Na [Table do CMS em Go](../examples/cms/model/table/articles.go), a opção é `Timestamp: &orm.Timestamp{}`. [Comportamento padrão do Timestamp no CakePHP](https://book.cakephp.org/5.x/orm/behaviors/timestamp.html)
+
+O mesmo relógio fornece `created` e `modified` no `INSERT`. Na edição, a Table preserva `created` e atualiza `modified`. Se a edição muda só as tags, o CMS passa a coluna `modified` à atualização do artigo na mesma transação que grava os vínculos. Uma edição sem alterações preserva as datas.
+
+O CMS usa UTC com precisão de segundos. A migração 005 adiciona as colunas em SQLite, SQL Server e MySQL. Artigos anteriores podem ter `NULL` para datas cujo histórico é desconhecido. A Table Go lê os dois valores como `*time.Time`. Os campos de auditoria ficam internos ao modelo nas duas implementações.
+
+O [teste SQLite](../examples/cms/timestamp_test.go) controla o relógio. O [comparador HTTP](../scripts/comparar-artigos.py) lê as datas na base fictícia e força uma falha no vínculo com tags depois da tentativa de gravar o artigo. Ele confere que o rollback preserva as datas, o título e as tags anteriores e que uma criação revertida fica fora do banco.
+
+Com as duas aplicações na mesma base criada com `-BancoTeste`, execute `python scripts/comparar-artigos.py --timestamp --base-teste $base`. Para MySQL, acrescente `--banco mysql`.

@@ -17,6 +17,7 @@ class ArticlesTable extends Table
     public function initialize(array $config): void
     {
         parent::initialize($config);
+        $this->addBehavior('Timestamp');
         $this->belongsTo('Users')->setForeignKey('user_id')->setJoinType('INNER');
         $this->belongsToMany('Tags', ['sort' => ['Tags.title' => 'ASC']]);
     }

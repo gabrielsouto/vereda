@@ -1,11 +1,13 @@
 ﻿"""Compara as respostas HTTP locais do Go e do CakePHP com a fixture esperada."""
 
 import argparse
+from datetime import datetime, timezone
 from html.parser import HTMLParser
 from http.cookiejar import CookieJar
 import json
 import re
 import subprocess
+from time import sleep
 from uuid import uuid4
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlparse
@@ -390,16 +392,20 @@ def mesmo_json(a, b):
 SERVIDOR = "sqlserver"  # trocado por --banco
 
 
-def sqlcmd_sa(sql):
+def sqlcmd_sa(sql, leitura=False):
     """Executa SQL como administrador dentro do contêiner do laboratório (sa ou root)."""
     if SERVIDOR == "mysql":
-        comando = 'export MYSQL_PWD=$MYSQL_ROOT_PASSWORD; exec mysql -uroot -h127.0.0.1 "$1"'
+        comando = 'export MYSQL_PWD=$MYSQL_ROOT_PASSWORD; exec mysql -uroot -h127.0.0.1 -N -B "$1"'
         conteiner = "vereda-mysql-1"
     else:
-        comando = 'export SQLCMDPASSWORD=$MSSQL_SA_PASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -U sa -S localhost -C -b -d "$1"'
+        comando = 'export SQLCMDPASSWORD=$MSSQL_SA_PASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -U sa -S localhost -C -b -h -1 -W -s "|" -d "$1"'
         conteiner = "vereda-sqlserver-1"
-    subprocess.run(["docker", "exec", "-i", conteiner, "sh", "-c", comando, "sh", args.base_teste],
-                   input=sql.encode("utf-8"), check=True, stdout=subprocess.DEVNULL)
+        sql = "SET NOCOUNT ON;\n" + sql
+    result = subprocess.run(["docker", "exec", "-i", conteiner, "sh", "-c", comando, "sh", args.base_teste],
+                            input=sql.encode("utf-8"), check=True,
+                            stdout=subprocess.PIPE if leitura else subprocess.DEVNULL)
+    if leitura:
+        return [linha.strip() for linha in result.stdout.decode("utf-8").splitlines() if linha.strip()]
 
 
 def conferir_base_teste(portas):
@@ -414,6 +420,85 @@ def conferir_base_teste(portas):
     finally:
         sqlcmd_sa(f"DELETE FROM tags WHERE title = '{marca}';")
     print(f"Go e CakePHP: conexão com a base de teste {args.base_teste} confirmada.")
+
+
+def comparar_timestamp(portas):
+    """Lê as datas no banco e força rollback com uma restrição só da base fictícia."""
+    marca = uuid4().hex[:12]
+    bloqueada = f"timestamp-bloqueada-{marca}"
+    restricao = f"ck_timestamp_{marca}"
+    artigos = []
+    com_restricao = False
+
+    def agora_utc():
+        return datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+
+    def datas(slug):
+        linhas = sqlcmd_sa(f"SELECT created, modified FROM articles WHERE slug = '{slug}';", leitura=True)
+        if len(linhas) != 1:
+            raise SystemExit(f"Timestamp: esperava um artigo com slug {slug}")
+        try:
+            return tuple(datetime.fromisoformat(campo.strip()) for campo in re.split(r"[|\t]", linhas[0]))
+        except ValueError as err:
+            raise SystemExit(f"Timestamp: datas inválidas em {slug}: {linhas[0]}") from err
+
+    try:
+        sqlcmd_sa(f"INSERT INTO tags (title) VALUES ('{bloqueada}');")
+        tag_id = int(sqlcmd_sa(f"SELECT id FROM tags WHERE title = '{bloqueada}';", leitura=True)[0])
+        sqlcmd_sa(f"ALTER TABLE articles_tags ADD CONSTRAINT {restricao} CHECK (tag_id <> {tag_id});")
+        com_restricao = True
+
+        for nome, porta in portas:
+            navegador = sessao(porta)
+            titulo = f"Timestamp {marca} {nome}"
+            slug = f"timestamp-{marca}-{nome.lower()}"
+            falho = slug + "-falha"
+            artigos.extend((slug, falho))
+            inicio = agora_utc()
+            chamar(porta, status=201, corpo=json.dumps({
+                "title": titulo, "created": "1990-01-01", "modified": "1990-01-01",
+            }))
+            created, modified = datas(slug)
+            if created != modified or not inicio <= created <= agora_utc():
+                raise SystemExit(f"{nome}: as datas de criação não vieram do relógio da Table")
+
+            editar = f"/articles/edit/{slug}"
+            sleep(1.1)
+            titulo_editado = titulo + " editado"
+            status, _, _ = navegador.enviar({"title": titulo_editado, "tag_string": "go"}, caminho=editar)
+            alterado = datas(slug)
+            if status != 302 or alterado[0] != created or alterado[1] <= modified:
+                raise SystemExit(f"{nome}: edição não preservou created e avançou modified")
+
+            sleep(1.1)
+            status, _, _ = navegador.enviar({"title": titulo_editado}, caminho=editar)
+            if status != 302 or datas(slug) != alterado:
+                raise SystemExit(f"{nome}: edição sem alterações mudou as datas")
+            status, _, _ = navegador.enviar({"tag_string": "cakephp"}, caminho=editar)
+            antes = datas(slug)
+            if status != 302 or antes[0] != created or antes[1] <= alterado[1]:
+                raise SystemExit(f"{nome}: edição só das tags não avançou modified")
+
+            detalhe = consultar(porta, f"/articles/{slug}")
+            sleep(1.1)
+            status, _, _ = navegador.enviar(
+                {"title": titulo + " revertido", "tag_string": bloqueada}, caminho=editar)
+            if status != 500 or datas(slug) != antes or consultar(porta, f"/articles/{slug}") != detalhe:
+                raise SystemExit(f"{nome}: rollback não preservou título, vínculos e datas")
+
+            status, _, _ = navegador.enviar({"title": titulo + " falha", "tag_string": bloqueada})
+            if status != 500 or sqlcmd_sa(f"SELECT id FROM articles WHERE slug = '{falho}';", leitura=True):
+                raise SystemExit(f"{nome}: criação com vínculo inválido escapou do rollback")
+
+        print("Go e CakePHP: Timestamp conferido na criação, edição, troca de tags, no-op e rollback.")
+    finally:
+        if com_restricao:
+            operacao = "DROP CHECK" if SERVIDOR == "mysql" else "DROP CONSTRAINT"
+            sqlcmd_sa(f"ALTER TABLE articles_tags {operacao} {restricao};")
+        if artigos:
+            ids = ", ".join(f"'{slug}'" for slug in artigos)
+            sqlcmd_sa(f"DELETE FROM articles WHERE slug IN ({ids});")
+        sqlcmd_sa(f"DELETE FROM tags WHERE title = '{bloqueada}';")
 
 
 OBRIGATORIO = {"_required": "Campo obrigatório"}
@@ -723,13 +808,15 @@ parser.add_argument("--bake", action="store_true",
                     help="Compara o CRUD de Tags gerado pelo Bake do Cake e pelo bake do Vereda; restaura os dados")
 parser.add_argument("--crud", action="store_true",
                     help="Compara edição e exclusão pelo navegador; restaura os dados ao final")
+parser.add_argument("--timestamp", action="store_true",
+                    help="Compara created/modified na gravação e no rollback, em base descartável")
 parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
 parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver",
                     help="Banco dos servidores comparados, usado para restaurar os dados ao final")
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
-grava_dados = args.formulario or args.tags or args.bake or args.crud or args.escrita or args.auth
+grava_dados = args.formulario or args.tags or args.bake or args.crud or args.escrita or args.auth or args.timestamp
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
     parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
 if grava_dados and (not args.base_teste or args.vazia):
@@ -781,6 +868,9 @@ print(f"Go e CakePHP: {len(PAGINAS)} combinações de page e limit com o mesmo s
 
 if grava_dados:
     conferir_base_teste(portas)
+
+if args.timestamp:
+    comparar_timestamp(portas)
 
 if args.html and not args.vazia:
     comparar_html(portas)

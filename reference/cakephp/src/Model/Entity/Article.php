@@ -13,8 +13,8 @@ class Article extends Entity
         'tag_string' => true,
     ];
 
-    // O slug serve aos links HTML e fica fora do JSON, como o json:"-" da versão Go.
-    protected array $_hidden = ['slug'];
+    // O slug serve aos links HTML. As datas são gravadas pelo behavior da Table.
+    protected array $_hidden = ['slug', 'created', 'modified'];
 
     /**
      * Campo virtual do tutorial: as tags separadas por ", ".

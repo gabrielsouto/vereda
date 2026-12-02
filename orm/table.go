@@ -39,6 +39,8 @@ type Table[T any] struct {
 	DB Queryer
 	// Dialect define o SQL da paginação e da captura do ID gerado.
 	Dialect Dialect
+	// Timestamp habilita o preenchimento de created e modified pela Table.
+	Timestamp *Timestamp
 	Projection[T]
 }
 
@@ -241,6 +243,9 @@ func (t Table[T]) InsertID(ctx context.Context, columns ...Column) (int64, error
 }
 
 func (t Table[T]) insertStatement(output string, columns []Column) (string, []any, error) {
+	if t.Timestamp != nil {
+		columns = t.Timestamp.fill(columns, "created", "modified")
+	}
 	names := make([]string, len(columns))
 	params := make([]string, len(columns))
 	args := make([]any, len(columns))
@@ -263,6 +268,9 @@ func (t Table[T]) insertStatement(output string, columns []Column) (string, []an
 func (t Table[T]) UpdateByID(ctx context.Context, id any, columns ...Column) error {
 	if len(columns) == 0 {
 		return nil
+	}
+	if t.Timestamp != nil {
+		columns = t.Timestamp.fill(columns, "modified")
 	}
 	sets := make([]string, len(columns))
 	args := make([]any, 0, len(columns)+1)

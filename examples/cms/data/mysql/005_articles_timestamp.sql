@@ -1,0 +1,3 @@
+ALTER TABLE articles
+    ADD COLUMN created DATETIME NULL,
+    ADD COLUMN modified DATETIME NULL;

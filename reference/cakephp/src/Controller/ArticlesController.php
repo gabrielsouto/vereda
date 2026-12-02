@@ -11,7 +11,10 @@ use Cake\View\JsonView;
 class ArticlesController extends AppController
 {
     // slug entra na consulta para os links HTML e fica fora do JSON por $_hidden na Entity.
-    private const FIELDS = ['Articles.id', 'Articles.title', 'Articles.slug', 'Articles.user_id', 'Users.id', 'Users.email'];
+    private const FIELDS = [
+        'Articles.id', 'Articles.title', 'Articles.slug', 'Articles.user_id',
+        'Articles.created', 'Articles.modified', 'Users.id', 'Users.email',
+    ];
 
     // Subconjunto de pagingParams() publicado no JSON, igual ao orm.Paging da versão Go.
     private const PAGING = [

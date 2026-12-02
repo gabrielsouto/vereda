@@ -2,6 +2,7 @@ package entity
 
 import (
 	"strings"
+	"time"
 
 	"github.com/gabrielsouto/vereda/validation"
 )
@@ -19,6 +20,9 @@ type Article struct {
 	Slug   string `json:"-"` // usado nos links HTML e fora do JSON, como $_hidden no Cake
 	UserID int64  `json:"user_id"`
 	User   *User  `json:"user,omitempty"`
+	// As datas são preenchidas pela Table. Registros antigos podem ter NULL.
+	Created  *time.Time `json:"-"`
+	Modified *time.Time `json:"-"`
 	// Tags fica fora do JSON quando não foi carregada (nil) e sai como [] quando
 	// foi carregada sem itens, como o contain() do Cake.
 	Tags []Tag `json:"tags,omitzero"`
