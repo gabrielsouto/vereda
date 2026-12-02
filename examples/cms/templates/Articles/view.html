@@ -2,5 +2,8 @@
 {{define "content"}}
 <h1>{{.Title}}</h1>
 <p>Por {{.User.Email}}</p>
+{{if .Tags}}
+<p>Tags:{{range .Tags}} <a href="/articles/tagged/{{.Title}}">{{.Title}}</a>{{end}}</p>
+{{end}}
 <p><a href="/articles">Voltar para a lista</a></p>
 {{end}}

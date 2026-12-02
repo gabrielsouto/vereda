@@ -37,6 +37,9 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	mux.Handle("GET /articles/edit/{slug}", edit)
 	mux.Handle("POST /articles/edit/{slug}", edit)
 	mux.HandleFunc("POST /articles/delete/{slug}", web.Post(views, "slug", "/articles", articles.Delete))
+	tagged := web.Render(views, "Articles/tagged", web.Param("tags", articles.Tagged))
+	mux.HandleFunc("GET /articles/tagged", tagged)
+	mux.HandleFunc("GET /articles/tagged/{tags...}", tagged)
 	mux.HandleFunc("GET /articles/{slug}", web.Render(views, "Articles/view", web.Param("slug", articles.View)))
 
 	// Equivale ao CsrfProtectionMiddleware do Application.php. O Go 1.25 traz

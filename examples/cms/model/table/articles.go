@@ -14,10 +14,29 @@ import (
 type ArticlesTable struct {
 	orm.Table[entity.Article]
 	Users orm.BelongsTo[entity.Article]
+	Tags  orm.BelongsToMany[entity.Article, entity.Tag]
+	// TagsTable lê e cria tags ao salvar um artigo, como $this->Tags no Cake.
+	TagsTable orm.Table[entity.Tag]
 }
 
 func (t ArticlesTable) FindBySlug(ctx context.Context, slug string) (entity.Article, error) {
-	return t.Find().Contain(t.Users).OneBy(ctx, "slug", slug)
+	return t.Find().Contain(t.Users, t.Tags).OneBy(ctx, "slug", slug)
+}
+
+// FindTagged segue o find('tagged') do tutorial: os artigos com alguma das tags
+// informadas ou, sem tags, os artigos sem nenhuma.
+func (t ArticlesTable) FindTagged(ctx context.Context, tags []string) ([]entity.Article, error) {
+	q := t.Find().Contain(t.Users, t.Tags).OrderByID()
+	if len(tags) == 0 {
+		q = q.Where(t.Tags.NotMatching())
+	} else {
+		values := make([]any, len(tags))
+		for i, tag := range tags {
+			values[i] = tag
+		}
+		q = q.Where(t.Tags.Matching("title", values...))
+	}
+	return q.All(ctx)
 }
 
 // NewEntity confere os dados da requisição, como newEntity() com validationDefault() no Cake.
@@ -67,42 +86,128 @@ func patch(a *entity.Article, in entity.ArticleInput, create bool) error {
 	default:
 		a.UserID = user.Value
 	}
+	// tag_string é um campo virtual, como no tutorial: só a presença importa.
+	if in.TagString.Present && !in.TagString.Invalid {
+		s := in.TagString.Value
+		a.TagString = &s
+	}
 	return errs.Err()
 }
 
-// Save completa o slug e confere as regras de aplicação antes do INSERT, como
-// beforeRules e buildRules no Cake.
+// Save completa o slug, confere as regras e grava o artigo e as tags numa
+// transação, como beforeRules, buildRules, beforeSave e o save() atômico do Cake.
 func (t ArticlesTable) Save(ctx context.Context, article *entity.Article) error {
 	article.Slug = slug(article.Title)
-	if err := t.checkRules(ctx, *article, true); err != nil {
-		return err
-	}
-	return t.Insert(ctx,
-		orm.Column{Name: "title", Value: article.Title},
-		orm.Column{Name: "slug", Value: article.Slug},
-		orm.Column{Name: "user_id", Value: article.UserID},
-	)
+	return orm.Transaction(ctx, t.DB, func(db orm.Queryer) error {
+		tx := t.withDB(db)
+		if err := tx.checkRules(ctx, *article, true); err != nil {
+			return err
+		}
+		err := tx.Insert(ctx,
+			orm.Column{Name: "title", Value: article.Title},
+			orm.Column{Name: "slug", Value: article.Slug},
+			orm.Column{Name: "user_id", Value: article.UserID},
+		)
+		if err != nil {
+			return err
+		}
+		// O INSERT não devolve o id; a releitura pelo slug, que é único, o traz.
+		saved, err := tx.Find().OneBy(ctx, "slug", article.Slug)
+		if err != nil {
+			return err
+		}
+		article.ID = saved.ID
+		return tx.saveTags(ctx, *article)
+	})
 }
 
 // SaveChanges grava só as colunas que mudaram entre before e after, como o save()
 // do Cake com os campos "dirty". O slug não muda na edição, como no tutorial.
 func (t ArticlesTable) SaveChanges(ctx context.Context, before, after entity.Article) error {
-	if err := t.checkRules(ctx, after, false); err != nil {
-		return err
-	}
-	var changed []orm.Column
-	if after.Title != before.Title {
-		changed = append(changed, orm.Column{Name: "title", Value: after.Title})
-	}
-	if after.UserID != before.UserID {
-		changed = append(changed, orm.Column{Name: "user_id", Value: after.UserID})
-	}
-	return t.UpdateByID(ctx, before.ID, changed...)
+	return orm.Transaction(ctx, t.DB, func(db orm.Queryer) error {
+		tx := t.withDB(db)
+		if err := tx.checkRules(ctx, after, false); err != nil {
+			return err
+		}
+		var changed []orm.Column
+		if after.Title != before.Title {
+			changed = append(changed, orm.Column{Name: "title", Value: after.Title})
+		}
+		if after.UserID != before.UserID {
+			changed = append(changed, orm.Column{Name: "user_id", Value: after.UserID})
+		}
+		if err := tx.UpdateByID(ctx, before.ID, changed...); err != nil {
+			return err
+		}
+		return tx.saveTags(ctx, after)
+	})
 }
 
-// Delete apaga o artigo, como $this->Articles->delete($article).
+// Delete apaga o artigo, como $this->Articles->delete($article). As ligações
+// com tags saem pelo ON DELETE CASCADE de articles_tags.
 func (t ArticlesTable) Delete(ctx context.Context, article entity.Article) error {
 	return t.DeleteByID(ctx, article.ID)
+}
+
+// saveTags segue o _buildTags() do tutorial: separa tag_string por vírgulas,
+// reaproveita as tags que já existem e cria as novas. Só age quando o campo
+// virtual veio na requisição; vazio, ele remove todas as tags do artigo.
+func (t ArticlesTable) saveTags(ctx context.Context, article entity.Article) error {
+	if article.TagString == nil {
+		return nil
+	}
+	var titles []string
+	for _, part := range strings.Split(*article.TagString, ",") {
+		title := strings.TrimSpace(part)
+		if title == "" || containsFold(titles, title) {
+			continue
+		}
+		titles = append(titles, title)
+	}
+	ids := make([]int64, 0, len(titles))
+	if len(titles) > 0 {
+		lowered := make([]any, len(titles))
+		for i, title := range titles {
+			lowered[i] = strings.ToLower(title)
+		}
+		marks := strings.TrimSuffix(strings.Repeat("?, ", len(titles)), ", ")
+		// LOWER dos dois lados: "Go" reaproveita "go" no SQLite e no SQL Server.
+		existing, err := t.TagsTable.Find().
+			Where(orm.Condition{SQL: "LOWER({this}.title) IN (" + marks + ")", Args: lowered}).All(ctx)
+		if err != nil {
+			return err
+		}
+		for _, title := range titles {
+			id, found := int64(0), false
+			for _, tag := range existing {
+				if strings.EqualFold(tag.Title, title) {
+					id, found = tag.ID, true
+					break
+				}
+			}
+			if !found {
+				if err := t.TagsTable.Insert(ctx, orm.Column{Name: "title", Value: title}); err != nil {
+					return err
+				}
+				created, err := t.TagsTable.Find().OneBy(ctx, "title", title)
+				if err != nil {
+					return err
+				}
+				id = created.ID
+			}
+			ids = append(ids, id)
+		}
+	}
+	return t.Tags.Link(ctx, t.DB, article.ID, ids)
+}
+
+func containsFold(list []string, s string) bool {
+	for _, v := range list {
+		if strings.EqualFold(v, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkRules faz o papel de buildRules(): existsIn para o autor e, na criação,
@@ -122,6 +227,13 @@ func (t ArticlesTable) checkRules(ctx context.Context, article entity.Article, c
 		}
 	}
 	return errs.Err()
+}
+
+// withDB devolve a mesma Table ligada a outra conexão, como a transação de Save.
+func (t ArticlesTable) withDB(db orm.Queryer) ArticlesTable {
+	t.Table.DB = db
+	t.TagsTable.DB = db
+	return t
 }
 
 // slug segue substr(strtolower(Text::slug($title)), 0, 191): o tamanho da coluna.
@@ -150,8 +262,20 @@ func NewArticles(db orm.Queryer, dialect orm.Dialect) ArticlesTable {
 			return []any{&a.User.ID, &a.User.Email}
 		},
 	}
+	tags := orm.Projection[entity.Tag]{
+		Name:    "tags",
+		Columns: []string{"id", "title"},
+		Targets: func(t *entity.Tag) []any { return []any{&t.ID, &t.Title} },
+	}
 	return ArticlesTable{
 		Table: orm.Table[entity.Article]{DB: db, Dialect: dialect, Projection: articles},
 		Users: orm.BelongsTo[entity.Article]{ForeignKey: "user_id", Projection: users},
+		Tags: orm.BelongsToMany[entity.Article, entity.Tag]{
+			Through: "articles_tags", ForeignKey: "article_id", TargetForeignKey: "tag_id",
+			Target: tags, Sort: "title",
+			ID:  func(a *entity.Article) int64 { return a.ID },
+			Set: func(a *entity.Article, tags []entity.Tag) { a.Tags = tags },
+		},
+		TagsTable: orm.Table[entity.Tag]{DB: db, Dialect: dialect, Projection: tags},
 	}
 }

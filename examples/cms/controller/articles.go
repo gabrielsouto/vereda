@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"example.org/vereda-cms/model/entity"
 	"example.org/vereda-cms/model/table"
@@ -33,6 +34,25 @@ func (c ArticlesController) Index(ctx context.Context, query url.Values) (Articl
 		return ArticleList{}, web.ErrNotFound
 	}
 	return ArticleList{Articles: page.Items, Paging: page.Paging}, err
+}
+
+// TaggedList é o corpo de /articles/tagged/...: set(compact('articles', 'tags')) no Cake.
+type TaggedList struct {
+	Articles []entity.Article `json:"articles"`
+	Tags     []string         `json:"tags"`
+}
+
+// Tagged segue a action tags() do tutorial: /articles/tagged/go/feira lista os
+// artigos com alguma dessas tags; /articles/tagged lista os artigos sem tags.
+func (c ArticlesController) Tagged(ctx context.Context, path string) (TaggedList, error) {
+	tags := []string{}
+	for _, tag := range strings.Split(path, "/") {
+		if tag != "" {
+			tags = append(tags, tag)
+		}
+	}
+	articles, err := c.Articles.FindTagged(ctx, tags)
+	return TaggedList{Articles: articles, Tags: tags}, err
 }
 
 func (c ArticlesController) View(ctx context.Context, slug string) (entity.Article, error) {
@@ -81,7 +101,11 @@ func (c ArticlesController) LoadEditForm(ctx context.Context, slug string) (Arti
 		return ArticleForm{}, nil, err
 	}
 	users, err := c.Articles.RelatedList(ctx, c.Articles.Users, "email")
-	values := url.Values{"title": {article.Title}, "user_id": {strconv.FormatInt(article.UserID, 10)}}
+	values := url.Values{
+		"title":      {article.Title},
+		"user_id":    {strconv.FormatInt(article.UserID, 10)},
+		"tag_string": {article.TagList()},
+	}
 	return ArticleForm{Article: article, Users: users}, values, err
 }
 

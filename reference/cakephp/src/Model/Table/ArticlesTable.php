@@ -6,6 +6,7 @@ namespace App\Model\Table;
 use ArrayObject;
 use Cake\Datasource\EntityInterface;
 use Cake\Event\EventInterface;
+use Cake\ORM\Query\SelectQuery;
 use Cake\ORM\RulesChecker;
 use Cake\ORM\Table;
 use Cake\Utility\Text;
@@ -17,6 +18,7 @@ class ArticlesTable extends Table
     {
         parent::initialize($config);
         $this->belongsTo('Users')->setForeignKey('user_id')->setJoinType('INNER');
+        $this->belongsToMany('Tags', ['sort' => ['Tags.title' => 'ASC']]);
     }
 
     public function validationDefault(Validator $validator): Validator
@@ -56,5 +58,72 @@ class ArticlesTable extends Table
         if ($entity->isNew() && !$entity->get('slug')) {
             $entity->set('slug', substr(strtolower(Text::slug((string)$entity->get('title'))), 0, 191));
         }
+    }
+
+    /**
+     * O _buildTags() do tutorial, quando tag_string veio na requisição.
+     * Diferente do tutorial, tag_string vazio remove as tags, e "Go" reaproveita "go".
+     */
+    public function beforeSave(EventInterface $event, EntityInterface $entity, ArrayObject $options): void
+    {
+        if ($entity->isDirty('tag_string')) {
+            $entity->set('tags', $this->buildTags((string)$entity->get('tag_string')));
+        }
+    }
+
+    /**
+     * @return array<\App\Model\Entity\Tag>
+     */
+    protected function buildTags(string $tagString): array
+    {
+        $titles = [];
+        foreach (explode(',', $tagString) as $part) {
+            $title = trim($part);
+            $seen = array_map('mb_strtolower', $titles);
+            if ($title === '' || in_array(mb_strtolower($title), $seen, true)) {
+                continue;
+            }
+            $titles[] = $title;
+        }
+        if (!$titles) {
+            return [];
+        }
+
+        $lowered = array_map('mb_strtolower', $titles);
+        $existing = $this->Tags->find()
+            ->where(fn ($exp, $query) => $exp->in($query->func()->lower(['Tags.title' => 'identifier']), $lowered))
+            ->all()
+            ->toList();
+
+        $out = [];
+        foreach ($titles as $title) {
+            $found = null;
+            foreach ($existing as $tag) {
+                if (mb_strtolower($tag->title) === mb_strtolower($title)) {
+                    $found = $tag;
+                    break;
+                }
+            }
+            $out[] = $found ?? $this->Tags->newEntity(['title' => $title]);
+        }
+
+        return $out;
+    }
+
+    /**
+     * O find('tagged') do tutorial: artigos com alguma das tags ou, sem tags,
+     * os artigos sem nenhuma. Usa subconsultas na junção, como a versão Go.
+     */
+    public function findTagged(SelectQuery $query, array $tags = []): SelectQuery
+    {
+        $linked = $this->Tags->junction()->find()->select(['ArticlesTags.article_id']);
+        if (!$tags) {
+            return $query->where(['Articles.id NOT IN' => $linked]);
+        }
+        $linked
+            ->innerJoin(['Tags' => 'tags'], ['Tags.id = ArticlesTags.tag_id'])
+            ->where(['Tags.title IN' => $tags]);
+
+        return $query->where(['Articles.id IN' => $linked]);
     }
 }

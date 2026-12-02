@@ -94,8 +94,8 @@ func (q Query[T]) Paginate(ctx context.Context, req PageRequest) (Page[T], error
 	// Uma página tão alta que o deslocamento não cabe em int já está fora do intervalo.
 	if req.Page-1 <= math.MaxInt/req.Limit {
 		offset := (req.Page - 1) * req.Limit
-		items, err := q.list(ctx, q.table.Dialect.limit(q.statement("")),
-			sql.Named("limit", req.Limit), sql.Named("offset", offset))
+		args := append(append([]any(nil), q.args...), sql.Named("limit", req.Limit), sql.Named("offset", offset))
+		items, err := q.list(ctx, q.table.Dialect.limit(q.statement("")), args...)
 		if err != nil {
 			return page, err
 		}
@@ -126,9 +126,9 @@ func (q Query[T]) Paginate(ctx context.Context, req PageRequest) (Page[T], error
 	return page, nil
 }
 
-// count conta as linhas com o mesmo FROM e JOIN da listagem, sem ORDER BY.
+// count conta as linhas com o mesmo FROM, JOIN e WHERE da listagem, sem ORDER BY.
 func (q Query[T]) count(ctx context.Context) (int, error) {
-	rows, err := q.table.DB.QueryContext(ctx, "SELECT COUNT(*) FROM "+q.from())
+	rows, err := q.table.DB.QueryContext(ctx, "SELECT COUNT(*) FROM "+q.from()+q.whereSQL(""), q.args...)
 	if err != nil {
 		return 0, err
 	}

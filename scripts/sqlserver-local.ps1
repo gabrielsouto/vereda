@@ -52,6 +52,7 @@ IF SUSER_ID('vereda_app') IS NULL CREATE LOGIN vereda_app WITH PASSWORD = '$app'
     $schema = Get-Content -Raw (Join-Path $project 'examples/cms/data/schema.sql')
     $slugMigration = Get-Content -Raw (Join-Path $project 'examples/cms/data/sqlserver/001_article_slug.sql')
     $identityMigration = Get-Content -Raw (Join-Path $project 'examples/cms/data/sqlserver/002_article_identity.sql')
+    $tagsMigration = Get-Content -Raw (Join-Path $project 'examples/cms/data/sqlserver/003_tags.sql')
     $seed = if (!$ListaVazia) { Get-Content -Raw (Join-Path $project 'examples/cms/data/seed.sql') }
     Invoke-LabSql $database @"
 SET XACT_ABORT ON;
@@ -66,9 +67,13 @@ END;
 GO
 $identityMigration
 GO
+$tagsMigration
+GO
 IF USER_ID('vereda_app') IS NULL CREATE USER vereda_app FOR LOGIN vereda_app;
 GRANT SELECT ON dbo.users TO vereda_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.articles TO vereda_app;
+GRANT SELECT, INSERT ON dbo.tags TO vereda_app;
+GRANT SELECT, INSERT, DELETE ON dbo.articles_tags TO vereda_app;
 COMMIT;
 SELECT CAST(SERVERPROPERTY('Edition') AS varchar(80)) AS edition,
        CAST(SERVERPROPERTY('ProductVersion') AS varchar(30)) AS build;

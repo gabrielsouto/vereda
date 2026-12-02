@@ -1,0 +1,19 @@
+{{define "title"}}Artigos por tag{{end}}
+{{define "content"}}
+<h1>Artigos com as tags {{range $i, $t := .Tags}}{{if $i}}, {{end}}{{$t}}{{else}}(nenhuma){{end}}</h1>
+<table>
+    <thead>
+        <tr><th>Título</th><th>Autor</th><th>Tags</th></tr>
+    </thead>
+    <tbody>
+    {{range .Articles}}
+        <tr>
+            <td><a href="/articles/{{.Slug}}">{{.Title}}</a></td>
+            <td>{{.User.Email}}</td>
+            <td>{{.TagList}}</td>
+        </tr>
+    {{end}}
+    </tbody>
+</table>
+<p><a href="/articles">Voltar para a lista</a></p>
+{{end}}

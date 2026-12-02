@@ -1,4 +1,4 @@
-// Package orm carrega entidades com uma associação belongsTo obrigatória e grava linhas novas.
+// Package orm carrega entidades com suas associações, pagina e grava linhas, no estilo das Tables do CakePHP.
 package orm
 
 import (
@@ -47,6 +47,9 @@ type BelongsTo[T any] struct {
 type Query[T any] struct {
 	table     Table[T]
 	related   *BelongsTo[T]
+	many      []loader[T]
+	where     []string
+	args      []any
 	orderByID bool
 }
 
@@ -54,9 +57,42 @@ func (t Table[T]) Find() Query[T] {
 	return Query[T]{table: t}
 }
 
-// Contain seleciona a associação a carregar junto com a entidade.
-func (q Query[T]) Contain(related BelongsTo[T]) Query[T] {
-	q.related = &related
+// Association é uma associação que Contain sabe carregar: BelongsTo entra
+// como JOIN na consulta principal; BelongsToMany, numa consulta extra com IN,
+// como o contain() do Cake faz para cada tipo.
+type Association[T any] interface {
+	containIn(q *Query[T])
+}
+
+func (b BelongsTo[T]) containIn(q *Query[T]) { q.related = &b }
+
+// Contain seleciona as associações a carregar junto com a entidade.
+func (q Query[T]) Contain(assocs ...Association[T]) Query[T] {
+	q.many = append([]loader[T](nil), q.many...)
+	for _, a := range assocs {
+		a.containIn(&q)
+	}
+	return q
+}
+
+// Condition é um trecho de WHERE com parâmetros, criado por Matching e NotMatching.
+// Os ? do SQL viram parâmetros nomeados e {this} vira o nome da tabela da consulta.
+type Condition struct {
+	SQL  string
+	Args []any
+}
+
+// Where acrescenta uma condição à consulta, ligada às demais por AND.
+func (q Query[T]) Where(c Condition) Query[T] {
+	sqlText := strings.ReplaceAll(c.SQL, "{this}", q.table.Name)
+	args := append([]any(nil), q.args...)
+	for _, a := range c.Args {
+		name := fmt.Sprintf("w%d", len(args))
+		sqlText = strings.Replace(sqlText, "?", "@"+name, 1)
+		args = append(args, sql.Named(name, a))
+	}
+	q.where = append(append([]string(nil), q.where...), sqlText)
+	q.args = args
 	return q
 }
 
@@ -81,14 +117,23 @@ func (q Query[T]) statement(column string) string {
 	if r := q.related; r != nil {
 		columns += ", " + r.columnsSQL()
 	}
-	statement := "SELECT " + columns + " FROM " + q.from()
-	if column != "" {
-		statement += " WHERE " + t.Name + "." + column + " = @lookup"
-	}
+	statement := "SELECT " + columns + " FROM " + q.from() + q.whereSQL(column)
 	if q.orderByID {
 		statement += " ORDER BY " + t.Name + ".id ASC"
 	}
 	return statement
+}
+
+// whereSQL junta as condições de Where e, em OneBy, a busca pela coluna.
+func (q Query[T]) whereSQL(column string) string {
+	conds := append([]string(nil), q.where...)
+	if column != "" {
+		conds = append(conds, q.table.Name+"."+column+" = @lookup")
+	}
+	if len(conds) == 0 {
+		return ""
+	}
+	return " WHERE " + strings.Join(conds, " AND ")
 }
 
 var identifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -100,19 +145,15 @@ func (q Query[T]) OneBy(ctx context.Context, column string, value any) (T, error
 	if !identifier.MatchString(column) {
 		return item, fmt.Errorf("orm: coluna inválida %q", column)
 	}
-	rows, err := q.table.DB.QueryContext(ctx, q.statement(column), sql.Named("lookup", value))
+	args := append(append([]any(nil), q.args...), sql.Named("lookup", value))
+	items, err := q.list(ctx, q.statement(column), args...)
 	if err != nil {
 		return item, err
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return item, err
-		}
+	if len(items) == 0 {
 		return item, sql.ErrNoRows
 	}
-	err = q.scan(rows, &item)
-	return item, err
+	return items[0], nil
 }
 
 // Column é um par coluna/valor de uma linha a inserir.
@@ -236,7 +277,7 @@ func (q Query[T]) scan(rows *sql.Rows, item *T) error {
 }
 
 func (q Query[T]) All(ctx context.Context) ([]T, error) {
-	return q.list(ctx, q.statement(""))
+	return q.list(ctx, q.statement(""), q.args...)
 }
 
 func (q Query[T]) list(ctx context.Context, statement string, args ...any) ([]T, error) {
@@ -256,6 +297,12 @@ func (q Query[T]) list(ctx context.Context, statement string, args ...any) ([]T,
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	rows.Close() // libera a conexão antes das consultas das associações
+	for _, l := range q.many {
+		if err := l.load(ctx, q.table.DB, items); err != nil {
+			return nil, err
+		}
 	}
 	return items, nil
 }

@@ -361,6 +361,58 @@ INVALIDOS = [
 ]
 
 
+# Tags de cada artigo fictício (examples/cms/data/*/003_tags.sql), em ordem de título.
+TAGS_FIXTURE = {
+    "primeira-pauta": [{"id": 1, "title": "cakephp"}, {"id": 2, "title": "go"}],
+    "mapa-da-feira": [{"id": 3, "title": "feira"}],
+    "notas-de-campo": [],
+}
+
+RESTAURA_TAGS = """
+DELETE FROM articles_tags WHERE article_id IN (10, 20, 30);
+INSERT INTO articles_tags (article_id, tag_id) VALUES (10, 1), (10, 2), (20, 3);
+DELETE FROM tags WHERE id NOT IN (1, 2, 3);
+"""
+
+
+def comparar_tags(portas):
+    """Listas por tag, tags na criação pela API e na edição pelo formulário, alternando as aplicações."""
+    caminhos = ["/articles/tagged/go", "/articles/tagged/feira/go", "/articles/tagged/inexistente",
+                "/articles/tagged", "/articles/tagged/cakephp"]
+    for caminho in caminhos:
+        respostas = [consultar(porta, caminho) for _, porta in portas]
+        if respostas[0] != respostas[1]:
+            raise SystemExit(f"Lista por tag divergente em {caminho}:" + chr(10) + f"Go {respostas[0]!r}" + chr(10) + f"CakePHP {respostas[1]!r}")
+    comparar_html(portas, [(c, NAVEGADOR, 200) for c in caminhos] + [("/articles/primeira-pauta", NAVEGADOR, 200)])
+    # O formulário se compara pelo conteúdo: o FormHelper acrescenta atributos de validação do navegador.
+    telas = [Navegador(porta).formulario("/articles/edit/primeira-pauta")[0] for _, porta in portas]
+    if telas[0] != telas[1] or ("input", "tag_string", "text", "cakephp, go", False) not in telas[0]:
+        raise SystemExit(f"Formulário com tags divergente: {telas!r}")
+
+    criados = []
+    try:
+        # O Go cria pela API com tags novas e repetidas; o Cake lê igual.
+        corpo = json.dumps({"title": "Ideias para a feira", "user_id": 7, "tag_string": "Go, novas ideias, go, , feira"})
+        artigo, cab = chamar(portas[0][1], status=201, corpo=corpo)
+        slug = cab["Location"].rsplit("/", 1)[1]
+        criados.append(slug)
+        titulos = [t["title"] for t in artigo["tags"]]
+        if titulos != ["feira", "go", "novas ideias"] or consultar(portas[1][1], f"/articles/{slug}") != artigo:
+            raise SystemExit(f"Tags da criação divergentes: {artigo!r}")
+
+        # O Cake edita as tags pelo formulário, inclusive reaproveitando "novas ideias"; o Go lê igual.
+        cake = Navegador(portas[1][1])
+        for tag_string, esperado in [("Novas ideias, cakephp", ["cakephp", "novas ideias"]), ("", [])]:
+            status, _, _ = cake.enviar({"tag_string": tag_string}, caminho=f"/articles/edit/{slug}")
+            lidos = [consultar(porta, f"/articles/{slug}") for _, porta in portas]
+            if status != 302 or lidos[0] != lidos[1] or [t["title"] for t in lidos[0]["tags"]] != esperado:
+                raise SystemExit(f"Edição de tags '{tag_string}': HTTP {status}, {lidos!r}")
+    finally:
+        if criados:
+            sqlcmd_sa("vereda_cms", "DELETE FROM articles WHERE slug IN (" + ", ".join(f"N'{s}'" for s in criados) + ");" + RESTAURA_TAGS)
+    print(f"Go e CakePHP: {len(caminhos)} listas por tag iguais em JSON e HTML; tags criadas e editadas por um aparecem iguais no outro.")
+
+
 def comparar_escrita(portas):
     for caso, corpo, erros in INVALIDOS:
         for nome, porta in portas:
@@ -380,7 +432,7 @@ def comparar_escrita(portas):
             artigo, cabecalhos = chamar(porta, status=201, corpo=corpo)
             criados.append(slug)
             esperado = {"id": artigo.get("id"), "title": titulo, "user_id": autor[0],
-                        "user": {"id": autor[0], "email": autor[1]}}
+                        "user": {"id": autor[0], "email": autor[1]}, "tags": []}
             if not isinstance(artigo.get("id"), int) or artigo["id"] <= 30 or not mesmo_json(artigo, esperado):
                 raise SystemExit(f"{nome}: artigo criado inesperado: {artigo!r}")
             if cabecalhos.get("Location") != f"/articles/{quote(slug)}":
@@ -420,6 +472,8 @@ parser.add_argument("--html", action="store_true",
                     help="Compara também as páginas HTML e a escolha entre HTML e JSON pelo Accept")
 parser.add_argument("--formulario", action="store_true",
                     help="Compara o formulário HTML de criação: erros, CSRF, redirect e Flash; remove os artigos criados")
+parser.add_argument("--tags", action="store_true",
+                    help="Compara tags: listas por tag, tag_string na criação e na edição; restaura os dados ao final")
 parser.add_argument("--crud", action="store_true",
                     help="Compara edição e exclusão pelo navegador; restaura os dados ao final")
 parser.add_argument("--escrita", action="store_true",
@@ -448,7 +502,7 @@ for nome, porta in portas:
         ausente = {"error": "Recurso não encontrado"}
         for slug, artigo in zip(("primeira-pauta", "mapa-da-feira", "notas-de-campo"), esperado):
             detalhe = consultar(porta, f"/articles/{slug}")
-            if not mesmo_json(detalhe, artigo):
+            if not mesmo_json(detalhe, {**artigo, "tags": TAGS_FIXTURE[slug]}):
                 raise SystemExit(f"{nome}: artigo inesperado em {slug}: {detalhe!r}")
         slug_ausente = "primeira-pauta" if args.vazia else "artigo-inexistente"
         if consultar(porta, f"/articles/{slug_ausente}", 404) != ausente:
@@ -476,6 +530,11 @@ if args.formulario:
     if args.vazia:
         raise SystemExit("--formulario usa os autores de vereda_cms; rode sem --vazia.")
     comparar_formulario(portas)
+
+if args.tags:
+    if args.vazia:
+        raise SystemExit("--tags usa os artigos de vereda_cms; rode sem --vazia.")
+    comparar_tags(portas)
 
 if args.crud:
     if args.vazia:

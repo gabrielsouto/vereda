@@ -344,18 +344,46 @@ O `web.Form` ganhou o campo `Param`. A mesma estrutura atende a criação (`/art
 - **Exclusão cruzada.** Cada aplicação exclui um artigo criado pela API da outra e mostra o Flash. O artigo passa a dar `404` nas duas.
 - **Recusas.** As duas respondem `405` a um `GET` na exclusão, `404` a um slug inexistente (na edição e na exclusão) e `403` a uma exclusão vinda de outro site.
 
+## Tags: a segunda tabela, com belongsToMany
+
+Os artigos ganharam tags, como no capítulo de tags e usuários do tutorial. São duas tabelas: `tags` (`id`, `title` único) e a junção `articles_tags`, com `ON DELETE CASCADE` dos dois lados. Nos dados fictícios, "Primeira pauta" tem `cakephp` e `go`, "Mapa da feira" tem `feira` e "Notas de campo" não tem tags.
+
+| CakePHP 5.4.5 | Vereda |
+| --- | --- |
+| `$this->belongsToMany('Tags', ['sort' => ['Tags.title' => 'ASC']])` | `orm.BelongsToMany[entity.Article, entity.Tag]{Through: "articles_tags", ForeignKey: "article_id", TargetForeignKey: "tag_id", Sort: "title", ...}` |
+| `contain(['Users', 'Tags'])`: `JOIN` para Users e uma segunda consulta com `IN` para Tags | `Contain(t.Users, t.Tags)`: o mesmo par de consultas. `BelongsTo` entra como `JOIN` e `BelongsToMany` como consulta extra |
+| campo virtual `tag_string`, com `_getTagString()` e `$_accessible` | `TagString` em `ArticleInput` e `Article.TagList()` |
+| `beforeSave` com `_buildTags()`, e o `save()` grava a junção na estratégia `replace` | `saveTags` e `BelongsToMany.Link`, que apaga as ligações que saíram e insere as novas |
+| `save()` atômico | `orm.Transaction`: o artigo, as tags novas e as ligações entram numa transação |
+| `find('tagged', tags: $tags)` e a rota `/articles/tagged/*` | `FindTagged` com `Matching("title", ...)` ou `NotMatching()`, e a rota `GET /articles/tagged/{tags...}` |
+
+No JSON, `GET /articles/{slug}` e a criação pela API trazem `"tags": [...]`. A lista paginada não carrega tags, como no Cake sem `contain('Tags')`. No Go, o campo usa `json:"tags,omitzero"`: fica fora quando as tags não foram carregadas e sai como `[]` quando foram carregadas sem itens. No Cake, a `Entity` `Tag` esconde o `_joinData` com `$_hidden`.
+
+**Duas correções em relação ao tutorial, nas duas versões.**
+- **`tag_string` vazio remove as tags.** No tutorial, `if ($entity->tag_string)` ignora a string vazia, e não havia como tirar todas as tags de um artigo. Aqui vale a presença do campo: o Cake confere `isDirty('tag_string')` e o Go, `TagString != nil`. Quando o campo não vem, as tags ficam como estão.
+- **"Go" reaproveita a tag "go".** O tutorial compara títulos com diferença de maiúsculas. No SQL Server, com colação que não diferencia maiúsculas, isso tentaria criar "Go" ao lado de "go" e o índice único daria `500`. As duas versões buscam com `LOWER(title)` e comparam sem diferenciar maiúsculas.
+
+**Migrações por banco.** As tags entraram como `data/sqlite/003_tags.sql`, que o `demoDB` aplica em ordem de nome depois do esquema, e `data/sqlserver/003_tags.sql`, que cria as tabelas com `IDENTITY`. As duas gravam as mesmas tags fictícias. O script de preparação também concede a `vereda_app` as permissões de leitura e escrita nas tabelas novas.
+
+**O Cake precisou de `ArticlesTagsTable`.** O esqueleto desliga as classes de Table genéricas (`allowFallbackClass(false)`), e a tabela de junção precisa de uma classe própria, mesmo vazia.
+
+**A comparação, com `--tags`.**
+- **Listas por tag.** Cinco listas deram o mesmo JSON e o mesmo HTML nas duas versões: uma tag, duas tags, uma tag inexistente, a lista sem tags e uma tag isolada. O artigo com tags e o formulário de edição preenchido também saíram iguais.
+- **Criação pela API.** O Go criou um artigo com `"Go, novas ideias, go, , feira"`, e as duas aplicações leram as tags `feira`, `go` e `novas ideias`.
+- **Edição pelo formulário.** O Cake trocou essas tags duas vezes, por `"Novas ideias, cakephp"` e depois por `""`. O Go leu o mesmo resultado nas duas vezes.
+
 ## Onde editar
 
 | Parte | Responsabilidade |
 | --- | --- |
-| [Framework ORM](orm/table.go) e [paginação](orm/paginate.go) | Construir o SELECT, carregar cada linha na entidade tipada, paginar, inserir linhas e consultar existência para as regras. |
+| [Framework ORM](orm/table.go), [paginação](orm/paginate.go) e [belongsToMany](orm/belongs_to_many.go) | Construir o SELECT, carregar cada linha na entidade tipada, paginar, inserir linhas e consultar existência para as regras. |
 | [Framework HTTP](web/json.go) | Passar o contexto e a query string da requisição à action, decodificar o corpo JSON e escrever a resposta com o status certo. |
 | [Framework de validação](validation/validation.go) | Guardar erros no formato do Cake e registrar presença, `null` e tipo de cada campo de entrada. |
 | [Framework de texto](text/slug.go) | Gerar slugs como `Text::slug()`. |
 | [Rotas do CMS](examples/cms/routes.go) e [controller](examples/cms/controller/articles.go) | Ligar o caminho à action e escolher a leitura. |
 | [Table do CMS](examples/cms/model/table/articles.go) e [entidades](examples/cms/model/entity/article.go) | Declarar a associação, mapear cada coluna e escrever validação, regras e slug. Regras de consulta próprias dos artigos também pertencem à Table. |
 | [Esquema](examples/cms/data/schema.sql) e [dados](examples/cms/data/seed.sql) | Reproduzir as duas tabelas, os índices e a massa fictícia. |
-| [Migração do slug](examples/cms/data/sqlserver/001_article_slug.sql) e [migração do IDENTITY](examples/cms/data/sqlserver/002_article_identity.sql) | Atualizar bancos SQL Server do laboratório criados antes da coluna `slug` e da chave gerada pelo banco. |
+| [Migrações do SQL Server](examples/cms/data/sqlserver) e [do SQLite](examples/cms/data/sqlite) | Atualizar os bancos do laboratório: slug, chave gerada pelo banco e tags. |
 | [Framework de views](view/view.go) e [Paginator](view/paginator.go) | Combinar layout e templates e gerar os links de página como o `PaginatorHelper`. |
 | [Negociação de conteúdo](web/negotiation.go) | Escolher HTML ou JSON pelo cabeçalho `Accept`. |
 | [Formulário](web/form.go), [Flash](web/flash.go) e [helper de formulário](view/form.go) | Atender GET/POST de uma tela de formulário, guardar a mensagem para a próxima página e gerar os campos como o `FormHelper`. |
@@ -418,7 +446,7 @@ $dll = "$env:LOCALAPPDATA/Vereda/php-drivers512/Windows/php_pdo_sqlsrv_82_ts_x64
 Com as duas aplicações em execução, rode na raiz:
 
 ```powershell
-python scripts/comparar-artigos.py --detalhe --html --escrita --formulario --crud
+python scripts/comparar-artigos.py --detalhe --html --escrita --formulario --crud --tags
 ```
 
 Com `--escrita`, o comparador envia sete corpos inválidos às duas aplicações e exige o mesmo `422` com os mesmos erros. Depois, cada aplicação cria um artigo. A outra lê esse artigo pelo slug e recusa o mesmo título com `_isUnique`. Ao final, o comparador apaga os dois artigos como `sa`, pelo `docker exec`, e o banco volta aos três artigos fictícios.

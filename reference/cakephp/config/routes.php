@@ -11,6 +11,7 @@ return function (RouteBuilder $routes): void {
         $builder->post('/articles', 'Articles::add');
         $builder->connect('/articles/add', 'Articles::add')->setMethods(['GET', 'POST']);
         $builder->connect('/articles/edit/{slug}', 'Articles::edit')->setPass(['slug'])->setMethods(['GET', 'POST', 'PUT']);
+        $builder->connect('/articles/tagged/*', 'Articles::tags')->setMethods(['GET']);
         $builder->connect('/articles/delete/{slug}', 'Articles::delete')->setPass(['slug'])->setMethods(['POST', 'DELETE']);
         $builder->get('/articles/{slug}', 'Articles::view')->setPass(['slug']);
         $builder->connect('/', ['controller' => 'Pages', 'action' => 'display', 'home']);

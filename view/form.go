@@ -31,7 +31,18 @@ func formHelper(d FormData) Form { return Form{data: d} }
 func domID(field string) string { return strings.ReplaceAll(field, "_", "-") }
 
 func (f Form) wrap(kind, field, label, control string) template.HTML {
-	class := "input " + kind + " required"
+	return f.wrapClass("input "+kind+" required", field, label, control)
+}
+
+// Input equivale a $this->Form->control($field, ['label' => $label]) num campo de
+// texto opcional, como um campo virtual sem coluna no banco (tag_string).
+func (f Form) Input(field, label string) template.HTML {
+	id := esc(domID(field))
+	control := `<input type="text" name="` + esc(field) + `" id="` + id + `" value="` + esc(f.data.Values.Get(field)) + `"` + f.errorClass(field) + `>`
+	return f.wrapClass("input text", field, label, control)
+}
+
+func (f Form) wrapClass(class, field, label, control string) template.HTML {
 	msg := f.firstError(field)
 	if msg != "" {
 		class += " error"

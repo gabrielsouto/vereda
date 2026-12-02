@@ -33,7 +33,7 @@ func TestArticlesHTML(t *testing.T) {
 		}},
 		{"artigo", "/articles/mapa-da-feira", 200, []string{
 			`<title>Mapa da feira · CMS</title>`,
-			`<h1>Mapa da feira</h1> <p>Por rui@example.org</p> <p><a href="/articles">Voltar para a lista</a></p>`,
+			`<h1>Mapa da feira</h1> <p>Por rui@example.org</p> <p>Tags: <a href="/articles/tagged/feira">feira</a></p> <p><a href="/articles">Voltar para a lista</a></p>`,
 		}},
 		{"artigo inexistente", "/articles/sem-artigo", 404, []string{
 			`<title>Recurso não encontrado · CMS</title>`, `<h1>Recurso não encontrado</h1>`,

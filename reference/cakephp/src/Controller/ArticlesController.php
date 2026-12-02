@@ -50,10 +50,24 @@ class ArticlesController extends AppController
         $this->viewBuilder()->setOption('serialize', ['articles', 'paging']);
     }
 
+    /**
+     * A action tags() do tutorial: /articles/tagged/go/feira.
+     */
+    public function tags(string ...$tags): void
+    {
+        $articles = $this->Articles->find('tagged', tags: $tags)
+            ->contain(['Users', 'Tags'])
+            ->select(self::FIELDS)
+            ->orderBy(['Articles.id' => 'ASC'])
+            ->all();
+        $this->set(compact('articles', 'tags'));
+        $this->viewBuilder()->setOption('serialize', ['articles', 'tags']);
+    }
+
     public function view(string $slug): void
     {
         $article = $this->Articles->findBySlug($slug)
-            ->contain(['Users'])
+            ->contain(['Users', 'Tags'])
             ->select(self::FIELDS)
             ->first();
 
@@ -88,7 +102,7 @@ class ArticlesController extends AppController
                 }
                 // Relê com o autor, na mesma forma de view().
                 $saved = $this->Articles->findBySlug($article->slug)
-                    ->contain(['Users'])
+                    ->contain(['Users', 'Tags'])
                     ->select(self::FIELDS)
                     ->firstOrFail();
                 $this->setResponse($this->getResponse()
@@ -122,7 +136,7 @@ class ArticlesController extends AppController
      */
     public function edit(string $slug): ?Response
     {
-        $article = $this->Articles->findBySlug($slug)->firstOrFail();
+        $article = $this->Articles->findBySlug($slug)->contain(['Tags'])->firstOrFail();
         if ($this->request->is(['post', 'put'])) {
             $this->Articles->patchEntity($article, $this->request->getData());
             if ($this->Articles->save($article)) {

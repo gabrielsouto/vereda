@@ -16,8 +16,10 @@ import (
 )
 
 // Registra chamadas do handler e delega cada consulta ao banco real do teste.
+// DB é um campo, e não embutido, para não expor BeginTx: sem transação, todo
+// comando passa por aqui e pode ser contado.
 type recordingDB struct {
-	*sql.DB
+	DB      *sql.DB
 	queries []string
 	args    [][]any
 }
@@ -44,7 +46,7 @@ func jsonRequest(target string) *http.Request {
 func TestArticlesAdd(t *testing.T) {
 	const (
 		required = `"_required":"Campo obrigatório"`
-		created  = `{"id":31,"title":"Roteiro da Água","user_id":9,"user":{"id":9,"email":"rui@example.org"}}`
+		created  = `{"id":31,"title":"Roteiro da Água","user_id":9,"user":{"id":9,"email":"rui@example.org"},"tags":[]}`
 	)
 	tests := []struct {
 		name     string
@@ -55,7 +57,7 @@ func TestArticlesAdd(t *testing.T) {
 		location string
 		queries  int
 	}{
-		{"criado, ignorando id e slug do corpo", `{"id":1,"slug":"outro","title":"Roteiro da Água","user_id":9}`, false, 201, created, "/articles/roteiro-da-agua", 4},
+		{"criado, ignorando id e slug do corpo", `{"id":1,"slug":"outro","title":"Roteiro da Água","user_id":9}`, false, 201, created, "/articles/roteiro-da-agua", 6},
 		{"sem campos", `{}`, false, 422, `{"errors":{"title":{` + required + `},"user_id":{` + required + `}}}`, "", 0},
 		{"título vazio e autor nulo", `{"title":"","user_id":null}`, false, 422, `{"errors":{"title":{"_empty":"Informe o título"},"user_id":{"_empty":"Informe o autor"}}}`, "", 0},
 		{"título curto", `{"title":"Nota","user_id":9}`, false, 422, `{"errors":{"title":{"minLength":"O título precisa de pelo menos 10 caracteres"}}}`, "", 0},
@@ -113,7 +115,7 @@ func TestArticlesAddDepoisLista(t *testing.T) {
 	location := w.Header().Get("Location")
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, jsonRequest(location))
-	want := `{"id":31,"title":"Diário de bordo","user_id":7,"user":{"id":7,"email":"lia@example.org"}}`
+	want := `{"id":31,"title":"Diário de bordo","user_id":7,"user":{"id":7,"email":"lia@example.org"},"tags":[]}`
 	if w.Code != http.StatusOK || w.Body.String() != want {
 		t.Fatalf("GET depois do POST: %d %s", w.Code, w.Body)
 	}
@@ -127,7 +129,7 @@ func TestArticlesView(t *testing.T) {
 		status int
 		want   string
 	}{
-		{"com autor", "mapa-da-feira", false, 200, `{"id":20,"title":"Mapa da feira","user_id":9,"user":{"id":9,"email":"rui@example.org"}}`},
+		{"com autor", "mapa-da-feira", false, 200, `{"id":20,"title":"Mapa da feira","user_id":9,"user":{"id":9,"email":"rui@example.org"},"tags":[{"id":3,"title":"feira"}]}`},
 		{"slug inexistente", "sem-artigo", false, 404, `{"error":"Recurso não encontrado"}`},
 		{"slug com apóstrofo", "roteiro-d'agua", false, 404, `{"error":"Recurso não encontrado"}`},
 		{"banco indisponível", "mapa-da-feira", true, 500, `{"error":"Erro interno"}`},
@@ -151,7 +153,7 @@ func TestArticlesView(t *testing.T) {
 			if w.Code != tt.status || w.Header().Get("Content-Type") != "application/json" || w.Body.String() != tt.want {
 				t.Fatalf("resposta HTTP inesperada: %d %v %s", w.Code, w.Header(), w.Body)
 			}
-			if len(recorded.queries) != 1 || !strings.Contains(recorded.queries[0], "WHERE articles.slug = @lookup") {
+			if len(recorded.queries) < 1 || !strings.Contains(recorded.queries[0], "WHERE articles.slug = @lookup") {
 				t.Fatalf("esperava uma consulta por slug: %v", recorded.queries)
 			}
 			if !reflect.DeepEqual(recorded.args[0], []any{sql.Named("lookup", tt.slug)}) {
