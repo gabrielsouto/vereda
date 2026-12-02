@@ -9,13 +9,17 @@ $this->assign('title', 'Artigos');
 <p><?= $this->Html->link('Novo artigo', ['action' => 'add']) ?></p>
 <table>
     <thead>
-        <tr><th>Título</th><th>Autor</th></tr>
+        <tr><th>Título</th><th>Autor</th><th>Ações</th></tr>
     </thead>
     <tbody>
     <?php foreach ($articles as $article): ?>
         <tr>
             <td><?= $this->Html->link($article->title, ['action' => 'view', $article->slug]) ?></td>
             <td><?= h($article->user->email) ?></td>
+            <td>
+                <?= $this->Html->link('Editar', ['action' => 'edit', $article->slug]) ?>
+                <?= $this->Form->create(null, ['url' => ['action' => 'delete', $article->slug]]) ?><?= $this->Form->button('Excluir', ['onclick' => "return confirm('Excluir este artigo?')"]) ?><?= $this->Form->end() ?>
+            </td>
         </tr>
     <?php endforeach; ?>
     </tbody>

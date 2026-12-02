@@ -117,6 +117,44 @@ class ArticlesController extends AppController
         return null;
     }
 
+    /**
+     * O edit() do tutorial: o slug não muda na edição.
+     */
+    public function edit(string $slug): ?Response
+    {
+        $article = $this->Articles->findBySlug($slug)->firstOrFail();
+        if ($this->request->is(['post', 'put'])) {
+            $this->Articles->patchEntity($article, $this->request->getData());
+            if ($this->Articles->save($article)) {
+                $this->Flash->success('Artigo atualizado.');
+
+                return $this->redirect(['action' => 'index']);
+            }
+            $this->Flash->error('Não foi possível atualizar o artigo.');
+        }
+
+        $users = $this->Articles->Users->find('list', keyField: 'id', valueField: 'email')
+            ->orderBy(['Users.email' => 'ASC'])
+            ->all();
+        $this->set(compact('article', 'users'));
+
+        return null;
+    }
+
+    /**
+     * O delete() do tutorial: só POST ou DELETE, Flash e volta para a lista.
+     */
+    public function delete(string $slug): ?Response
+    {
+        $this->request->allowMethod(['post', 'delete']);
+        $article = $this->Articles->findBySlug($slug)->firstOrFail();
+        if ($this->Articles->delete($article)) {
+            $this->Flash->success('O artigo ' . $article->title . ' foi excluído.');
+        }
+
+        return $this->redirect(['action' => 'index']);
+    }
+
     private function isJsonBody(): bool
     {
         return str_starts_with(strtolower($this->request->getHeaderLine('Content-Type')), 'application/json');

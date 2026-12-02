@@ -141,6 +141,40 @@ func (t Table[T]) Insert(ctx context.Context, columns ...Column) error {
 	return err
 }
 
+// UpdateByID grava as colunas indicadas na linha de id informado:
+// UPDATE articles SET title = @title WHERE articles.id = @pk.
+// Como o save() do Cake, só as colunas alteradas devem ser passadas; sem colunas, não há comando.
+func (t Table[T]) UpdateByID(ctx context.Context, id any, columns ...Column) error {
+	if len(columns) == 0 {
+		return nil
+	}
+	sets := make([]string, len(columns))
+	args := make([]any, 0, len(columns)+1)
+	for i, c := range columns {
+		if !identifier.MatchString(c.Name) || c.Name == "pk" {
+			return fmt.Errorf("orm: coluna inválida %q", c.Name)
+		}
+		sets[i] = c.Name + " = @" + c.Name
+		args = append(args, sql.Named(c.Name, c.Value))
+	}
+	args = append(args, sql.Named("pk", id))
+	_, err := t.DB.ExecContext(ctx, "UPDATE "+t.Name+" SET "+strings.Join(sets, ", ")+" WHERE "+t.Name+".id = @pk", args...)
+	return err
+}
+
+// DeleteByID apaga a linha de id informado, como o delete() do Cake.
+// Devolve sql.ErrNoRows quando nenhuma linha foi apagada.
+func (t Table[T]) DeleteByID(ctx context.Context, id any) error {
+	res, err := t.DB.ExecContext(ctx, "DELETE FROM "+t.Name+" WHERE "+t.Name+".id = @pk", sql.Named("pk", id))
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
 // ExistsBy informa se alguma linha tem o valor na coluna, como o isUnique() do Cake precisa.
 func (t Table[T]) ExistsBy(ctx context.Context, column string, value any) (bool, error) {
 	return t.exists(ctx, t.Name, column, value)

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/url"
+	"strconv"
 
 	"example.org/vereda-cms/model/entity"
 	"example.org/vereda-cms/model/table"
@@ -55,15 +56,58 @@ func (c ArticlesController) Add(ctx context.Context, in entity.ArticleInput) (en
 	return c.Articles.FindBySlug(ctx, article.Slug)
 }
 
-// AddForm traz os dados da tela de criação, como o $this->set('users', ...) do add() no Cake.
-type AddForm struct {
-	Users []orm.Option
+// ArticleForm traz os dados das telas de criação e edição, como o
+// $this->set(compact('article', 'users')) do add() e do edit() no Cake.
+type ArticleForm struct {
+	Article entity.Article
+	Users   []orm.Option
 }
 
 // LoadAddForm lista os autores do <select>, como find('list') em Users, ordenado pelo e-mail.
-func (c ArticlesController) LoadAddForm(ctx context.Context) (AddForm, error) {
+func (c ArticlesController) LoadAddForm(ctx context.Context, _ string) (ArticleForm, url.Values, error) {
 	users, err := c.Articles.RelatedList(ctx, c.Articles.Users, "email")
-	return AddForm{Users: users}, err
+	return ArticleForm{Users: users}, nil, err
+}
+
+// SaveAdd liga o formulário de criação à action Add da API.
+func (c ArticlesController) SaveAdd(ctx context.Context, _ string, in entity.ArticleInput) (entity.Article, error) {
+	return c.Add(ctx, in)
+}
+
+// LoadEditForm busca o artigo pelo slug e preenche o formulário com os valores atuais.
+func (c ArticlesController) LoadEditForm(ctx context.Context, slug string) (ArticleForm, url.Values, error) {
+	article, err := c.View(ctx, slug)
+	if err != nil {
+		return ArticleForm{}, nil, err
+	}
+	users, err := c.Articles.RelatedList(ctx, c.Articles.Users, "email")
+	values := url.Values{"title": {article.Title}, "user_id": {strconv.FormatInt(article.UserID, 10)}}
+	return ArticleForm{Article: article, Users: users}, values, err
+}
+
+// Edit segue o edit() do tutorial: findBySlug, patchEntity e save.
+func (c ArticlesController) Edit(ctx context.Context, slug string, in entity.ArticleInput) (entity.Article, error) {
+	article, err := c.View(ctx, slug)
+	if err != nil {
+		return article, err
+	}
+	patched, err := c.Articles.PatchEntity(article, in)
+	if err != nil {
+		return patched, err
+	}
+	return patched, c.Articles.SaveChanges(ctx, article, patched)
+}
+
+// Delete segue o delete() do tutorial e devolve a mensagem do Flash.
+func (c ArticlesController) Delete(ctx context.Context, slug string) (string, error) {
+	article, err := c.View(ctx, slug)
+	if err != nil {
+		return "", err
+	}
+	if err := c.Articles.Delete(ctx, article); err != nil {
+		return "", err
+	}
+	return "O artigo " + article.Title + " foi excluído.", nil
 }
 
 // Location aponta para a URL do artigo criado.

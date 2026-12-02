@@ -321,6 +321,29 @@ O erro de slug repetido não tem campo próprio na tela, porque o slug é calcul
 - **Outro site.** Um `POST` com `Sec-Fetch-Site: cross-site` recebeu `403` nas duas.
 - **Envio válido.** Respondeu `302`, a lista seguinte mostrou o Flash uma vez, e as duas listas tiveram o mesmo HTML.
 
+## Editar e excluir
+
+Com `edit` e `delete`, o CMS tem o CRUD completo do tutorial. A lista mostra, em cada linha, o link "Editar" e o botão "Excluir", que pede confirmação.
+
+| CakePHP 5.4.5 | Vereda |
+| --- | --- |
+| `edit($slug)`: `findBySlug()->firstOrFail()`, `patchEntity()` e `save()` | `Edit(ctx, slug, in)`: `FindBySlug`, `PatchEntity` e `SaveChanges` |
+| `patchEntity()` mantém os campos que não vieram, porque `requirePresence('title', 'create')` só vale na criação | `PatchEntity` mantém os campos ausentes. A validação é a mesma de `NewEntity`, sem a obrigatoriedade |
+| `save()` grava só os campos alterados (*dirty*) | `SaveChanges(ctx, antes, depois)` compara as duas versões e passa a `UpdateByID` só as colunas que mudaram |
+| `isUnique(['slug'])` só confere campos alterados; o slug não muda na edição | `checkRules` confere o slug só na criação |
+| `delete($slug)` com `allowMethod(['post', 'delete'])` | rota `POST /articles/delete/{slug}`; um `GET` recebe `405` do `ServeMux` |
+| `$this->Flash->success('O artigo ... foi excluído.')` e `redirect()` | `web.Post` executa a action, grava o Flash com a mensagem devolvida e redireciona |
+
+O `web.Form` ganhou o campo `Param`. A mesma estrutura atende a criação (`/articles/add`) e a edição (`/articles/edit/{slug}`). Na edição, o `Load` devolve os valores atuais do artigo, e um slug inexistente vira `404`.
+
+**Como no tutorial, o slug não muda quando o título é editado.** Isso mantém os links antigos válidos. A contrapartida é que o slug pode deixar de corresponder ao título.
+
+**A comparação, com `--crud`.**
+- **Formulário.** A tela de edição e o erro de um título curto saíram iguais nas duas versões.
+- **Edição cruzada.** O Go edita um artigo e as duas aplicações leem o mesmo JSON. Depois o Cake desfaz a edição e as duas leem de novo.
+- **Exclusão cruzada.** Cada aplicação exclui um artigo criado pela API da outra e mostra o Flash. O artigo passa a dar `404` nas duas.
+- **Recusas.** As duas respondem `405` a um `GET` na exclusão, `404` a um slug inexistente (na edição e na exclusão) e `403` a uma exclusão vinda de outro site.
+
 ## Onde editar
 
 | Parte | Responsabilidade |
@@ -395,7 +418,7 @@ $dll = "$env:LOCALAPPDATA/Vereda/php-drivers512/Windows/php_pdo_sqlsrv_82_ts_x64
 Com as duas aplicações em execução, rode na raiz:
 
 ```powershell
-python scripts/comparar-artigos.py --detalhe --html --escrita --formulario
+python scripts/comparar-artigos.py --detalhe --html --escrita --formulario --crud
 ```
 
 Com `--escrita`, o comparador envia sete corpos inválidos às duas aplicações e exige o mesmo `422` com os mesmos erros. Depois, cada aplicação cria um artigo. A outra lê esse artigo pelo slug e recusa o mesmo título com `_isUnique`. Ao final, o comparador apaga os dois artigos como `sa`, pelo `docker exec`, e o banco volta aos três artigos fictícios.

@@ -148,3 +148,95 @@ func TestAddFormRecusaOutroSite(t *testing.T) {
 		t.Fatalf("nada deveria ser gravado: %d %v", n, err)
 	}
 }
+
+func postTo(h http.Handler, path string, values url.Values) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(values.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
+}
+
+func TestEditForm(t *testing.T) {
+	db, h := newForm(t)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/articles/edit/mapa-da-feira", nil))
+	mustContain(t, normalize(w.Body.String()),
+		`<form method="post" accept-charset="utf-8" action="/articles/edit/mapa-da-feira">`,
+		`value="Mapa da feira">`,
+		`<option value="9" selected="selected">rui@example.org</option>`,
+	)
+
+	// Erro de validação: volta o valor digitado, sem gravar.
+	w = postTo(h, "/articles/edit/mapa-da-feira", url.Values{"title": {"Curto"}, "user_id": {"9"}})
+	mustContain(t, normalize(w.Body.String()),
+		`Não foi possível atualizar o artigo.`, `value="Curto" class="form-error">`,
+		`<div class="error-message" id="title-error">O título precisa de pelo menos 10 caracteres</div>`)
+
+	// Edição válida: grava título e autor; o slug não muda, como no tutorial.
+	w = postTo(h, "/articles/edit/mapa-da-feira", url.Values{"title": {"Mapa da feira de sábado"}, "user_id": {"7"}})
+	if w.Code != http.StatusFound || w.Header().Get("Location") != "/articles" {
+		t.Fatalf("edição válida: %d %v", w.Code, w.Header())
+	}
+	var title, slug string
+	var user int64
+	if err := db.QueryRowContext(t.Context(), "SELECT title, slug, user_id FROM articles WHERE id = 20").Scan(&title, &slug, &user); err != nil ||
+		title != "Mapa da feira de sábado" || slug != "mapa-da-feira" || user != 7 {
+		t.Fatalf("edição não gravada: %q %q %d %v", title, slug, user, err)
+	}
+
+	// Só o título enviado: o autor fica como estava (patchEntity).
+	w = postTo(h, "/articles/edit/mapa-da-feira", url.Values{"title": {"Mapa da feira de domingo"}})
+	if w.Code != http.StatusFound {
+		t.Fatalf("edição parcial: %d", w.Code)
+	}
+	if err := db.QueryRowContext(t.Context(), "SELECT user_id FROM articles WHERE id = 20").Scan(&user); err != nil || user != 7 {
+		t.Fatalf("o autor deveria continuar 7: %d %v", user, err)
+	}
+
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/articles/edit/sem-artigo", nil))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("edição de artigo inexistente: %d", w.Code)
+	}
+}
+
+func TestDelete(t *testing.T) {
+	db, h := newForm(t)
+	w := postTo(h, "/articles/delete/notas-de-campo", nil)
+	if w.Code != http.StatusFound || w.Header().Get("Location") != "/articles" {
+		t.Fatalf("exclusão: %d %v", w.Code, w.Header())
+	}
+	req := httptest.NewRequest(http.MethodGet, "/articles", nil)
+	for _, c := range w.Result().Cookies() {
+		req.AddCookie(c)
+	}
+	next := httptest.NewRecorder()
+	h.ServeHTTP(next, req)
+	body := normalize(next.Body.String())
+	mustContain(t, body, `O artigo Notas de campo foi excluído.`)
+	if strings.Contains(body, "notas-de-campo") {
+		t.Fatalf("o artigo continua na lista:\n%s", body)
+	}
+
+	for _, tt := range []struct {
+		method, path string
+		status       int
+	}{
+		{http.MethodPost, "/articles/delete/notas-de-campo", http.StatusNotFound},
+		{http.MethodGet, "/articles/delete/primeira-pauta", http.StatusMethodNotAllowed},
+	} {
+		req := httptest.NewRequest(tt.method, tt.path, nil)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != tt.status {
+			t.Fatalf("%s %s: %d, esperava %d", tt.method, tt.path, w.Code, tt.status)
+		}
+	}
+	var n int
+	if err := db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM articles").Scan(&n); err != nil || n != 2 {
+		t.Fatalf("esperava 2 artigos: %d %v", n, err)
+	}
+}

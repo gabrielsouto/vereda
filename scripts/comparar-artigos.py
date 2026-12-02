@@ -40,19 +40,30 @@ class Tokens(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.saida = []
+        self._oculto = False
 
     def handle_decl(self, decl):
         self.saida.append(("decl", decl.lower()))
 
     def handle_starttag(self, tag, attrs):
+        # O FormHelper põe o token CSRF numa <div hidden> que o Go não precisa.
+        if tag == "div" and any(nome == "hidden" for nome, _ in attrs):
+            self._oculto = True
+            return
+        if self._oculto:
+            return
         self.saida.append(("abre", tag, tuple(sorted(attrs))))
 
     def handle_endtag(self, tag):
+        if self._oculto:
+            if tag == "div":
+                self._oculto = False
+            return
         self.saida.append(("fecha", tag))
 
     def handle_data(self, data):
         texto = " ".join(data.split())
-        if texto:
+        if texto and not self._oculto:
             self.saida.append(("texto", texto))
 
 
@@ -173,19 +184,20 @@ class Navegador:
         with resposta:
             return resposta.status, resposta.headers, resposta.read().decode("utf-8")
 
-    def formulario(self):
-        """GET /articles/add; devolve os itens do formulário e o token CSRF, se houver."""
-        status, _, corpo = self.pedir("/articles/add")
+    def formulario(self, caminho="/articles/add"):
+        """GET na tela; devolve os itens do formulário e o token CSRF, se houver."""
+        status, _, corpo = self.pedir(caminho)
         if status != 200:
-            raise SystemExit(f"GET /articles/add na porta {self.porta}: HTTP {status}")
+            raise SystemExit(f"GET {caminho} na porta {self.porta}: HTTP {status}")
         token = re.search(r'name="_csrfToken"[^>]*value="([^"]+)"', corpo)
         return itens(corpo), (token.group(1) if token else None)
 
-    def enviar(self, campos, site="same-origin"):
-        _, token = self.formulario()
+    def enviar(self, campos, site="same-origin", caminho="/articles/add", tela=None):
+        """Abre a tela (para obter o token do Cake) e envia o formulário para caminho."""
+        _, token = self.formulario(tela or caminho)
         if token and site == "same-origin":
             campos = {**campos, "_csrfToken": token}
-        return self.pedir("/articles/add", campos, site)
+        return self.pedir(caminho, campos, site)
 
 
 def itens(corpo):
@@ -252,6 +264,68 @@ def comparar_formulario(portas):
             lista = ", ".join("N'" + t.replace("'", "''") + "'" for t in criados)
             sqlcmd_sa("vereda_cms", f"DELETE FROM articles WHERE title IN ({lista});")
             print(f"Artigos de teste removidos: {', '.join(criados)}.")
+
+
+def comparar_crud(portas):
+    """Edição e exclusão pelo navegador, alternando a aplicação que escreve e a que confere."""
+    navegadores = [Navegador(porta) for _, porta in portas]
+    original = consultar(portas[0][1], "/articles/mapa-da-feira")
+
+    telas = [n.formulario("/articles/edit/mapa-da-feira")[0] for n in navegadores]
+    if telas[0] != telas[1]:
+        raise SystemExit(f"Tela de edição divergente:\nGo {telas[0]!r}\nCakePHP {telas[1]!r}")
+    invalidos = [n.enviar({"title": "Curto", "user_id": "9"}, caminho="/articles/edit/mapa-da-feira") for n in navegadores]
+    a, b = (itens(r[2]) for r in invalidos)
+    if [r[0] for r in invalidos] != [200, 200] or a != b:
+        raise SystemExit(f"Edição inválida divergente:\nGo {a!r}\nCakePHP {b!r}")
+
+    try:
+        # O Go edita e as duas leem; depois o Cake desfaz e as duas leem de novo.
+        for (nome, _), n, titulo, autor in [
+            (portas[0], navegadores[0], "Mapa da feira de sábado", "7"),
+            (portas[1], navegadores[1], original["title"], str(original["user_id"])),
+        ]:
+            status, cabecalhos, _ = n.enviar({"title": titulo, "user_id": autor}, caminho="/articles/edit/mapa-da-feira")
+            if status != 302 or urlparse(cabecalhos.get("Location", "")).path != "/articles":
+                raise SystemExit(f"{nome}: edição válida recebeu HTTP {status}")
+            lidos = [consultar(porta, "/articles/mapa-da-feira") for _, porta in portas]
+            if lidos[0] != lidos[1] or lidos[0]["title"] != titulo or str(lidos[0]["user_id"]) != autor:
+                raise SystemExit(f"Leitura depois da edição feita por {nome}: {lidos!r}")
+    finally:
+        sqlcmd_sa("vereda_cms", "UPDATE articles SET title = N'Mapa da feira', user_id = 9 WHERE slug = N'mapa-da-feira';")
+    print("Go e CakePHP: tela de edição e erro iguais; a edição feita por um aparece igual no outro, e o slug não muda.")
+
+    # Exclusão: cada aplicação apaga um artigo criado pela API da outra.
+    criados = []
+    try:
+        for (nome, porta), n, (_, outra) in zip(portas, navegadores, reversed(portas)):
+            titulo = f"Para excluir pelo {nome}"
+            _, cab = chamar(outra, status=201, corpo=json.dumps({"title": titulo, "user_id": 7}))
+            slug = cab["Location"].rsplit("/", 1)[1]
+            criados.append(slug)
+            status, cabecalhos, _ = n.enviar({}, caminho=f"/articles/delete/{slug}", tela="/articles")
+            if status != 302 or urlparse(cabecalhos.get("Location", "")).path != "/articles":
+                raise SystemExit(f"{nome}: exclusão recebeu HTTP {status}")
+            _, _, corpo = n.pedir("/articles")
+            if f"O artigo {titulo} foi excluído." not in corpo:
+                raise SystemExit(f"{nome}: faltou o Flash da exclusão")
+            for _, p in portas:
+                consultar(p, f"/articles/{slug}", 404)
+        for n in navegadores:
+            casos = [
+                (n.pedir("/articles/delete/primeira-pauta")[0], 405, "GET na exclusão"),
+                (n.enviar({}, caminho="/articles/delete/nao-existe", tela="/articles")[0], 404, "exclusão de artigo inexistente"),
+                (n.enviar({}, caminho="/articles/delete/primeira-pauta", tela="/articles", site="cross-site")[0], 403, "exclusão vinda de outro site"),
+                (n.pedir("/articles/edit/nao-existe")[0], 404, "edição de artigo inexistente"),
+            ]
+            for obtido, esperado, caso in casos:
+                if obtido != esperado:
+                    raise SystemExit(f"Porta {n.porta}: {caso} recebeu HTTP {obtido}, esperava {esperado}")
+    finally:
+        if criados:
+            sqlcmd_sa("vereda_cms", "DELETE FROM articles WHERE slug IN (" + ", ".join(f"N'{s}'" for s in criados) + ");")
+    consultar(portas[0][1], "/articles/primeira-pauta")
+    print("Go e CakePHP: exclusão com Flash; 405 em GET, 404 para slug inexistente e 403 vindo de outro site.")
 
 
 def mesmo_json(a, b):
@@ -346,6 +420,8 @@ parser.add_argument("--html", action="store_true",
                     help="Compara também as páginas HTML e a escolha entre HTML e JSON pelo Accept")
 parser.add_argument("--formulario", action="store_true",
                     help="Compara o formulário HTML de criação: erros, CSRF, redirect e Flash; remove os artigos criados")
+parser.add_argument("--crud", action="store_true",
+                    help="Compara edição e exclusão pelo navegador; restaura os dados ao final")
 parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
 args = parser.parse_args()
@@ -400,6 +476,11 @@ if args.formulario:
     if args.vazia:
         raise SystemExit("--formulario usa os autores de vereda_cms; rode sem --vazia.")
     comparar_formulario(portas)
+
+if args.crud:
+    if args.vazia:
+        raise SystemExit("--crud usa os artigos de vereda_cms; rode sem --vazia.")
+    comparar_crud(portas)
 
 if args.escrita:
     if args.vazia:

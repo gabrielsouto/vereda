@@ -12,26 +12,40 @@ import (
 	"example.org/vereda/view"
 )
 
-// Form atende uma tela de formulário HTML, como o add() do tutorial do Cake:
-//   - GET mostra o formulário vazio;
+// Form atende uma tela de formulário HTML, como o add() e o edit() do tutorial do Cake:
+//   - GET mostra o formulário, vazio ou com os valores atuais do registro;
 //   - POST com dados válidos salva, guarda a mensagem Saved e redireciona;
 //   - POST com erros de validação mostra o formulário de novo, com os valores
 //     digitados, os erros junto aos campos e a mensagem Failed.
 //
-// Load fornece os dados próprios da tela, como os autores de um <select>.
-// Save é a mesma action usada pela API JSON.
+// Param é o nome do parâmetro da rota que identifica o registro ("slug" em
+// /articles/edit/{slug}); fica vazio na criação, e Load e Save recebem "".
+// Load fornece os dados próprios da tela e os valores iniciais dos campos;
+// um ErrNotFound vira a página 404.
 type Form[In, Out, Data any] struct {
 	View     *view.View
 	Template string
-	Load     func(context.Context) (Data, error)
-	Save     func(context.Context, In) (Out, error)
+	Param    string
+	Load     func(ctx context.Context, key string) (Data, url.Values, error)
+	Save     func(ctx context.Context, key string, in In) (Out, error)
 	Redirect string
 	Saved    string
 	Failed   string
 }
 
 func (f Form[In, Out, Data]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	values := url.Values{}
+	key := ""
+	if f.Param != "" {
+		key = r.PathValue(f.Param)
+	}
+	data, values, err := f.Load(r.Context(), key)
+	if err != nil {
+		writeHTML(w, r, f.View, f.Template, nil, err)
+		return
+	}
+	if values == nil {
+		values = url.Values{}
+	}
 	var errs validation.Errors
 	var flashes []view.Flash
 
@@ -41,10 +55,9 @@ func (f Form[In, Out, Data]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Formulário inválido", http.StatusBadRequest)
 			return
 		}
-		values = r.PostForm
 		var in In
-		decodeForm(values, &in)
-		_, err := f.Save(r.Context(), in)
+		decodeForm(r.PostForm, &in)
+		_, err := f.Save(r.Context(), key, in)
 		switch {
 		case err == nil:
 			setFlash(w, view.Flash{Kind: "success", Message: f.Saved})
@@ -52,19 +65,33 @@ func (f Form[In, Out, Data]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		case errors.As(err, &errs):
 			flashes = append(flashes, view.Flash{Kind: "error", Message: f.Failed})
+			// Os campos enviados substituem os atuais, como o FormHelper mostra o que foi digitado.
+			for name, v := range r.PostForm {
+				values[name] = v
+			}
 		default:
 			writeHTML(w, r, f.View, f.Template, nil, err)
 			return
 		}
 	}
 
-	data, err := f.Load(r.Context())
-	if err != nil {
-		writeHTML(w, r, f.View, f.Template, nil, err)
-		return
-	}
 	form := view.FormData{Values: values, Errors: errs, Data: data}
 	writeHTML(w, r, f.View, f.Template, form, nil, flashes...)
+}
+
+// Post atende uma ação de formulário sem tela própria, como o delete() do
+// tutorial: só aceita POST, executa a action e redireciona com a mensagem
+// de sucesso que ela devolve. Um ErrNotFound vira a página 404.
+func Post(v *view.View, param, redirect string, action func(ctx context.Context, key string) (string, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		message, err := action(r.Context(), r.PathValue(param))
+		if err != nil {
+			writeHTML(w, r, v, "", nil, err)
+			return
+		}
+		setFlash(w, view.Flash{Kind: "success", Message: message})
+		http.Redirect(w, r, redirect, http.StatusFound)
+	}
 }
 
 // formValue é implementada por validation.Field.

@@ -22,8 +22,21 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /articles", web.Render(views, "Articles/index", web.Query(articles.Index)))
 	mux.HandleFunc("POST /articles", web.Created(articles.Add, controller.Location))
-	mux.Handle("GET /articles/add", addForm(views, articles))
-	mux.Handle("POST /articles/add", addForm(views, articles))
+	add := articleForm{
+		View: views, Template: "Articles/add",
+		Load: articles.LoadAddForm, Save: articles.SaveAdd, Redirect: "/articles",
+		Saved: "Artigo salvo.", Failed: "Não foi possível salvar o artigo.",
+	}
+	edit := articleForm{
+		View: views, Template: "Articles/edit", Param: "slug",
+		Load: articles.LoadEditForm, Save: articles.Edit, Redirect: "/articles",
+		Saved: "Artigo atualizado.", Failed: "Não foi possível atualizar o artigo.",
+	}
+	mux.Handle("GET /articles/add", add)
+	mux.Handle("POST /articles/add", add)
+	mux.Handle("GET /articles/edit/{slug}", edit)
+	mux.Handle("POST /articles/edit/{slug}", edit)
+	mux.HandleFunc("POST /articles/delete/{slug}", web.Post(views, "slug", "/articles", articles.Delete))
 	mux.HandleFunc("GET /articles/{slug}", web.Render(views, "Articles/view", web.Param("slug", articles.View)))
 
 	// Equivale ao CsrfProtectionMiddleware do Application.php. O Go 1.25 traz
@@ -33,18 +46,8 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	return http.NewCrossOriginProtection().Handler(mux)
 }
 
-// addForm liga a tela de criação à mesma action Add da API JSON.
-func addForm(views *view.View, articles controller.ArticlesController) web.Form[entity.ArticleInput, entity.Article, controller.AddForm] {
-	return web.Form[entity.ArticleInput, entity.Article, controller.AddForm]{
-		View:     views,
-		Template: "Articles/add",
-		Load:     articles.LoadAddForm,
-		Save:     articles.Add,
-		Redirect: "/articles",
-		Saved:    "Artigo salvo.",
-		Failed:   "Não foi possível salvar o artigo.",
-	}
-}
+// articleForm é a tela de formulário de artigos, usada na criação e na edição.
+type articleForm = web.Form[entity.ArticleInput, entity.Article, controller.ArticleForm]
 
 // mustViews lê os templates embutidos no executável. Um template inválido
 // interrompe a inicialização, em vez de falhar na primeira requisição.

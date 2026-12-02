@@ -4,13 +4,17 @@
 <p><a href="/articles/add">Novo artigo</a></p>
 <table>
     <thead>
-        <tr><th>Título</th><th>Autor</th></tr>
+        <tr><th>Título</th><th>Autor</th><th>Ações</th></tr>
     </thead>
     <tbody>
     {{range .Articles}}
         <tr>
             <td><a href="/articles/{{.Slug}}">{{.Title}}</a></td>
             <td>{{.User.Email}}</td>
+            <td>
+                <a href="/articles/edit/{{.Slug}}">Editar</a>
+                <form method="post" accept-charset="utf-8" action="/articles/delete/{{.Slug}}"><button type="submit" onclick="return confirm('Excluir este artigo?')">Excluir</button></form>
+            </td>
         </tr>
     {{end}}
     </tbody>

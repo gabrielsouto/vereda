@@ -41,7 +41,7 @@ try {
         Start-Sleep -Seconds 2
     } while ($true)
 
-    # As aplicações conectam como vereda_app: leitura das duas tabelas e INSERT em articles.
+    # As aplicações conectam como vereda_app: leitura de users e leitura e escrita em articles.
     $app = Get-LabPassword 'vereda_app'
     $database = if ($ListaVazia) { 'vereda_cms_empty' } else { 'vereda_cms' }
     Invoke-LabSql 'master' @"
@@ -68,7 +68,7 @@ $identityMigration
 GO
 IF USER_ID('vereda_app') IS NULL CREATE USER vereda_app FOR LOGIN vereda_app;
 GRANT SELECT ON dbo.users TO vereda_app;
-GRANT SELECT, INSERT ON dbo.articles TO vereda_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.articles TO vereda_app;
 COMMIT;
 SELECT CAST(SERVERPROPERTY('Edition') AS varchar(80)) AS edition,
        CAST(SERVERPROPERTY('ProductVersion') AS varchar(30)) AS build;
