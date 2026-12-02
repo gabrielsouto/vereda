@@ -1,0 +1,1412 @@
+{
+  "inicio_utc": "2026-12-02T12:49:25.734054+00:00",
+  "livros": 20000,
+  "rota": "/livros?page=3&limit=20",
+  "cpus_por_app": 4,
+  "aquecimento_s_por_app": 5,
+  "pedidos_auditados_por_app": 20,
+  "ambiente": {
+    "versao_php": "8.2.36",
+    "versao_pdo_sqlsrv": "5.12.0",
+    "processos_cake": 5,
+    "imagens": {
+      "Go": "sha256:4c3ed0b728d2665f74307fb48b3d291836de9a0131524843a8e3997166f0c596",
+      "CakePHP": "sha256:56eef06ecb8bfa764247fe5e7a2bca699bc96e8cc7484d5b66d279b9e658e7c6"
+    },
+    "sql_server": "17.0.5065.9"
+  },
+  "bytes_json": {
+    "Go": 3072,
+    "CakePHP": 3072
+  },
+  "sql": {
+    "1": {
+      "Go": {
+        "contagem": {
+          "pagina": 20,
+          "autores": 20,
+          "total": 20,
+          "eventos_driver": 60
+        },
+        "eventos": [
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_reset_connection",
+            "vezes": 60
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_executesql N'SELECT livro.id, livro.titulo, livro.editora_id, editora.id, editora.nome FROM livro INNER JOIN editora ON livro.editora_id = editora.id ORDER BY livro.id ASC OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY',N'@limit bigint,@offset bigint',@limit=20,@offset=40",
+            "vezes": 20
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_executesql N'SELECT autor_livro.livro_id, autor.id, autor.nome FROM autor INNER JOIN autor_livro ON autor_livro.autor_id = autor.id WHERE autor_livro.livro_id IN (@k0, @k1, @k2, @k3, @k4, @k5, @k6, @k7, @k8, @k9, @k10, @k11, @k12, @k13, @k14, @k15, @k16, @k17, @k18, @k19) ORDER BY autor.id ASC',N'@k0 bigint,@k1 bigint,@k2 bigint,@k3 bigint,@k4 bigint,@k5 bigint,@k6 bigint,@k7 bigint,@k8 bigint,@k9 bigint,@k10 bigint,@k11 bigint,@k12 bigint,@k13 bigint,@k14 bigint,@k15 bigint,@k16 bigint,@k17 bigint,@k18 bigint,@k19 bigint',@k0=41,@k1=42,@k2=43,@k3=44,@k4=45,@k5=46,@k6=47,@k7=48,@k8=49,@k9=50,@k10=51,@k11=52,@k12=53,@k13=54,@k14=55,@k15=56,@k16=57,@k17=58,@k18=59,@k19=60",
+            "vezes": 20
+          },
+          {
+            "evento": "sql_batch_completed",
+            "sql": "SELECT COUNT(*) FROM livro INNER JOIN editora ON livro.editora_id = editora.id",
+            "vezes": 20
+          }
+        ]
+      },
+      "CakePHP": {
+        "contagem": {
+          "pagina": 20,
+          "autores": 20,
+          "total": 20,
+          "eventos_driver": 60
+        },
+        "eventos": [
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=220 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=221 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 221",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=222 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 222",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 220",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=165 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=166 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 166",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=167 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 167",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 165",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=184 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=185 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 185",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=186 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 186",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 184",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=187 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=188 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 188",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=189 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 189",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 187",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=168 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=169 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 169",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=170 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 170",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 168",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=223 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=224 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 224",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=225 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 225",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 223",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=190 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=191 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 191",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=192 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 192",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 190",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=171 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=172 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 172",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=173 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 173",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 171",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=174 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=175 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 175",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=176 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 176",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 174",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=177 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=178 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 178",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=179 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 179",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 177",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=226 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=227 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 227",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=228 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 228",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 226",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=180 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=181 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 181",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=182 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 182",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 180",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=126 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=127 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 127",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=128 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 128",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 126",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=124 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=125 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 125",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=126 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 124",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=229 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=230 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 230",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=231 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 231",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 229",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=129 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=130 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 130",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=131 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 131",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 129",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=232 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=233 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 233",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=234 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 234",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 232",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=235 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=236 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 236",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=237 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 237",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 235",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=183 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=184 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=185 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 183",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=132 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=133 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 133",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=134 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 134",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 132",
+            "vezes": 1
+          }
+        ]
+      }
+    },
+    "4": {
+      "Go": {
+        "contagem": {
+          "pagina": 20,
+          "autores": 20,
+          "total": 20,
+          "eventos_driver": 60
+        },
+        "eventos": [
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_reset_connection",
+            "vezes": 60
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_executesql N'SELECT livro.id, livro.titulo, livro.editora_id, editora.id, editora.nome FROM livro INNER JOIN editora ON livro.editora_id = editora.id ORDER BY livro.id ASC OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY',N'@limit bigint,@offset bigint',@limit=20,@offset=40",
+            "vezes": 20
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_executesql N'SELECT autor_livro.livro_id, autor.id, autor.nome FROM autor INNER JOIN autor_livro ON autor_livro.autor_id = autor.id WHERE autor_livro.livro_id IN (@k0, @k1, @k2, @k3, @k4, @k5, @k6, @k7, @k8, @k9, @k10, @k11, @k12, @k13, @k14, @k15, @k16, @k17, @k18, @k19) ORDER BY autor.id ASC',N'@k0 bigint,@k1 bigint,@k2 bigint,@k3 bigint,@k4 bigint,@k5 bigint,@k6 bigint,@k7 bigint,@k8 bigint,@k9 bigint,@k10 bigint,@k11 bigint,@k12 bigint,@k13 bigint,@k14 bigint,@k15 bigint,@k16 bigint,@k17 bigint,@k18 bigint,@k19 bigint',@k0=41,@k1=42,@k2=43,@k3=44,@k4=45,@k5=46,@k6=47,@k7=48,@k8=49,@k9=50,@k10=51,@k11=52,@k12=53,@k13=54,@k14=55,@k15=56,@k16=57,@k17=58,@k18=59,@k19=60",
+            "vezes": 20
+          },
+          {
+            "evento": "sql_batch_completed",
+            "sql": "SELECT COUNT(*) FROM livro INNER JOIN editora ON livro.editora_id = editora.id",
+            "vezes": 20
+          }
+        ]
+      },
+      "CakePHP": {
+        "contagem": {
+          "pagina": 20,
+          "autores": 20,
+          "total": 20,
+          "eventos_driver": 60
+        },
+        "eventos": [
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=127 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=193 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=238 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=186 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=194 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=239 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=187 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 194",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=128 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 239",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 128",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 187",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=195 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=129 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 129",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=240 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 195",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=188 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 127",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 240",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 193",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 188",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 238",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 186",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=196 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=189 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=197 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=190 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 197",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 190",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=191 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=198 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 191",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 198",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 189",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 196",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=192 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=199 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=135 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=193 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=200 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=136 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=241 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 200",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=242 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=194 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 136",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=201 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 242",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 192",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 201",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 199",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=137 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=243 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 137",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 135",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 243",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 241",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=202 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=130 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=203 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=195 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=131 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=244 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 203",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 131",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=196 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=204 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=245 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 204",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 202",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=132 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=197 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 245",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 132",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 130",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=246 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 246",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 244",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=198 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=199 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=247 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=248 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=200 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 248",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=249 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=201 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 249",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=205 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=202 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 247",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=206 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 206",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=203 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=207 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 207",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 205",
+            "vezes": 2
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=204 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=205 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=206 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=133 exec sp_prepexec @p1 output,NULL,N'SELECT Livros.id AS Livros__id, Livros.titulo AS Livros__titulo, Livros.editora_id AS Livros__editora_id, Editoras.id AS Editoras__id, Editoras.nome AS Editoras__nome FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=134 exec sp_prepexec @p1 output,NULL,N'SELECT Autores.id AS Autores__id, Autores.nome AS Autores__nome, AutorLivro.id AS Autores_CJoin__id, AutorLivro.autor_id AS Autores_CJoin__autor_id, AutorLivro.livro_id AS Autores_CJoin__livro_id FROM autor Autores INNER JOIN autor_livro AutorLivro ON Autores.id = AutorLivro.autor_id INNER JOIN (SELECT Livros.id AS Livros__id FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id GROUP BY Livros.id ORDER BY Livros.id ASC OFFSET 40 ROWS FETCH FIRST 20 ROWS ONLY) Livros ON AutorLivro.livro_id = Livros.Livros__id ORDER BY Autores.id ASC' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 134",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "declare @p1 int set @p1=135 exec sp_prepexec @p1 output,NULL,N'SELECT (COUNT(*)) AS count FROM livro Livros INNER JOIN editora Editoras ON Editoras.id = Livros.editora_id' select @p1",
+            "vezes": 1
+          },
+          {
+            "evento": "rpc_completed",
+            "sql": "exec sp_unprepare 133",
+            "vezes": 1
+          }
+        ]
+      }
+    }
+  },
+  "rodadas": [
+    {
+      "par": 1,
+      "app": "Go",
+      "concorrencia": 1,
+      "segundos": 12.0104,
+      "pedidos": 1040,
+      "req_s": 86.592,
+      "p95_ms": 30.276,
+      "memoria_mediana_MiB": 9.404,
+      "memoria_max_amostrada_MiB": 9.715,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 1,
+      "app": "CakePHP",
+      "concorrencia": 1,
+      "segundos": 12.034,
+      "pedidos": 301,
+      "req_s": 25.012,
+      "p95_ms": 64.966,
+      "memoria_mediana_MiB": 69.51,
+      "memoria_max_amostrada_MiB": 70.59,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 2,
+      "app": "CakePHP",
+      "concorrencia": 1,
+      "segundos": 12.0586,
+      "pedidos": 396,
+      "req_s": 32.84,
+      "p95_ms": 61.103,
+      "memoria_mediana_MiB": 73.95,
+      "memoria_max_amostrada_MiB": 74.93,
+      "amostras_memoria": 5
+    },
+    {
+      "par": 2,
+      "app": "Go",
+      "concorrencia": 1,
+      "segundos": 12.0071,
+      "pedidos": 1136,
+      "req_s": 94.611,
+      "p95_ms": 28.175,
+      "memoria_mediana_MiB": 9.268,
+      "memoria_max_amostrada_MiB": 9.496,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 3,
+      "app": "Go",
+      "concorrencia": 1,
+      "segundos": 12.0184,
+      "pedidos": 1203,
+      "req_s": 100.097,
+      "p95_ms": 27.085,
+      "memoria_mediana_MiB": 9.201,
+      "memoria_max_amostrada_MiB": 9.727,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 3,
+      "app": "CakePHP",
+      "concorrencia": 1,
+      "segundos": 12.0118,
+      "pedidos": 588,
+      "req_s": 48.952,
+      "p95_ms": 36.057,
+      "memoria_mediana_MiB": 78.69,
+      "memoria_max_amostrada_MiB": 81.76,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 4,
+      "app": "CakePHP",
+      "concorrencia": 1,
+      "segundos": 12.0015,
+      "pedidos": 662,
+      "req_s": 55.16,
+      "p95_ms": 35.186,
+      "memoria_mediana_MiB": 86.2,
+      "memoria_max_amostrada_MiB": 88.86,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 4,
+      "app": "Go",
+      "concorrencia": 1,
+      "segundos": 12.0104,
+      "pedidos": 1179,
+      "req_s": 98.165,
+      "p95_ms": 27.898,
+      "memoria_mediana_MiB": 9.537,
+      "memoria_max_amostrada_MiB": 9.75,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 1,
+      "app": "Go",
+      "concorrencia": 4,
+      "segundos": 12.0187,
+      "pedidos": 2960,
+      "req_s": 246.282,
+      "p95_ms": 32.606,
+      "memoria_mediana_MiB": 10.043,
+      "memoria_max_amostrada_MiB": 10.2,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 1,
+      "app": "CakePHP",
+      "concorrencia": 4,
+      "segundos": 12.0189,
+      "pedidos": 1786,
+      "req_s": 148.599,
+      "p95_ms": 46.95,
+      "memoria_mediana_MiB": 99.57,
+      "memoria_max_amostrada_MiB": 106.5,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 2,
+      "app": "CakePHP",
+      "concorrencia": 4,
+      "segundos": 12.038,
+      "pedidos": 1874,
+      "req_s": 155.674,
+      "p95_ms": 44.931,
+      "memoria_mediana_MiB": 118.3,
+      "memoria_max_amostrada_MiB": 124.9,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 2,
+      "app": "Go",
+      "concorrencia": 4,
+      "segundos": 12.0064,
+      "pedidos": 3168,
+      "req_s": 263.859,
+      "p95_ms": 29.391,
+      "memoria_mediana_MiB": 9.803,
+      "memoria_max_amostrada_MiB": 9.906,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 3,
+      "app": "Go",
+      "concorrencia": 4,
+      "segundos": 12.008,
+      "pedidos": 3330,
+      "req_s": 277.315,
+      "p95_ms": 28.023,
+      "memoria_mediana_MiB": 9.902,
+      "memoria_max_amostrada_MiB": 10.55,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 3,
+      "app": "CakePHP",
+      "concorrencia": 4,
+      "segundos": 12.0313,
+      "pedidos": 1644,
+      "req_s": 136.644,
+      "p95_ms": 50.527,
+      "memoria_mediana_MiB": 134.8,
+      "memoria_max_amostrada_MiB": 140.6,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 4,
+      "app": "CakePHP",
+      "concorrencia": 4,
+      "segundos": 12.0324,
+      "pedidos": 1749,
+      "req_s": 145.357,
+      "p95_ms": 49.301,
+      "memoria_mediana_MiB": 151.95,
+      "memoria_max_amostrada_MiB": 158.4,
+      "amostras_memoria": 6
+    },
+    {
+      "par": 4,
+      "app": "Go",
+      "concorrencia": 4,
+      "segundos": 12.0219,
+      "pedidos": 3380,
+      "req_s": 281.154,
+      "p95_ms": 26.331,
+      "memoria_mediana_MiB": 9.864,
+      "memoria_max_amostrada_MiB": 10.28,
+      "amostras_memoria": 6
+    }
+  ]
+}

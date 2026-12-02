@@ -2,6 +2,23 @@
 
 ## Livraria em SQL Server
 
+### Resultado de 2 de dezembro de 2026
+
+| Clientes simultâneos | Aplicação | p95 | Vazão | Memória do contêiner |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | Vereda em Go | 28,04 ms | 96,39 req/s | 9,34 MiB |
+| 1 | CakePHP | 48,58 ms | 40,90 req/s | 76,32 MiB |
+| 4 | Vereda em Go | 28,71 ms | 270,59 req/s | 9,88 MiB |
+| 4 | CakePHP | 48,13 ms | 146,98 req/s | 126,55 MiB |
+
+As métricas são medianas de quatro rodadas em cada cenário. As duas versões devolveram JSON equivalente de 3.072 bytes e as 26.396 respostas cronometradas passaram na validação. A vazão do Go foi 2,36 vezes a do CakePHP com um cliente e 1,84 vez com quatro. O p95 foi 42,3% e 40,3% menor, respectivamente. A memória do CakePHP variou entre rodadas, com medianas de 99,57 a 151,95 MiB sob quatro clientes. Os resultados descrevem esta rota e estes servidores de teste. [Dados por rodada e eventos SQL](resultado-livraria.json)
+
+Em cada nível de concorrência, o SQL Server registrou **três consultas de aplicação por requisição** nas duas versões. Foram a página de livros com editora, os autores em lote e a contagem total. Houve também três operações auxiliares do driver por pedido, registradas à parte.
+
+O teste rodou em Windows 11 com Docker Engine 29.9.3 e WSL2, em um Core i7-1065G7 de quatro núcleos e oito processadores lógicos. O Docker tinha 2,84 GiB de RAM. Foram usados SQL Server 2025 Enterprise Developer CU11 (17.0.5065.9), Go 1.27.4, CakePHP 5.4.5 e PHP 8.2.36 com PDO_SQLSRV 5.12.0 e ODBC 18.7.2.1. O contêiner do CakePHP tinha cinco processos PHP, incluindo o processo principal.
+
+### Carga e métricas
+
 O ensaio usa `GET /livros?page=3&limit=20`, que traz 20 livros, uma editora para cada livro, a lista de autores e os metadados de paginação. As duas aplicações consultam a mesma base isolada de 20 mil livros, 20 editoras e 200 autores. O esquema, os índices e a ordem por ID de livros e autores são iguais. O ensaio cronometrado usa a lista sem filtro, e o comparador executado antes da medição também confere o filtro por editora.
 
 O cliente Python compara o JSON dos dois servidores antes de cronometrar e confere cada resposta contra o corpo já verificado daquele servidor. Cada requisição abre uma conexão HTTP em loopback e lê o corpo inteiro. As aplicações rodam em contêineres Linux com limite de quatro CPUs cada. O PHP usa o servidor embutido de testes com múltiplos processos, OPcache e cache de metadados do CakePHP. O Go usa até quatro conexões SQL abertas e quatro ociosas. No PHP, o pool do unixODBC fica habilitado com `CPTimeout=120`. O script alterna a ordem em quatro pares de rodadas, de 12 segundos por aplicação, com um e quatro clientes simultâneos. O p95 é calculado por rodada, e a vazão é o total de respostas válidas dividido pelo tempo decorrido. [PHP com múltiplos workers](https://www.php.net/manual/en/features.commandline.webserver.php) · [Pool do ODBC no Linux](https://learn.microsoft.com/en-us/sql/connect/php/connection-pooling-microsoft-drivers-for-php-for-sql-server)
