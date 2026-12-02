@@ -17,6 +17,7 @@ var helperStubs = template.FuncMap{
 	"form":      formHelper,
 	"flash":     func() template.HTML { return "" },
 	"postLink":  postLink,
+	"identity":  func() string { return "" },
 }
 
 // helpers liga os helpers à requisição e às mensagens Flash desta resposta.
@@ -25,6 +26,8 @@ func helpers(r *http.Request, flashes []Flash) template.FuncMap {
 		"paginator": func(p orm.Paging) Paginator { return Paginator{paging: p, path: r.URL.Path} },
 		"form":      formHelper,
 		"postLink":  postLink,
+		// No layout, {{identity}} é o e-mail do usuário logado ou vazio.
+		"identity": func() string { return identityFrom(r.Context()) },
 		// No layout, {{flash}} equivale a $this->Flash->render().
 		"flash": func() template.HTML { return renderFlashes(flashes) },
 	}

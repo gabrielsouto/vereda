@@ -1,0 +1,16 @@
+{{define "title"}}Entrar{{end}}
+{{define "content"}}
+<div class="users form">
+    <h3>Entrar</h3>
+    {{with form .}}
+    <form method="post" accept-charset="utf-8" action="{{$.Data.Action}}">
+        <fieldset>
+            <legend>Informe seu e-mail e sua senha</legend>
+            {{.Email "email" "E-mail"}}
+            {{.Password "password" "Senha"}}
+        </fieldset>
+        <button type="submit">Entrar</button>
+    </form>
+    {{end}}
+</div>
+{{end}}

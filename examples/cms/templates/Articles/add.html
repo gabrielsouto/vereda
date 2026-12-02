@@ -5,7 +5,6 @@
 <form method="post" accept-charset="utf-8" action="/articles/add">
     {{.Text "title" "Título" 200}}
     {{.Error "slug"}}
-    {{.Select "user_id" "Autor" "Escolha o autor" $.Data.Users}}
     {{.Input "tag_string" "Tags"}}
     <button type="submit">Salvar artigo</button>
 </form>

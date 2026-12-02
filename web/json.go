@@ -86,6 +86,9 @@ func writeJSON(w http.ResponseWriter, status int, value any, err error) {
 	case errors.Is(err, errBadRequest):
 		status = http.StatusBadRequest
 		body = []byte(`{"error":"JSON inválido"}`)
+	case errors.Is(err, ErrForbidden):
+		status = http.StatusForbidden
+		body = []byte(`{"error":"Acesso negado"}`)
 	default:
 		log.Print(err)
 		w.Header().Del("Location")
@@ -94,6 +97,12 @@ func writeJSON(w http.ResponseWriter, status int, value any, err error) {
 	}
 	w.WriteHeader(status)
 	w.Write(body)
+}
+
+// HTML renderiza um template dentro do layout, com as mensagens Flash, para
+// actions que tratam a resposta sozinhas, como o login.
+func HTML(w http.ResponseWriter, r *http.Request, v *view.View, template string, value any, flashes ...view.Flash) {
+	writeHTML(w, r, v, template, value, nil, flashes...)
 }
 
 // writeHTML renderiza a página com as mensagens Flash pendentes da requisição
@@ -105,6 +114,8 @@ func writeHTML(w http.ResponseWriter, r *http.Request, v *view.View, template st
 	case err == nil:
 	case errors.Is(err, ErrNotFound):
 		status, template, value = http.StatusNotFound, "Error/not_found", nil
+	case errors.Is(err, ErrForbidden):
+		status, template, value = http.StatusForbidden, "Error/forbidden", nil
 	default:
 		log.Print(err)
 		status, template, value = http.StatusInternalServerError, "Error/error500", nil

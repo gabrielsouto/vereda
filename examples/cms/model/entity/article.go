@@ -9,6 +9,8 @@ import (
 type User struct {
 	ID    int64  `json:"id"`
 	Email string `json:"email"`
+	// Password é o hash bcrypt; nunca sai no JSON, como $_hidden = ['password'] no Cake.
+	Password string `json:"-"`
 }
 
 type Article struct {
@@ -34,9 +36,9 @@ func (a Article) TagList() string {
 }
 
 // ArticleInput declara os campos que o corpo de POST /articles pode preencher.
-// Faz o papel de $_accessible na Entity do Cake: id e slug ficam de fora.
+// Faz o papel de $_accessible na Entity do Cake: id, slug e user_id ficam de
+// fora. O autor vem do usuário logado, e um user_id no corpo é ignorado.
 type ArticleInput struct {
 	Title     validation.Field[string] `json:"title"`
-	UserID    validation.Field[int64]  `json:"user_id"`
 	TagString validation.Field[string] `json:"tag_string"`
 }

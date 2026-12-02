@@ -5,6 +5,7 @@
     <title>{{template "title" .}} · CMS</title>
 </head>
 <body>
+    {{with identity}}<p class="session">Logado como {{.}} · <a href="/users/logout">Sair</a></p>{{else}}<p class="session"><a href="/users/login">Entrar</a></p>{{end}}
     <main>{{flash}}{{template "content" .}}</main>
 </body>
 </html>

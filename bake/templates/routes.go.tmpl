@@ -14,10 +14,11 @@ import (
 )
 
 // As rotas seguem as do fallbacks() do Cake: /[[.Table]], /[[.Table]]/view/1,
-// /[[.Table]]/add, /[[.Table]]/edit/1 e /[[.Table]]/delete/1.
+// /[[.Table]]/add, /[[.Table]]/edit/1 e /[[.Table]]/delete/1. A leitura é aberta;
+// criar, editar e excluir passam por protect, que exige login.
 func init() { bakedRoutes = append(bakedRoutes, [[.Var]]Routes) }
 
-func [[.Var]]Routes(mux *http.ServeMux, views *view.View, db orm.Queryer, dialect orm.Dialect) {
+func [[.Var]]Routes(mux *http.ServeMux, views *view.View, db orm.Queryer, dialect orm.Dialect, protect func(http.Handler) http.Handler) {
 	c := controller.[[.Plural]]Controller{[[.Plural]]: table.New[[.Plural]](db, dialect)}
 	type form = web.Form[entity.[[.Entity]]Input, entity.[[.Entity]], controller.[[.Entity]]Form]
 	add := form{
@@ -32,9 +33,9 @@ func [[.Var]]Routes(mux *http.ServeMux, views *view.View, db orm.Queryer, dialec
 	}
 	mux.HandleFunc("GET /[[.Table]]", web.Render(views, "[[.Plural]]/index", web.Query(c.Index)))
 	mux.HandleFunc("GET /[[.Table]]/view/{id}", web.Render(views, "[[.Plural]]/view", web.Param("id", c.View)))
-	mux.Handle("GET /[[.Table]]/add", add)
-	mux.Handle("POST /[[.Table]]/add", add)
-	mux.Handle("GET /[[.Table]]/edit/{id}", edit)
-	mux.Handle("POST /[[.Table]]/edit/{id}", edit)
-	mux.HandleFunc("POST /[[.Table]]/delete/{id}", web.Post(views, "id", "/[[.Table]]", c.Delete))
+	mux.Handle("GET /[[.Table]]/add", protect(add))
+	mux.Handle("POST /[[.Table]]/add", protect(add))
+	mux.Handle("GET /[[.Table]]/edit/{id}", protect(edit))
+	mux.Handle("POST /[[.Table]]/edit/{id}", protect(edit))
+	mux.Handle("POST /[[.Table]]/delete/{id}", protect(web.Post(views, "id", "/[[.Table]]", c.Delete)))
 }

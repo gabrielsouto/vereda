@@ -14,10 +14,11 @@ import (
 )
 
 // As rotas seguem as do fallbacks() do Cake: /tags, /tags/view/1,
-// /tags/add, /tags/edit/1 e /tags/delete/1.
+// /tags/add, /tags/edit/1 e /tags/delete/1. A leitura é aberta;
+// criar, editar e excluir passam por protect, que exige login.
 func init() { bakedRoutes = append(bakedRoutes, tagRoutes) }
 
-func tagRoutes(mux *http.ServeMux, views *view.View, db orm.Queryer, dialect orm.Dialect) {
+func tagRoutes(mux *http.ServeMux, views *view.View, db orm.Queryer, dialect orm.Dialect, protect func(http.Handler) http.Handler) {
 	c := controller.TagsController{Tags: table.NewTags(db, dialect)}
 	type form = web.Form[entity.TagInput, entity.Tag, controller.TagForm]
 	add := form{
@@ -32,9 +33,9 @@ func tagRoutes(mux *http.ServeMux, views *view.View, db orm.Queryer, dialect orm
 	}
 	mux.HandleFunc("GET /tags", web.Render(views, "Tags/index", web.Query(c.Index)))
 	mux.HandleFunc("GET /tags/view/{id}", web.Render(views, "Tags/view", web.Param("id", c.View)))
-	mux.Handle("GET /tags/add", add)
-	mux.Handle("POST /tags/add", add)
-	mux.Handle("GET /tags/edit/{id}", edit)
-	mux.Handle("POST /tags/edit/{id}", edit)
-	mux.HandleFunc("POST /tags/delete/{id}", web.Post(views, "id", "/tags", c.Delete))
+	mux.Handle("GET /tags/add", protect(add))
+	mux.Handle("POST /tags/add", protect(add))
+	mux.Handle("GET /tags/edit/{id}", protect(edit))
+	mux.Handle("POST /tags/edit/{id}", protect(edit))
+	mux.Handle("POST /tags/delete/{id}", protect(web.Post(views, "id", "/tags", c.Delete)))
 }

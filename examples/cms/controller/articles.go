@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"example.org/vereda-cms/model/entity"
@@ -64,12 +63,19 @@ func (c ArticlesController) View(ctx context.Context, slug string) (entity.Artic
 }
 
 // Add cria o artigo e devolve a mesma leitura de View, com o autor.
+// O autor é o usuário logado, como no capítulo de autenticação do tutorial:
+// $article->user_id = $this->request->getAttribute('identity')->getIdentifier().
 // Erros de validação e de regra chegam como validation.Errors e viram 422.
 func (c ArticlesController) Add(ctx context.Context, in entity.ArticleInput) (entity.Article, error) {
+	user, ok := web.Identity[entity.User](ctx)
+	if !ok {
+		return entity.Article{}, web.ErrForbidden
+	}
 	article, err := c.Articles.NewEntity(in)
 	if err != nil {
 		return article, err
 	}
+	article.UserID = user.ID
 	if err := c.Articles.Save(ctx, &article); err != nil {
 		return article, err
 	}
@@ -77,16 +83,27 @@ func (c ArticlesController) Add(ctx context.Context, in entity.ArticleInput) (en
 }
 
 // ArticleForm traz os dados das telas de criação e edição, como o
-// $this->set(compact('article', 'users')) do add() e do edit() no Cake.
+// $this->set(compact('article')) do add() e do edit() no Cake. O autor não
+// aparece no formulário: é sempre o usuário logado.
 type ArticleForm struct {
 	Article entity.Article
-	Users   []orm.Option
 }
 
-// LoadAddForm lista os autores do <select>, como find('list') em Users, ordenado pelo e-mail.
 func (c ArticlesController) LoadAddForm(ctx context.Context, _ string) (ArticleForm, url.Values, error) {
-	users, err := c.Articles.RelatedList(ctx, c.Articles.Users, "email")
-	return ArticleForm{Users: users}, nil, err
+	return ArticleForm{}, nil, nil
+}
+
+// owned busca o artigo e confere se o usuário logado é o autor, como o
+// $this->Authorization->authorize($article) com a ArticlePolicy do tutorial.
+func (c ArticlesController) owned(ctx context.Context, slug string) (entity.Article, error) {
+	article, err := c.View(ctx, slug)
+	if err != nil {
+		return article, err
+	}
+	if user, ok := web.Identity[entity.User](ctx); !ok || user.ID != article.UserID {
+		return article, web.ErrForbidden
+	}
+	return article, nil
 }
 
 // SaveAdd liga o formulário de criação à action Add da API.
@@ -96,22 +113,20 @@ func (c ArticlesController) SaveAdd(ctx context.Context, _ string, in entity.Art
 
 // LoadEditForm busca o artigo pelo slug e preenche o formulário com os valores atuais.
 func (c ArticlesController) LoadEditForm(ctx context.Context, slug string) (ArticleForm, url.Values, error) {
-	article, err := c.View(ctx, slug)
+	article, err := c.owned(ctx, slug)
 	if err != nil {
 		return ArticleForm{}, nil, err
 	}
-	users, err := c.Articles.RelatedList(ctx, c.Articles.Users, "email")
 	values := url.Values{
 		"title":      {article.Title},
-		"user_id":    {strconv.FormatInt(article.UserID, 10)},
 		"tag_string": {article.TagList()},
 	}
-	return ArticleForm{Article: article, Users: users}, values, err
+	return ArticleForm{Article: article}, values, nil
 }
 
 // Edit segue o edit() do tutorial: findBySlug, patchEntity e save.
 func (c ArticlesController) Edit(ctx context.Context, slug string, in entity.ArticleInput) (entity.Article, error) {
-	article, err := c.View(ctx, slug)
+	article, err := c.owned(ctx, slug)
 	if err != nil {
 		return article, err
 	}
@@ -124,7 +139,7 @@ func (c ArticlesController) Edit(ctx context.Context, slug string, in entity.Art
 
 // Delete segue o delete() do tutorial e devolve a mensagem do Flash.
 func (c ArticlesController) Delete(ctx context.Context, slug string) (string, error) {
-	article, err := c.View(ctx, slug)
+	article, err := c.owned(ctx, slug)
 	if err != nil {
 		return "", err
 	}

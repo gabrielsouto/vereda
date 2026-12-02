@@ -36,6 +36,20 @@ func (f Form) wrap(kind, field, label, control string) template.HTML {
 	return f.wrapClass("input "+kind+" required", field, label, control)
 }
 
+// Email equivale a $this->Form->control('email', ['required' => true]): o Cake
+// escolhe type="email" pelo nome do campo.
+func (f Form) Email(field, label string) template.HTML {
+	control := `<input type="email" name="` + esc(field) + `" id="` + esc(domID(field)) + `" required="required" value="` + esc(f.data.Values.Get(field)) + `"` + f.errorClass(field) + `>`
+	return f.wrapClass("input email required", field, label, control)
+}
+
+// Password equivale a $this->Form->control('password', ['required' => true]).
+// Como no Cake, a senha digitada nunca volta para a página.
+func (f Form) Password(field, label string) template.HTML {
+	control := `<input type="password" name="` + esc(field) + `" id="` + esc(domID(field)) + `" required="required"` + f.errorClass(field) + `>`
+	return f.wrapClass("input password required", field, label, control)
+}
+
 // Input equivale a $this->Form->control($field, ['label' => $label]) num campo de
 // texto opcional, como um campo virtual sem coluna no banco (tag_string).
 func (f Form) Input(field, label string) template.HTML {

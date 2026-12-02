@@ -73,19 +73,6 @@ func patch(a *entity.Article, in entity.ArticleInput, create bool) error {
 	default:
 		a.Title = title.Value
 	}
-	user := in.UserID
-	switch {
-	case !user.Present:
-		if create {
-			errs.Add("user_id", "_required", "Campo obrigatório")
-		}
-	case user.Null:
-		errs.Add("user_id", "_empty", "Informe o autor")
-	case user.Invalid:
-		errs.Add("user_id", "integer", "Informe um número inteiro")
-	default:
-		a.UserID = user.Value
-	}
 	// tag_string é um campo virtual, como no tutorial: só a presença importa.
 	if in.TagString.Present && !in.TagString.Invalid {
 		s := in.TagString.Value

@@ -41,7 +41,7 @@ func TestGenerate(t *testing.T) {
 		"model/entity/tag.go":       {"type Tag struct", "Articles []Article `json:\"articles,omitzero\"`", "ArticlesIDs validation.IDs", "`json:\"articles[_ids]\"`"},
 		"model/table/tags.go":       {"func NewTags(", `"The provided value must be at most ` + "`191`" + ` characters long"`, `errs.Add("title", "unique", "The provided value is invalid")`},
 		"controller/tags.go":        {"type TagsController struct", `orm.List(ctx, c.Tags.DB, "articles", "title", "id")`},
-		"routes_tags.go":            {`mux.HandleFunc("POST /tags/delete/{id}"`},
+		"routes_tags.go":            {`mux.Handle("POST /tags/delete/{id}", protect(`},
 		"tags_baked_test.go":        {"func TestTagsBaked("},
 		"templates/Tags/index.html": {`{{$p.Sort "title" "Title"}}`, `{{postLink "Delete"`},
 		"templates/Tags/edit.html":  {`{{.MultiSelect "articles._ids" "Articles" $.Data.Articles}}`, `action="/tags/edit/{{$.Data.Tag.ID}}"`},

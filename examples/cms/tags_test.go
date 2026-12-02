@@ -71,15 +71,16 @@ func TestTagsNaEdicao(t *testing.T) {
 	}
 
 	// Sem tag_string no corpo, as tags ficam como estão.
-	postTo(h, "/articles/edit/mapa-da-feira", url.Values{"title": {"Mapa da feira nova"}})
-	if got := tagTitles(getArticle(t, h, "mapa-da-feira").Tags); !reflect.DeepEqual(got, []string{"feira"}) {
+	postTo(h, "/articles/edit/primeira-pauta", url.Values{"tag_string": {"go"}})
+	postTo(h, "/articles/edit/primeira-pauta", url.Values{"title": {"Primeira pauta nova"}})
+	if got := tagTitles(getArticle(t, h, "primeira-pauta").Tags); !reflect.DeepEqual(got, []string{"go"}) {
 		t.Fatalf("tags mudaram sem tag_string: %v", got)
 	}
 
 	// Excluir o artigo apaga as ligações (ON DELETE CASCADE).
-	postTo(h, "/articles/delete/mapa-da-feira", nil)
+	postTo(h, "/articles/delete/primeira-pauta", nil)
 	var n int
-	if err := db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM articles_tags WHERE article_id = 20").Scan(&n); err != nil || n != 0 {
+	if err := db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM articles_tags WHERE article_id = 10").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("ligações restantes: %d %v", n, err)
 	}
 }

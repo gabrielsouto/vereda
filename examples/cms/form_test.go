@@ -18,7 +18,8 @@ func newForm(t *testing.T) (*sql.DB, http.Handler) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	return db, routes(db, orm.SQLite)
+	h := routes(db, orm.SQLite)
+	return db, authed(h, loginAs(t, h, "lia@example.org"))
 }
 
 // postForm envia o formulário como um navegador na mesma origem.
@@ -52,8 +53,10 @@ func TestAddFormVazio(t *testing.T) {
 	mustContain(t, normalize(w.Body.String()),
 		`<form method="post" accept-charset="utf-8" action="/articles/add">`,
 		`<div class="input text required"><label for="title">Título</label><input type="text" name="title" id="title" required="required" maxlength="200" value=""></div>`,
-		`<option value="">Escolha o autor</option><option value="7">lia@example.org</option><option value="9">rui@example.org</option>`,
 	)
+	if strings.Contains(w.Body.String(), `name="user_id"`) {
+		t.Fatal("o autor não deveria aparecer no formulário: é o usuário logado")
+	}
 }
 
 func TestAddFormSalvaERedireciona(t *testing.T) {
@@ -62,9 +65,11 @@ func TestAddFormSalvaERedireciona(t *testing.T) {
 	if w.Code != http.StatusFound || w.Header().Get("Location") != "/articles" {
 		t.Fatalf("POST válido: %d %v", w.Code, w.Header())
 	}
+	// O user_id 9 do corpo é ignorado: o autor é a usuária logada (7).
 	var slug string
-	if err := db.QueryRowContext(t.Context(), "SELECT slug FROM articles WHERE id = 31").Scan(&slug); err != nil || slug != "roteiro-da-agua" {
-		t.Fatalf("artigo não gravado: %q %v", slug, err)
+	var user int64
+	if err := db.QueryRowContext(t.Context(), "SELECT slug, user_id FROM articles WHERE id = 31").Scan(&slug, &user); err != nil || slug != "roteiro-da-agua" || user != 7 {
+		t.Fatalf("artigo não gravado: %q %d %v", slug, user, err)
 	}
 
 	// A página seguinte mostra o Flash uma vez e apaga o cookie.
@@ -90,25 +95,19 @@ func TestAddFormErros(t *testing.T) {
 		values url.Values
 		want   []string
 	}{
-		{"campos vazios", url.Values{"title": {""}, "user_id": {""}}, []string{
+		{"título vazio", url.Values{"title": {""}}, []string{
 			`<div class="input text required error"><label for="title">Título</label><input type="text" name="title" id="title" required="required" maxlength="200" value="" class="form-error"><div class="error-message" id="title-error">Informe o título</div></div>`,
-			`<div class="error-message" id="user-id-error">Informe o autor</div>`,
 		}},
 		{"campos ausentes", url.Values{}, []string{
 			`<div class="error-message" id="title-error">Campo obrigatório</div>`,
-			`<div class="error-message" id="user-id-error">Campo obrigatório</div>`,
 		}},
-		{"título curto mantém os valores", url.Values{"title": {`Nota "x"`}, "user_id": {"9"}}, []string{
+		{"título curto mantém os valores", url.Values{"title": {`Nota "x"`}, "tag_string": {"go"}}, []string{
 			`value="Nota &#34;x&#34;" class="form-error"><div class="error-message" id="title-error">O título precisa de pelo menos 10 caracteres</div>`,
-			`<option value="9" selected="selected">rui@example.org</option>`,
+			`name="tag_string" id="tag-string" value="go"`,
 		}},
-		{"slug repetido", url.Values{"title": {"Mapa da Feira!"}, "user_id": {"7"}}, []string{
+		{"slug repetido", url.Values{"title": {"Mapa da Feira!"}}, []string{
 			`value="Mapa da Feira!">`,
 			`<div class="error-message" id="slug-error">Já existe um artigo com este slug</div>`,
-			`<option value="7" selected="selected">lia@example.org</option>`,
-		}},
-		{"autor inválido", url.Values{"title": {"Roteiro da Água"}, "user_id": {"sete"}}, []string{
-			`<div class="error-message" id="user-id-error">Informe um número inteiro</div>`,
 		}},
 	}
 	for _, tt := range tests {
@@ -159,40 +158,46 @@ func postTo(h http.Handler, path string, values url.Values) *httptest.ResponseRe
 }
 
 func TestEditForm(t *testing.T) {
-	db, h := newForm(t)
+	db, h := newForm(t) // logada como lia, autora de "Primeira pauta"
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/articles/edit/mapa-da-feira", nil))
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/articles/edit/primeira-pauta", nil))
 	mustContain(t, normalize(w.Body.String()),
-		`<form method="post" accept-charset="utf-8" action="/articles/edit/mapa-da-feira">`,
-		`value="Mapa da feira">`,
-		`<option value="9" selected="selected">rui@example.org</option>`,
+		`<form method="post" accept-charset="utf-8" action="/articles/edit/primeira-pauta">`,
+		`value="Primeira pauta">`,
 	)
 
 	// Erro de validação: volta o valor digitado, sem gravar.
-	w = postTo(h, "/articles/edit/mapa-da-feira", url.Values{"title": {"Curto"}, "user_id": {"9"}})
+	w = postTo(h, "/articles/edit/primeira-pauta", url.Values{"title": {"Curto"}})
 	mustContain(t, normalize(w.Body.String()),
 		`Não foi possível atualizar o artigo.`, `value="Curto" class="form-error">`,
 		`<div class="error-message" id="title-error">O título precisa de pelo menos 10 caracteres</div>`)
 
-	// Edição válida: grava título e autor; o slug não muda, como no tutorial.
-	w = postTo(h, "/articles/edit/mapa-da-feira", url.Values{"title": {"Mapa da feira de sábado"}, "user_id": {"7"}})
+	// Edição válida: grava o título; o slug não muda, como no tutorial, e um
+	// user_id no corpo não troca o autor.
+	w = postTo(h, "/articles/edit/primeira-pauta", url.Values{"title": {"Primeira pauta revista"}, "user_id": {"9"}})
 	if w.Code != http.StatusFound || w.Header().Get("Location") != "/articles" {
 		t.Fatalf("edição válida: %d %v", w.Code, w.Header())
 	}
 	var title, slug string
 	var user int64
-	if err := db.QueryRowContext(t.Context(), "SELECT title, slug, user_id FROM articles WHERE id = 20").Scan(&title, &slug, &user); err != nil ||
-		title != "Mapa da feira de sábado" || slug != "mapa-da-feira" || user != 7 {
+	if err := db.QueryRowContext(t.Context(), "SELECT title, slug, user_id FROM articles WHERE id = 10").Scan(&title, &slug, &user); err != nil ||
+		title != "Primeira pauta revista" || slug != "primeira-pauta" || user != 7 {
 		t.Fatalf("edição não gravada: %q %q %d %v", title, slug, user, err)
 	}
 
-	// Só o título enviado: o autor fica como estava (patchEntity).
-	w = postTo(h, "/articles/edit/mapa-da-feira", url.Values{"title": {"Mapa da feira de domingo"}})
-	if w.Code != http.StatusFound {
-		t.Fatalf("edição parcial: %d", w.Code)
+	// Artigo de outro autor: 403 na tela, no envio e na exclusão.
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/articles/edit/mapa-da-feira", nil))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("tela de edição de outro autor: %d", w.Code)
 	}
-	if err := db.QueryRowContext(t.Context(), "SELECT user_id FROM articles WHERE id = 20").Scan(&user); err != nil || user != 7 {
-		t.Fatalf("o autor deveria continuar 7: %d %v", user, err)
+	for _, path := range []string{"/articles/edit/mapa-da-feira", "/articles/delete/mapa-da-feira"} {
+		if w := postTo(h, path, url.Values{"title": {"Tentativa de outro autor"}}); w.Code != http.StatusForbidden {
+			t.Fatalf("POST %s de outro autor: %d", path, w.Code)
+		}
+	}
+	if err := db.QueryRowContext(t.Context(), "SELECT title FROM articles WHERE id = 20").Scan(&title); err != nil || title != "Mapa da feira" {
+		t.Fatalf("o artigo de outro autor mudou: %q %v", title, err)
 	}
 
 	w = httptest.NewRecorder()

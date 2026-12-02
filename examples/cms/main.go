@@ -40,6 +40,10 @@ func run() error {
 	if err := db.PingContext(ctx); err != nil {
 		return err
 	}
+	// A chave da sessão vem do ambiente, para o login sobreviver a reinícios.
+	if key := os.Getenv("SESSION_KEY"); key != "" {
+		sessionKey = []byte(key)
+	}
 	addr := os.Getenv("CMS_HTTP_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"

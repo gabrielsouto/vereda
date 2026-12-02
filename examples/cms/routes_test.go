@@ -46,7 +46,8 @@ func jsonRequest(target string) *http.Request {
 func TestArticlesAdd(t *testing.T) {
 	const (
 		required = `"_required":"Campo obrigatório"`
-		created  = `{"id":31,"title":"Roteiro da Água","user_id":9,"user":{"id":9,"email":"rui@example.org"},"tags":[]}`
+		// O autor é a usuária logada (lia, 7); o user_id 9 do corpo é ignorado.
+		created = `{"id":31,"title":"Roteiro da Água","user_id":7,"user":{"id":7,"email":"lia@example.org"},"tags":[]}`
 	)
 	tests := []struct {
 		name     string
@@ -55,18 +56,17 @@ func TestArticlesAdd(t *testing.T) {
 		status   int
 		want     string
 		location string
-		queries  int
+		queries  int // inclui a leitura do usuário da sessão
 	}{
-		{"criado, ignorando id e slug do corpo", `{"id":1,"slug":"outro","title":"Roteiro da Água","user_id":9}`, false, 201, created, "/articles/roteiro-da-agua", 6},
-		{"sem campos", `{}`, false, 422, `{"errors":{"title":{` + required + `},"user_id":{` + required + `}}}`, "", 0},
-		{"título vazio e autor nulo", `{"title":"","user_id":null}`, false, 422, `{"errors":{"title":{"_empty":"Informe o título"},"user_id":{"_empty":"Informe o autor"}}}`, "", 0},
-		{"título curto", `{"title":"Nota","user_id":9}`, false, 422, `{"errors":{"title":{"minLength":"O título precisa de pelo menos 10 caracteres"}}}`, "", 0},
-		{"título longo", `{"title":"` + strings.Repeat("á", 201) + `","user_id":9}`, false, 422, `{"errors":{"title":{"maxLength":"O título pode ter no máximo 200 caracteres"}}}`, "", 0},
-		{"tipos errados", `{"title":["x"],"user_id":"9"}`, false, 422, `{"errors":{"title":{"scalar":"Informe um texto"},"user_id":{"integer":"Informe um número inteiro"}}}`, "", 0},
-		{"autor inexistente", `{"title":"Roteiro da Água","user_id":99}`, false, 422, `{"errors":{"user_id":{"_existsIn":"Autor inexistente"}}}`, "", 2},
-		{"slug repetido", `{"title":"Mapa da Feira!","user_id":7}`, false, 422, `{"errors":{"slug":{"_isUnique":"Já existe um artigo com este slug"}}}`, "", 2},
-		{"JSON inválido", `{"title":`, false, 400, `{"error":"JSON inválido"}`, "", 0},
-		{"banco indisponível", `{"title":"Roteiro da Água","user_id":9}`, true, 500, `{"error":"Erro interno"}`, "", 1},
+		{"criado, ignorando id, slug e user_id do corpo", `{"id":1,"slug":"outro","title":"Roteiro da Água","user_id":9}`, false, 201, created, "/articles/roteiro-da-agua", 7},
+		{"sem campos", `{}`, false, 422, `{"errors":{"title":{` + required + `}}}`, "", 1},
+		{"título vazio", `{"title":""}`, false, 422, `{"errors":{"title":{"_empty":"Informe o título"}}}`, "", 1},
+		{"título curto", `{"title":"Nota"}`, false, 422, `{"errors":{"title":{"minLength":"O título precisa de pelo menos 10 caracteres"}}}`, "", 1},
+		{"título longo", `{"title":"` + strings.Repeat("á", 201) + `"}`, false, 422, `{"errors":{"title":{"maxLength":"O título pode ter no máximo 200 caracteres"}}}`, "", 1},
+		{"tipo errado", `{"title":["x"]}`, false, 422, `{"errors":{"title":{"scalar":"Informe um texto"}}}`, "", 1},
+		{"slug repetido", `{"title":"Mapa da Feira!"}`, false, 422, `{"errors":{"slug":{"_isUnique":"Já existe um artigo com este slug"}}}`, "", 3},
+		{"JSON inválido", `{"title":`, false, 400, `{"error":"JSON inválido"}`, "", 1},
+		{"banco indisponível", `{"title":"Roteiro da Água"}`, true, 500, "Erro interno\n", "", 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -75,6 +75,7 @@ func TestArticlesAdd(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { db.Close() })
+			cookies := loginAs(t, routes(db, orm.SQLite), "lia@example.org")
 			if tt.closed {
 				if err := db.Close(); err != nil {
 					t.Fatal(err)
@@ -83,9 +84,12 @@ func TestArticlesAdd(t *testing.T) {
 			recorded := &recordingDB{DB: db}
 			w := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodPost, "/articles", strings.NewReader(tt.body))
-			routes(recorded, orm.SQLite).ServeHTTP(w, req)
-			if w.Code != tt.status || w.Header().Get("Content-Type") != "application/json" || w.Body.String() != tt.want {
+			authed(routes(recorded, orm.SQLite), cookies).ServeHTTP(w, req)
+			if w.Code != tt.status || w.Body.String() != tt.want {
 				t.Fatalf("resposta HTTP inesperada: %d %v %s", w.Code, w.Header(), w.Body)
+			}
+			if !tt.closed && w.Header().Get("Content-Type") != "application/json" {
+				t.Fatalf("tipo inesperado: %v", w.Header())
 			}
 			if got := w.Header().Get("Location"); got != tt.location {
 				t.Fatalf("Location = %q, esperava %q", got, tt.location)
@@ -100,6 +104,20 @@ func TestArticlesAdd(t *testing.T) {
 	}
 }
 
+// Sem sessão, a API manda para o login, como o unauthenticatedRedirect do Cake.
+func TestArticlesAddSemLogin(t *testing.T) {
+	db, err := demoDB(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	w := httptest.NewRecorder()
+	routes(db, orm.SQLite).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/articles", strings.NewReader(`{"title":"Roteiro da Água"}`)))
+	if w.Code != http.StatusFound || w.Header().Get("Location") != "/users/login?redirect=%2Farticles" {
+		t.Fatalf("POST sem login: %d %v", w.Code, w.Header())
+	}
+}
+
 func TestArticlesAddDepoisLista(t *testing.T) {
 	db, err := demoDB(t.Context())
 	if err != nil {
@@ -107,8 +125,9 @@ func TestArticlesAddDepoisLista(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 	handler := routes(db, orm.SQLite)
+	handler = authed(handler, loginAs(t, handler, "lia@example.org"))
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/articles", strings.NewReader(`{"title":"Diário de bordo","user_id":7}`)))
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/articles", strings.NewReader(`{"title":"Diário de bordo"}`)))
 	if w.Code != http.StatusCreated || w.Header().Get("Location") != "/articles/diario-de-bordo" {
 		t.Fatalf("POST: %d %v %s", w.Code, w.Header(), w.Body)
 	}
