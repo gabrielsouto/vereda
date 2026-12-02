@@ -44,6 +44,8 @@ func run() error {
 		return err
 	}
 	defer db.Close()
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
 	if driver == "sqlite" {
 		db.SetMaxOpenConns(1)
 		if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {

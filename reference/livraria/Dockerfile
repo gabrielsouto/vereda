@@ -11,6 +11,8 @@ RUN curl -fsSLo /tmp/pdo_sqlsrv.tgz https://pecl.php.net/get/pdo_sqlsrv-5.12.0.t
     && pecl install /tmp/pdo_sqlsrv.tgz \
     && docker-php-ext-enable pdo_sqlsrv \
     && rm /tmp/pdo_sqlsrv.tgz
+RUN sed -i '/^\[ODBC Driver 18 for SQL Server\]/a CPTimeout=120' /etc/odbcinst.ini \
+    && printf '\n[ODBC]\nPooling=Yes\n' >> /etc/odbcinst.ini
 
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 WORKDIR /app

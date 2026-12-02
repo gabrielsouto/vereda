@@ -16,6 +16,7 @@ if (!isset($url['host'], $url['port'], $url['user'], $url['pass'])) {
 parse_str($url['query'] ?? '', $options);
 $config = [
     'className' => Connection::class,
+    'cacheMetadata' => true,
     'driver' => $mysql ? Mysql::class : Sqlserver::class,
     'host' => $url['host'],
     'port' => $url['port'],

@@ -103,17 +103,17 @@ def measure(name, container, expected, concurrency, seconds):
     }
 
 
-def audit(tag, apps, expected, database):
+def audit(tag, apps, expected, database, concurrency):
     def validate(name):
         if body(name) != expected[name]:
             raise ValueError(f"JSON mudou na auditoria de {name}")
 
     result = {}
-    for app, events in collect_sql(tag, apps, validate, database).items():
+    for app, events in collect_sql(tag, apps, validate, database, concurrency).items():
         counts = {"pagina": 0, "autores": 0, "total": 0, "eventos_driver": 0}
         for event in events:
             statement, calls = event["sql"].upper(), event["vezes"]
-            if "SELECT" in statement and "AUTOR_LIVRO" in statement:
+            if "SELECT" in statement and "JOIN AUTOR_LIVRO" in statement:
                 counts["autores"] += calls
             elif "FROM LIVRO" in statement and "COUNT(" in statement:
                 counts["total"] += calls
@@ -169,12 +169,14 @@ def main():
         metadata = {
             "versao_php": docker("exec", containers["CakePHP"], "php", "-r", "echo PHP_VERSION;"),
             "versao_pdo_sqlsrv": docker("exec", containers["CakePHP"], "php", "-r", "echo phpversion('pdo_sqlsrv');"),
-            "processos_cake": docker("top", containers["CakePHP"], "-o", "pid,comm").splitlines()[1:],
+            "processos_cake": len(docker("top", containers["CakePHP"], "-o", "pid,comm").splitlines()) - 1,
             "imagens": {n: docker("image", "inspect", "-f", "{{.Id}}", tag) for n, tag in IMAGES.items()},
             "sql_server": sql("SELECT CAST(SERVERPROPERTY('ProductVersion') AS varchar(40));", database)[0],
         }
-        queries = audit(tag, apps, expected, database)
-        print({app: details["contagem"] for app, details in queries.items()}, flush=True)
+        queries = {}
+        for concurrency in (1, WORKERS):
+            queries[concurrency] = audit(tag, apps, expected, database, concurrency)
+            print(concurrency, {app: details["contagem"] for app, details in queries[concurrency].items()}, flush=True)
         for concurrency in (1, WORKERS):
             for pair in range(args.pares):
                 for name in (list(PORTS) if pair % 2 == 0 else list(reversed(PORTS))):

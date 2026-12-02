@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from datetime import datetime, timezone
 import http.client
@@ -80,7 +81,7 @@ def start(stack, cmd, cwd, env, name):
     return server
 
 
-def collect_sql(tag, apps, do_request, database="vereda_cms"):
+def collect_sql(tag, apps, do_request, database="vereda_cms", concurrency=1):
     events = []
     for event in ("sql_batch_completed", "rpc_completed"):
         events.append(f"""ADD EVENT sqlserver.{event}(
@@ -90,9 +91,9 @@ def collect_sql(tag, apps, do_request, database="vereda_cms"):
         "ADD TARGET package0.ring_buffer WITH (MAX_DISPATCH_LATENCY=1 SECONDS);", database)
     try:
         sql(f"ALTER EVENT SESSION [{tag}] ON SERVER STATE=START;", database)
-        for name in apps:
-            for _ in range(SQL_REQUESTS):
-                do_request(name)
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            for name in apps:
+                list(pool.map(do_request, [name] * SQL_REQUESTS))
         # Esta consulta à DMV força o envio dos buffers aos targets da sessão.
         lines = sql(f"""
             DECLARE @doc xml;
