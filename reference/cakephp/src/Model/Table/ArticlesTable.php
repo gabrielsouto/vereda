@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Model\Table;
 
 use ArrayObject;
+use Cake\Cache\Cache;
 use Cake\Datasource\EntityInterface;
 use Cake\Event\EventInterface;
 use Cake\ORM\Query\SelectQuery;
@@ -21,6 +22,19 @@ class ArticlesTable extends Table
         $this->belongsTo('Users')->setForeignKey('user_id')->setJoinType('INNER');
         $this->belongsToMany('Tags', ['sort' => ['Tags.title' => 'ASC']]);
         $this->addBehavior('CounterCache', ['Users' => ['article_count']]);
+    }
+
+    /**
+     * Só depois do commit: um rollback mantém o catálogo guardado, que continua valendo.
+     */
+    public function afterSaveCommit(EventInterface $event, EntityInterface $entity, ArrayObject $options): void
+    {
+        Cache::clearGroup('articles', 'catalog');
+    }
+
+    public function afterDeleteCommit(EventInterface $event, EntityInterface $entity, ArrayObject $options): void
+    {
+        Cache::clearGroup('articles', 'catalog');
     }
 
     public function validationDefault(Validator $validator): Validator

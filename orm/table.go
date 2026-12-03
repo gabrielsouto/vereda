@@ -8,6 +8,8 @@ import (
 	"iter"
 	"regexp"
 	"strings"
+
+	"github.com/gabrielsouto/vereda/cache"
 )
 
 // Queryer é implementada por *sql.DB e *sql.Tx.
@@ -72,6 +74,8 @@ type Query[T any] struct {
 	args      []any
 	orderByID bool
 	orderBy   string // ordenação escolhida em Paginate; substitui a ordem por id
+	cache     *cache.Cache
+	cacheKey  string
 }
 
 func (t Table[T]) Find() Query[T] {
@@ -416,12 +420,27 @@ func (q Query[T]) scan(rows *sql.Rows, item *T) error {
 	return rows.Scan(targets...)
 }
 
+// Cache faz All guardar o resultado em c sob key, como $query->cache($key,
+// $config) no CakePHP. A chave identifica o resultado: consultas com filtros
+// diferentes precisam de chaves diferentes. O beforeFind continua rodando a
+// cada chamada; só a ida ao banco é evitada. Um Cache nil desativa o cache.
+func (q Query[T]) Cache(c *cache.Cache, key string) Query[T] {
+	q.cache, q.cacheKey = c, key
+	return q
+}
+
 func (q Query[T]) All(ctx context.Context) ([]T, error) {
 	q, err := q.beforeFind(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return q.list(ctx, q.statement(""), q.parentKeys("", false, q.args), q.args...)
+	load := func(ctx context.Context) ([]T, error) {
+		return q.list(ctx, q.statement(""), q.parentKeys("", false, q.args), q.args...)
+	}
+	if q.cache != nil {
+		return cache.Remember(ctx, q.cache, q.cacheKey, load)
+	}
+	return load(ctx)
 }
 
 // Iter executa a consulta a cada percurso e fecha o cursor ao encerrar o consumo.

@@ -2077,6 +2077,58 @@ def comparar_escrita(portas):
             print(f"Artigos de teste removidos: {', '.join(criados)}.")
 
 
+def comparar_cache(portas, go_binary, cake_root, php, php_args, pastas, duracao):
+    """Cada aplicação usa o próprio cache em arquivos, compartilhado entre o
+    servidor HTTP e o console: o console guarda o catálogo e o servidor o
+    invalida depois do commit. Cada execução do console é um processo novo."""
+    import os
+    import shutil
+    comandos = {
+        "Go": ([str(Path(go_binary).resolve())], None),
+        "CakePHP": ([php, *php_args, "bin/cake.php"], Path(cake_root).resolve()),
+    }
+    for nome, porta in portas:
+        comando, cwd = comandos[nome]
+        pasta = Path(pastas[nome])
+        shutil.rmtree(pasta, ignore_errors=True)
+        env = {**os.environ, "CMS_CACHE_DIR": str(pasta), "CMS_CACHE_DURATION": f"{duracao}s"}
+
+        def listar(autor, esperado_cache):
+            resultado = subprocess.run([*comando, "catalog", "list", autor, "--cached", "--format", "json"], cwd=cwd,
+                                       env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+            estado = re.findall(r"cache: (hit|miss)", resultado.stderr)
+            if resultado.returncode != 0 or estado != [esperado_cache]:
+                raise SystemExit(f"{nome} catalog list {autor}: saída {resultado.returncode}, cache {estado}, "
+                                 f"esperava {esperado_cache}\n{resultado.stdout}\n{resultado.stderr}")
+            return [row["title"] for row in json.loads(resultado.stdout)]
+
+        base = listar("all", "miss")
+        if listar("all", "hit") != base or len(base) != 3:
+            raise SystemExit(f"{nome}: o acerto devolveu outro catálogo")
+        lia = listar("lia", "miss")
+        listar("lia", "hit")
+
+        titulo = f"Cache {nome} {uuid4().hex[:8]}"
+        _, cabecalhos = chamar(porta, status=201, corpo=json.dumps({"title": titulo}))
+        slug = cabecalhos["Location"].rsplit("/", 1)[1]
+        try:
+            if listar("all", "miss") != base + [titulo] or listar("lia", "miss") != lia + [titulo]:
+                raise SystemExit(f"{nome}: o commit não invalidou o grupo articles")
+            listar("all", "hit")
+            chamar(porta, status=422, corpo=json.dumps({"title": titulo}))
+            if listar("all", "hit") != base + [titulo]:
+                raise SystemExit(f"{nome}: o rollback alterou o resultado guardado")
+        finally:
+            status, _, _ = sessao(porta).enviar({}, caminho=f"/articles/delete/{slug}", tela="/articles")
+        if status != 302 or listar("all", "miss") != base:
+            raise SystemExit(f"{nome}: a exclusão não invalidou o catálogo (HTTP {status})")
+        listar("all", "hit")
+        sleep(duracao + 1.5)
+        listar("all", "miss")
+        print(f"{nome}: miss e hit entre processos, invalidação do grupo após criar e excluir, "
+              f"resultado preservado no rollback e expiração em {duracao}s.")
+
+
 def sql_laboratorio(banco, sql, base=""):
     """Executa SQL como administrador no contêiner do laboratório."""
     if banco == "sqlserver":
@@ -2265,6 +2317,10 @@ parser.add_argument("--console-cake", help="Pasta da aplicação de referência 
 parser.add_argument("--console-php", default="php", help="Executável PHP para o console CakePHP")
 parser.add_argument("--console-php-arg", action="append", default=[], help="Argumento adicional do PHP, antes do script")
 parser.add_argument("--composer", default="composer", help="Composer usado pelo bake plugin do CakePHP")
+parser.add_argument("--cache", action="store_true", help="Compara miss, hit, grupo, rollback e expiração do cache do catálogo")
+parser.add_argument("--cache-go-dir", help="Pasta do cache em arquivos do servidor Go")
+parser.add_argument("--cache-cake-dir", help="Pasta do cache em arquivos do servidor CakePHP")
+parser.add_argument("--cache-duracao", type=int, default=3, help="Duração do cache, em segundos, dada aos dois servidores")
 parser.add_argument("--migracoes", action="store_true", help="Compara migrations, introspecção e rollback em bases vazias novas (sem HTTP)")
 parser.add_argument("--migracoes-go", help="Executável do comando migrate do CMS")
 parser.add_argument("--bake-app", action="store_true", help="Compara bake de projeto, comando, template local e regeneração (sem HTTP)")
@@ -2283,7 +2339,7 @@ parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserve
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
 grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita, args.validacao_composta, args.contato, args.politicas_http, args.acesso,
-                  args.auth, args.timestamp, args.editorial, args.eventos, args.rotas, args.tree, args.tree_advanced, args.translate))
+                  args.auth, args.cache, args.timestamp, args.editorial, args.eventos, args.rotas, args.tree, args.tree_advanced, args.translate))
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
     parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
 if grava_dados and (not args.base_teste or args.vazia):
@@ -2406,6 +2462,11 @@ if args.eventos:
 
 if args.catalogo:
     comparar_catalogo(portas, esperado)
+if args.cache:
+    if not (args.console_go and args.console_cake and args.cache_go_dir and args.cache_cake_dir):
+        parser.error("--cache exige --console-go, --console-cake, --cache-go-dir e --cache-cake-dir")
+    comparar_cache(portas, args.console_go, args.console_cake, args.console_php, args.console_php_arg,
+                   {"Go": args.cache_go_dir, "CakePHP": args.cache_cake_dir}, args.cache_duracao)
 if args.colecoes:
     comparar_colecoes(portas, esperado)
 if args.validacao_composta:

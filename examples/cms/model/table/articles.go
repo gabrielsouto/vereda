@@ -3,9 +3,11 @@ package table
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/gabrielsouto/vereda/cache"
 	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
 	"github.com/gabrielsouto/vereda/orm"
 	"github.com/gabrielsouto/vereda/text"
@@ -18,6 +20,9 @@ type ArticlesTable struct {
 	Tags  orm.BelongsToMany[entity.Article, entity.Tag]
 	// TagsTable lê e cria tags ao salvar um artigo, como $this->Tags no Cake.
 	TagsTable orm.Table[entity.Tag]
+	// Cache, quando presente, tem o grupo articles limpo depois de cada
+	// commit, como o afterSaveCommit e o afterDeleteCommit da referência.
+	Cache *cache.Cache
 }
 
 func (t ArticlesTable) FindBySlug(ctx context.Context, slug string) (entity.Article, error) {
@@ -179,8 +184,20 @@ func (t ArticlesTable) Delete(ctx context.Context, article entity.Article) error
 		AfterSave: func(ctx context.Context, db orm.Queryer, article *entity.Article) error {
 			return articleCount.Refresh(ctx, db, article.UserID)
 		},
+		AfterCommit: t.invalidate,
 	})
 	return err
+}
+
+// invalidate roda só depois do commit: um rollback mantém o resultado já
+// guardado, que continua valendo. Uma falha do cache não desfaz a gravação.
+func (t ArticlesTable) invalidate(ctx context.Context, _ entity.Article) {
+	if t.Cache == nil {
+		return
+	}
+	if err := t.Cache.ClearGroup(ctx, "articles"); err != nil {
+		log.Printf("cache: %v", err)
+	}
 }
 
 var articleCount = orm.CounterCache{
@@ -189,6 +206,7 @@ var articleCount = orm.CounterCache{
 
 func (t ArticlesTable) articlePlan() orm.SavePlan[entity.Article] {
 	return orm.SavePlan[entity.Article]{
+		AfterCommit: t.invalidate,
 		Associations: []func(context.Context, orm.Queryer, *entity.Article) error{
 			func(ctx context.Context, db orm.Queryer, article *entity.Article) error {
 				return t.withDB(db).saveTags(ctx, *article)

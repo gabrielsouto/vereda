@@ -15,6 +15,7 @@ import (
 	"github.com/gabrielsouto/vereda/app"
 	"github.com/gabrielsouto/vereda/examples/cms/controller"
 	"github.com/gabrielsouto/vereda/examples/cms/controller/admin"
+	"github.com/gabrielsouto/vereda/examples/cms/data"
 	"github.com/gabrielsouto/vereda/examples/cms/form"
 	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
 	"github.com/gabrielsouto/vereda/examples/cms/model/table"
@@ -78,6 +79,11 @@ func buildRoutes(db orm.Queryer, dialect orm.Dialect, diagnostics bool, logger *
 	mux.Handle("POST /contact", contact)
 	categoryWrites := registerCategoryRoutes(mux, db, dialect, protect)
 	articles := controller.ArticlesController{Articles: table.NewArticles(db, dialect)}
+	catalogCache, err := data.CatalogCache()
+	if err != nil {
+		return nil, err
+	}
+	articles.Articles.Cache = catalogCache
 	registry, err := catalogRegistry(&articles.Articles)
 	if err != nil {
 		panic(err)

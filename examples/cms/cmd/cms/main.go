@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"time"
 
+	"github.com/gabrielsouto/vereda/cache"
 	"github.com/gabrielsouto/vereda/console"
 	"github.com/gabrielsouto/vereda/examples/cms/data"
 	"github.com/gabrielsouto/vereda/examples/cms/model/table"
@@ -32,7 +33,8 @@ func newProgram() (*console.Program, error) {
 	format := console.Option{Name: "format", Help: "Formato da saída", Default: "text", Choices: []string{"text", "json"}}
 	if err := app.Register(console.Command{
 		Name: "catalog list", Summary: "Lista artigos do catálogo.",
-		Arguments: []console.Argument{author}, Options: []console.Option{format}, Run: list,
+		Arguments: []console.Argument{author}, Run: list,
+		Options: []console.Option{format, {Name: "cached", Help: "Usa o cache catalog e informa hit ou miss", Boolean: true}},
 	}); err != nil {
 		return nil, err
 	}
@@ -78,9 +80,25 @@ func list(ctx context.Context, invocation *console.Invocation) error {
 	if name := invocation.Argument("author"); name != "all" {
 		query = query.With(articles.OwnedBy(name + "@example.org"))
 	}
+	var trace *cache.Trace
+	if invocation.Bool("cached") {
+		catalog, err := data.CatalogCache()
+		if err != nil {
+			return err
+		}
+		ctx, trace = cache.WithTrace(ctx)
+		query = query.Cache(catalog, "catalog_"+invocation.Argument("author"))
+	}
 	rows, err := query.All(ctx)
 	if err != nil {
 		return err
+	}
+	if trace != nil {
+		state := "miss"
+		if lookups := trace.Lookups(); len(lookups) > 0 && lookups[0].Hit {
+			state = "hit"
+		}
+		fmt.Fprintln(invocation.Err(), "cache: "+state)
 	}
 	if invocation.Option("format") == "json" {
 		items := make([]summary, 0, len(rows))

@@ -26,7 +26,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
 | --- | --- | --- |
 | `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações, chaves geradas e [SELECT com projeção tipada, joins e expressões agrupadas](../orm/select.go). A livraria demonstra [filtros e agregações SQL](#expressões-sql-no-relatório-de-preços), [consultas compostas](#consultas-compostas-no-relatório-de-movimentos) e [tipos exatos, chaves compostas e lotes](#tipos-chaves-compostas-e-lotes-de-tarifas). SQLite, SQL Server e MySQL estão nos exemplos. | Locking por dialeto. |
-| `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados, [paginação](../orm/paginate.go) e [localização de repositórios](#localizador-de-tables-e-serviços-no-catálogo). | Result sets com transformação e cache de consultas. |
+| `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados, [paginação](../orm/paginate.go) e [localização de repositórios](#localizador-de-tables-e-serviços-no-catálogo). | Result sets com transformação. O [cache de consultas](#cache-do-catálogo-entre-processos) está coberto. |
 | `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go), [Timestamp e CounterCache configuráveis](#timestamp-e-countercache-nas-notas-editoriais). A livraria cobre relações opcionais e autorreferentes e [grafos de associações](#leitura-e-gravação-do-grafo-de-pedido). O CMS demonstra finders, regras de gravação e [Tree por escopo](#tree-avançado-no-cms). | Eventos e result sets. |
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). [Validação composta](#validação-composta-de-artigos) com conjuntos nomeados, condições, regras reutilizáveis e campos aninhados. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Ampliar o catálogo de regras e mensagens conforme novos usos. |
 | `Cake\Form` | [Formulário sem Table](#formulário-de-contato-sem-table) com esquema tipado, objetos aninhados e ação compartilhada por HTML e JSON. [`web.Form`](../web/form.go) atende formulários ligados a registros. | Cobrir outros controles e tipos de entrada conforme novos usos. |
@@ -41,7 +41,7 @@ O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-e
 
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
 | --- | --- | --- |
-| `Cake\Cache` | — | API de cache com expiração, grupos, invalidação, nomes de configuração e armazenamento em memória e backend externo. |
+| `Cake\Cache` | [Configurações nomeadas](../cache/cache.go) com prefixo, duração e grupos, backends [em memória e em arquivos](../cache/store.go), `Remember` e [cache de consultas do ORM](#cache-do-catálogo-entre-processos). | Backends Redis e Memcached. |
 | `Cake\Lock` | Transações e bloqueios são aplicados a operações específicas da livraria. | Locks nomeados com expiração, aquisição, liberação e backend compartilhado. |
 | `Cake\Log` | Logs de inicialização via `log` na aplicação. | Logs estruturados, canais, níveis, integração com request/SQL e destinos configuráveis. |
 | `Cake\Mailer` | SMTP e composição de mensagens podem ser construídos com bibliotecas Go. | Mensagens multipart, templates, anexos, transportes e testes de envio. |
@@ -982,3 +982,31 @@ Quando a reversão falha no meio, o resultado depende do banco. SQLite e SQL Ser
 | MySQL | Versão 4 `interrompida` e `summary` removida. `up` é recusado até `resolve 4 --pending`; depois, `up` recompõe o esquema completo. | Versão 4 aplicada e `summary` presente, porque o plugin tenta remover o índice antes da coluna. O histórico não registra a tentativa. |
 
 Nos dois bancos, o Go voltou exatamente ao esquema da versão 3 depois da intervenção e reaplicou a versão 4 com o mesmo resultado do Cake. As bases de migração são removidas no fim da comparação. Os testes Go com SQLite em memória repetem a declaração, a introspecção e a reversão, a falha transacional no meio do `Down` e o encerramento de versão interrompida. Testes sem banco conferem o DDL dos três dialetos e as declarações inválidas. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Pacote schema](../schema) · [Introspecção](../schema/inspect.go) · [Testes de DDL](../schema/schema_test.go) · [Testes com SQLite](../examples/cms/migrations/shelves_test.go) · [Migrations no CakePHP](https://book.cakephp.org/migrations/5/en/index.html)
+
+## Cache do catálogo entre processos
+
+O pacote [`cache`](../cache/cache.go) separa a configuração do backend. Um `cache.Cache` tem nome, prefixo, duração e grupos, como cada entrada de `Cache::setConfig()`. O `Store` guarda bytes com prazo. `Memory` faz o papel do `ArrayEngine` e vale para um processo. `File` faz o papel do `FileEngine`: cada chave é um arquivo, gravado num temporário e renomeado, então vários processos dividem a mesma pasta sem ler um valor pela metade. Os dois backends aceitam um relógio injetável para os testes de expiração.
+
+```go
+catalog := &cache.Cache{Name: "catalog", Store: cache.File{Dir: dir}, Prefix: "cms_",
+    Duration: time.Hour, Groups: []string{"articles"}}
+rows, err := articles.Find().OrderByID().Cache(catalog, "catalog_all").All(ctx)
+err = catalog.ClearGroup(ctx, "articles")
+```
+
+`Query.Cache` é o `$query->cache($key, $config)`: `All` procura a chave e só vai ao banco num miss. A chave identifica o resultado, então filtros diferentes precisam de chaves diferentes. O `beforeFind` continua rodando a cada chamada. `cache.Remember` serve a qualquer valor, como `Cache::remember()`, e não guarda o resultado quando a carga falha. Os valores são serializados com `encoding/gob`, o equivalente do `serialize()` do PHP. Por isso o slug e as datas do artigo, que ficam fora do JSON, voltam do cache.
+
+Os grupos usam versões guardadas no próprio backend. Cada chave inclui a versão atual dos seus grupos, e `ClearGroup` grava uma versão nova. As chaves antigas deixam de ser encontradas sem varrer o backend, e outro processo vê a invalidação na próxima leitura. O `FileEngine` do Cake apaga os arquivos da pasta do grupo. `Registry.ClearGroup` invalida o grupo em todas as configurações que o declaram, como `Cache::clearGroup()` combinado com `Cache::groupConfigs()`. `cache.WithTrace` registra cada leitura com configuração, chave e acerto, para o diagnóstico de uma execução.
+
+No CMS, [`data.CatalogCache`](../examples/cms/data/cache.go) monta a configuração `catalog`. Com `CMS_CACHE_DIR`, ela usa arquivos nessa pasta; sem a variável, cada processo usa memória. `CMS_CACHE_DURATION` define o prazo. A [Table de artigos](../examples/cms/model/table/articles.go) limpa o grupo `articles` no `AfterCommit` da criação, da edição e da exclusão, como o `afterSaveCommit` e o `afterDeleteCommit` da [Table CakePHP](../reference/cakephp/src/Model/Table/ArticlesTable.php). Um rollback não chega ao `AfterCommit`, então o resultado guardado, que continua válido, é preservado. `catalog list --cached` lê pelo cache e informa `hit` ou `miss` na saída de erro. A [referência](../reference/cakephp/src/Command/CatalogListCommand.php) faz o mesmo com `Cache::read()` e `$query->cache()`, e a configuração fica no [`app_local.php`](../reference/cakephp/config/app_local.php). [Cache no CakePHP](https://book.cakephp.org/5.x/core-libraries/caching.html)
+
+```powershell
+$env:CMS_CACHE_DIR = "$env:TEMP\cms-cache"
+go -C examples/cms run ./cmd/cms catalog list all --cached
+go -C examples/cms run ./cmd/cms catalog list all --cached
+.\scripts\validar-cms.ps1 -Comparar '--cache'
+```
+
+`comparar-artigos.py --cache` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9, `vereda_teste_f45c483fffe5`) e no MySQL 8.4.13 (`vereda_teste_c5441a7de3d0`). Cada aplicação usou a própria pasta de cache, dividida entre o servidor HTTP e o console, com duração de 3 segundos. Cada leitura foi um processo de console novo. A sequência conferiu miss e depois hit para `all` e `lia`. A criação de um artigo pelo servidor invalidou as duas chaves, e as duas voltaram com o artigo novo. Um título repetido respondeu 422, a transação foi desfeita e a leitura seguinte foi hit. A exclusão pelo servidor invalidou de novo, e depois de 4,5 segundos a chave expirou. No MySQL, a regressão `--catalogo --timestamp --crud` passou na mesma execução. `--console` passou no SQL Server.
+
+Os testes Go cobrem miss, hit, expiração por relógio e invalidação de grupo nos dois backends, além da preservação de outra configuração e da recusa de chaves inválidas. O teste com processos filhos usa a mesma pasta em execuções separadas: o segundo processo acerta, um terceiro invalida o grupo e o quarto erra. No CMS, o teste com SQLite segue criação, rollback, edição, exclusão e expiração. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Pacote cache](../cache) · [Testes](../cache/cache_test.go) · [Teste do CMS](../examples/cms/catalog_cache_test.go)

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Command;
 
+use Cake\Cache\Cache;
 use Cake\Command\Command;
 use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
@@ -27,7 +28,8 @@ final class CatalogListCommand extends Command
     {
         return $parser->setDescription(static::getDescription())
             ->addArgument('author', ['help' => 'Autor do catálogo', 'required' => true, 'choices' => self::AUTHORS])
-            ->addOption('format', ['help' => 'Formato da saída', 'default' => 'text', 'choices' => self::FORMATS]);
+            ->addOption('format', ['help' => 'Formato da saída', 'default' => 'text', 'choices' => self::FORMATS])
+            ->addOption('cached', ['help' => 'Usa o cache catalog e informa hit ou miss', 'boolean' => true]);
     }
 
     public function execute(Arguments $args, ConsoleIo $io): int
@@ -36,6 +38,12 @@ final class CatalogListCommand extends Command
         $author = $args->getArgument('author');
         if ($author !== 'all') {
             $query->find('ownedBy', email: $author . '@example.org');
+        }
+        $cached = (bool)$args->getOption('cached');
+        if ($cached) {
+            $key = 'catalog_' . $author;
+            $hit = Cache::read($key, 'catalog') !== null;
+            $query->cache($key, 'catalog');
         }
         if ($args->getOption('format') === 'json') {
             $items = $query->all()->map(static fn ($row): array => [
@@ -46,6 +54,10 @@ final class CatalogListCommand extends Command
             foreach ($query as $row) {
                 $io->out($row->id . "\t" . $row->title);
             }
+        }
+
+        if ($cached) {
+            $io->err('cache: ' . ($hit ? 'hit' : 'miss'));
         }
 
         return static::CODE_SUCCESS;

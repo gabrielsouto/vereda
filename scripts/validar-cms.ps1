@@ -107,10 +107,17 @@ foreach ($banco in $Bancos) {
     $goPort = Get-FreePort
     $cakePort = Get-FreePort
     $env:CMS_HTTP_ADDR = "127.0.0.1:$goPort"
+    # Cada aplicacao tem a propria pasta de cache, dividida entre servidor e console.
+    $cacheGo = Join-Path $lab "cache-go-$banco"
+    $cacheCake = Join-Path $lab "cache-cake-$banco"
+    Remove-Item $cacheGo, $cacheCake -Recurse -Force -ErrorAction SilentlyContinue
+    $env:CMS_CACHE_DURATION = '3s'
     $apps = @()
     try {
+        $env:CMS_CACHE_DIR = $cacheGo
         $apps += Start-Process -FilePath $servidor -WindowStyle Hidden -PassThru `
             -RedirectStandardError (Join-Path $logs "go-$banco.err") -RedirectStandardOutput (Join-Path $logs "go-$banco.out")
+        $env:CMS_CACHE_DIR = $cacheCake
         $apps += Start-Process -FilePath $Php -ArgumentList ($phpBase + @('-S', "127.0.0.1:$cakePort", '-t', 'webroot', 'webroot/index.php')) `
             -WorkingDirectory $Cake -WindowStyle Hidden -PassThru `
             -RedirectStandardError (Join-Path $logs "cake-$banco.err") -RedirectStandardOutput (Join-Path $logs "cake-$banco.out")
@@ -123,7 +130,10 @@ foreach ($banco in $Bancos) {
             }
             if (!$pronto) { throw "A aplicacao na porta $port nao respondeu. Veja $logs." }
         }
-        python -u scripts/comparar-artigos.py --go $goPort --cake $cakePort --banco $banco --base-teste $base @Comparar
+        Remove-Item Env:CMS_CACHE_DIR
+        $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
+        python -u scripts/comparar-artigos.py --go $goPort --cake $cakePort --banco $banco --base-teste $base @Comparar `
+            --console-go $consoleGo --console-cake $Cake --console-php $Php --cache-go-dir $cacheGo --cache-cake-dir $cacheCake --cache-duracao 3 @phpArgs
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         if ($Pausar) { Read-Host "Go em $goPort, Cake em $cakePort. Enter encerra" | Out-Null }
     } finally {
