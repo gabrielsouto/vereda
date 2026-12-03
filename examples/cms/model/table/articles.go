@@ -104,9 +104,10 @@ func patch(a *entity.Article, in entity.ArticleInput, op validation.Operation) e
 func (t ArticlesTable) Save(ctx context.Context, article *entity.Article) error {
 	draft := *article
 	draft.Slug = slug(draft.Title)
-	err := orm.Transaction(ctx, t.DB, func(db orm.Queryer) error {
+	plan := t.articlePlan()
+	plan.Save = func(ctx context.Context, db orm.Queryer, draft *entity.Article) error {
 		tx := t.withDB(db)
-		if err := tx.checkRules(ctx, draft, true); err != nil {
+		if err := tx.checkRules(ctx, *draft, true); err != nil {
 			return err
 		}
 		err := tx.Insert(ctx,
@@ -124,10 +125,14 @@ func (t ArticlesTable) Save(ctx context.Context, article *entity.Article) error 
 		}
 		draft.ID = saved.ID
 		draft.Created, draft.Modified = saved.Created, saved.Modified
-		return tx.saveTags(ctx, draft)
-	})
+		return nil
+	}
+	plan.AfterSave = func(ctx context.Context, db orm.Queryer, draft *entity.Article) error {
+		return articleCount.Refresh(ctx, db, draft.UserID)
+	}
+	saved, err := orm.SaveGraph(ctx, t.DB, draft, plan)
 	if err == nil {
-		*article = draft
+		*article = saved
 	}
 	return err
 }
@@ -135,9 +140,10 @@ func (t ArticlesTable) Save(ctx context.Context, article *entity.Article) error 
 // SaveChanges grava só as colunas que mudaram entre before e after, como o save()
 // do Cake com os campos "dirty". O slug não muda na edição, como no tutorial.
 func (t ArticlesTable) SaveChanges(ctx context.Context, before, after entity.Article) error {
-	return orm.Transaction(ctx, t.DB, func(db orm.Queryer) error {
+	plan := t.articlePlan()
+	plan.Save = func(ctx context.Context, db orm.Queryer, after *entity.Article) error {
 		tx := t.withDB(db)
-		if err := tx.checkRules(ctx, after, false); err != nil {
+		if err := tx.checkRules(ctx, *after, false); err != nil {
 			return err
 		}
 		var changed []orm.Column
@@ -150,17 +156,43 @@ func (t ArticlesTable) SaveChanges(ctx context.Context, before, after entity.Art
 		if len(changed) == 0 && after.TagString != nil && tx.Timestamp != nil {
 			changed = append(changed, tx.Timestamp.Modified())
 		}
-		if err := tx.UpdateByID(ctx, before.ID, changed...); err != nil {
-			return err
+		return tx.UpdateByID(ctx, before.ID, changed...)
+	}
+	if before.UserID != after.UserID {
+		plan.AfterSave = func(ctx context.Context, db orm.Queryer, draft *entity.Article) error {
+			return articleCount.Refresh(ctx, db, before.UserID, draft.UserID)
 		}
-		return tx.saveTags(ctx, after)
-	})
+	}
+	_, err := orm.SaveGraph(ctx, t.DB, after, plan)
+	return err
 }
 
 // Delete apaga o artigo, como $this->Articles->delete($article). As ligações
 // com tags saem pelo ON DELETE CASCADE de articles_tags.
 func (t ArticlesTable) Delete(ctx context.Context, article entity.Article) error {
-	return t.DeleteByID(ctx, article.ID)
+	_, err := orm.SaveGraph(ctx, t.DB, article, orm.SavePlan[entity.Article]{
+		Save: func(ctx context.Context, db orm.Queryer, article *entity.Article) error {
+			return t.withDB(db).DeleteByID(ctx, article.ID)
+		},
+		AfterSave: func(ctx context.Context, db orm.Queryer, article *entity.Article) error {
+			return articleCount.Refresh(ctx, db, article.UserID)
+		},
+	})
+	return err
+}
+
+var articleCount = orm.CounterCache{
+	Owners: "users", Column: "article_count", Dependents: "articles", ForeignKey: "user_id",
+}
+
+func (t ArticlesTable) articlePlan() orm.SavePlan[entity.Article] {
+	return orm.SavePlan[entity.Article]{
+		Associations: []func(context.Context, orm.Queryer, *entity.Article) error{
+			func(ctx context.Context, db orm.Queryer, article *entity.Article) error {
+				return t.withDB(db).saveTags(ctx, *article)
+			},
+		},
+	}
 }
 
 // saveTags segue o _buildTags() do tutorial: separa tag_string por vírgulas,

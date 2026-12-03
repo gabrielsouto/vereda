@@ -20,6 +20,7 @@ class ArticlesTable extends Table
         $this->addBehavior('Timestamp');
         $this->belongsTo('Users')->setForeignKey('user_id')->setJoinType('INNER');
         $this->belongsToMany('Tags', ['sort' => ['Tags.title' => 'ASC']]);
+        $this->addBehavior('CounterCache', ['Users' => ['article_count']]);
     }
 
     public function validationDefault(Validator $validator): Validator

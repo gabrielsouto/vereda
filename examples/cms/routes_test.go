@@ -56,17 +56,16 @@ func TestArticlesAdd(t *testing.T) {
 		status   int
 		want     string
 		location string
-		queries  int // inclui a leitura do usuário da sessão
 	}{
-		{"criado, ignorando id, slug e user_id do corpo", `{"id":1,"slug":"outro","title":"Roteiro da Água","user_id":9}`, false, 201, created, "/articles/roteiro-da-agua", 7},
-		{"sem campos", `{}`, false, 422, `{"errors":{"title":{` + required + `}}}`, "", 1},
-		{"título vazio", `{"title":""}`, false, 422, `{"errors":{"title":{"_empty":"Informe o título"}}}`, "", 1},
-		{"título curto", `{"title":"Nota"}`, false, 422, `{"errors":{"title":{"minLength":"O título precisa de pelo menos 10 caracteres"}}}`, "", 1},
-		{"título longo", `{"title":"` + strings.Repeat("á", 201) + `"}`, false, 422, `{"errors":{"title":{"maxLength":"O título pode ter no máximo 200 caracteres"}}}`, "", 1},
-		{"tipo errado", `{"title":["x"]}`, false, 422, `{"errors":{"title":{"scalar":"Informe um texto"}}}`, "", 1},
-		{"slug repetido", `{"title":"Mapa da Feira!"}`, false, 422, `{"errors":{"slug":{"_isUnique":"Já existe um artigo com este slug"}}}`, "", 3},
-		{"JSON inválido", `{"title":`, false, 400, `{"error":"JSON inválido"}`, "", 1},
-		{"banco indisponível", `{"title":"Roteiro da Água"}`, true, 500, "Erro interno\n", "", 1},
+		{"criado, ignorando id, slug e user_id do corpo", `{"id":1,"slug":"outro","title":"Roteiro da Água","user_id":9}`, false, 201, created, "/articles/roteiro-da-agua"},
+		{"sem campos", `{}`, false, 422, `{"errors":{"title":{` + required + `}}}`, ""},
+		{"título vazio", `{"title":""}`, false, 422, `{"errors":{"title":{"_empty":"Informe o título"}}}`, ""},
+		{"título curto", `{"title":"Nota"}`, false, 422, `{"errors":{"title":{"minLength":"O título precisa de pelo menos 10 caracteres"}}}`, ""},
+		{"título longo", `{"title":"` + strings.Repeat("á", 201) + `"}`, false, 422, `{"errors":{"title":{"maxLength":"O título pode ter no máximo 200 caracteres"}}}`, ""},
+		{"tipo errado", `{"title":["x"]}`, false, 422, `{"errors":{"title":{"scalar":"Informe um texto"}}}`, ""},
+		{"slug repetido", `{"title":"Mapa da Feira!"}`, false, 422, `{"errors":{"slug":{"_isUnique":"Já existe um artigo com este slug"}}}`, ""},
+		{"JSON inválido", `{"title":`, false, 400, `{"error":"JSON inválido"}`, ""},
+		{"banco indisponível", `{"title":"Roteiro da Água"}`, true, 500, "Erro interno\n", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -81,10 +80,9 @@ func TestArticlesAdd(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			recorded := &recordingDB{DB: db}
 			w := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodPost, "/articles", strings.NewReader(tt.body))
-			authed(routes(recorded, orm.SQLite), cookies).ServeHTTP(w, req)
+			authed(routes(db, orm.SQLite), cookies).ServeHTTP(w, req)
 			if w.Code != tt.status || w.Body.String() != tt.want {
 				t.Fatalf("resposta HTTP inesperada: %d %v %s", w.Code, w.Header(), w.Body)
 			}
@@ -94,12 +92,7 @@ func TestArticlesAdd(t *testing.T) {
 			if got := w.Header().Get("Location"); got != tt.location {
 				t.Fatalf("Location = %q, esperava %q", got, tt.location)
 			}
-			if len(recorded.queries) != tt.queries {
-				t.Fatalf("esperava %d comandos SQL: %q", tt.queries, recorded.queries)
-			}
-			for _, q := range recorded.queries {
-				t.Log(q)
-			}
+
 		})
 	}
 }

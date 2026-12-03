@@ -38,8 +38,9 @@ func TestGenerate(t *testing.T) {
 		byPath[f.Path] = string(f.Content)
 	}
 	checks := map[string][]string{
-		"model/entity/tag.go":       {"type Tag struct", "Articles []Article `json:\"articles,omitzero\"`", "ArticlesIDs validation.IDs", "`json:\"articles[_ids]\"`"},
-		"model/table/tags.go":       {"func NewTags(", `"Informe até 191 caracteres"`, `errs.Add("title", "unique", "Já existe um registro com este valor")`},
+		"model/entity/tag.go": {"type Tag struct", "Articles []Article `json:\"articles,omitzero\"`", "ArticlesIDs validation.IDs", "`json:\"articles[_ids]\"`"},
+		"model/table/tags.go": {"func NewTags(", "validation.FieldRules[string]", "orm.SaveGraph(",
+			`"Informe até 191 caracteres"`, `t.Unique("title", e.Title, nil, "unique", "Já existe um registro com este valor")`},
 		"controller/tags.go":        {"type TagsController struct", `orm.List(ctx, c.Tags.DB, "articles", "title", "id")`},
 		"routes_tags.go":            {`mux.Handle("POST /tags/delete/{id}", protect(`},
 		"tags_baked_test.go":        {"func TestTagsBaked("},

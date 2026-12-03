@@ -17,8 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gabrielsouto/vereda/examples/cms/data"
 	"github.com/gabrielsouto/vereda/bake"
+	"github.com/gabrielsouto/vereda/examples/cms/data"
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/microsoft/go-mssqldb"
 )
@@ -38,6 +38,7 @@ func run(args []string) error {
 	flags := flag.NewFlagSet("bake", flag.ContinueOnError)
 	force := flags.Bool("force", false, "sobrescreve arquivos existentes")
 	dir := flags.String("dir", ".", "raiz da aplicação (onde está o go.mod)")
+	sqlitePath := flags.String("sqlite", "", "arquivo SQLite para introspecção")
 	if err := flags.Parse(args[2:]); err != nil {
 		return err
 	}
@@ -55,6 +56,8 @@ func run(args []string) error {
 	} else if dsn := os.Getenv("CMS_MYSQL_DSN"); dsn != "" {
 		db, err = sql.Open("mysql", dsn)
 		dialect = "mysql"
+	} else if *sqlitePath != "" {
+		db, err = sql.Open("sqlite", *sqlitePath)
 	} else {
 		db, err = data.Demo(ctx)
 	}

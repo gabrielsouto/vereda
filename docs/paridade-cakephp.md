@@ -133,3 +133,21 @@ A livraria reaproveita `ExistsIn` nos cadastros com chave estrangeira. No CMS, `
 `orm.SaveGraph` executa a gravação principal, as associações e `AfterSave` na mesma transação. `AfterCommit` recebe o resultado somente após o commit. Um erro em qualquer etapa transacional reverte o conjunto. Para garantir essa ordem, a API exige uma conexão que permita ao ORM iniciar e confirmar a transação.
 
 O [cadastro da livraria](../examples/livraria/cadastro/escrita.go) usa as etapas para salvar livro e autores ou pedido e itens. O [teste SQLite](../examples/cms/save_graph_test.go) exercita um artigo com tag, recusa a gravação em `AfterSave` e verifica a visibilidade do vínculo em `AfterCommit`.
+
+No CMS, `SaveGraph` inclui `Timestamp`, gravação de tags e atualização de `users.article_count`. No CakePHP, a Table declara `addBehavior('CounterCache', ['Users' => ['article_count']])`. No Go, a Table chama `orm.CounterCache.Refresh` na mesma transação quando um artigo é criado, transferido ou excluído. O comparador `--timestamp` verifica datas, vínculos e contador. [Caso de rollback do contador em SQLite](../examples/cms/counter_cache_test.go)
+
+## Migrations e Bake
+
+O [runner do Vereda](../migrate/runner.go) aplica versões pendentes em ordem, mostra o histórico e reverte a última versão. SQLite e SQL Server usam uma transação para o esquema e o histórico. No MySQL, DDL pode confirmar implicitamente. O runner mantém o bloqueio durante a execução e marca no histórico qualquer versão interrompida para que o estado parcial seja inspecionado antes do próximo comando.
+
+O exemplo de notas cria uma tabela com título único e adiciona uma descrição opcional. No CakePHP, `bin/cake migrations migrate`, `status` e `rollback` usam as [migrações equivalentes](../reference/cakephp/config/Migrations). No Vereda, em uma cópia do CMS, rode os comandos abaixo com um novo arquivo SQLite:
+
+```powershell
+go -C examples/cms run ./cmd/migrate up -sqlite notas.sqlite
+go -C examples/cms run ./cmd/migrate status -sqlite notas.sqlite
+go -C examples/cms run ./cmd/bake all notes -sqlite notas.sqlite
+go -C examples/cms run ./cmd/migrate down -sqlite notas.sqlite
+go -C examples/cms run ./cmd/migrate down -sqlite notas.sqlite
+```
+
+O Bake gera rotas, controller, Table, entidade, formulários e um teste HTTP. A Table usa `FieldRules`, os verificadores de persistência e `SaveGraph`. Para exercitar o CRUD no teste gerado do CMS, aplique `migrations.Notes` ao banco SQLite de `demoDB` antes de configurar as rotas. Para SQL Server e MySQL, configure a conexão da base vazia e os privilégios de DDL para o comando de migração.

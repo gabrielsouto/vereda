@@ -118,51 +118,54 @@ func (t [[.Plural]]Table) Get(ctx context.Context, id string) (entity.[[.Entity]
 // O validador do Bake não para no primeiro erro: um campo pode ter várias mensagens.
 func (t [[.Plural]]Table) NewEntity(in entity.[[.Entity]]Input) (entity.[[.Entity]], error) {
 	var e entity.[[.Entity]]
-	err := validate[[.Entity]](&e, in, true)
+	err := validate[[.Entity]](&e, in, validation.Create)
 	return e, err
 }
 
 func (t [[.Plural]]Table) PatchEntity(e entity.[[.Entity]], in entity.[[.Entity]]Input) (entity.[[.Entity]], error) {
-	err := validate[[.Entity]](&e, in, false)
+	err := validate[[.Entity]](&e, in, validation.Update)
 	return e, err
 }
 
-func validate[[.Entity]](e *entity.[[.Entity]], in entity.[[.Entity]]Input, create bool) error {
+func validate[[.Entity]](e *entity.[[.Entity]], in entity.[[.Entity]]Input, op validation.Operation) error {
 	errs := validation.Errors{}
 [[- range .Editable]]
-	if f := in.[[.Go]]; !f.Present {
-	[[- if .NotNull]]
-		if create {
-			errs.Add("[[.Name]]", "_required", "Campo obrigatório")
+	{
+		f := in.[[.Go]]
+		rules := validation.FieldRules[ [[.GoType]] ]{
+			[[- if .NotNull]]
+			RequiredOnCreate: "Campo obrigatório",
+			NotEmpty: "Preencha este campo",
+			[[- end]]
+			[[- if eq .GoType "string"]]
+			Empty: func(v string) bool { return v == "" },
+			TypeRule: "scalar", TypeMessage: "Informe um texto",
+			[[- if .MaxLength]]
+			Rules: []validation.ValueRule[string]{
+				{Name: "maxLength", Message: "Informe até [[.MaxLength]] caracteres",
+					Accept: func(v string) bool { return utf8.RuneCountInString(v) <= [[.MaxLength]] }},
+			},
+			[[- end]]
+			[[- else]]
+			TypeRule: "[[if eq .GoType "bool"]]boolean[[else]]integer[[end]]",
+			TypeMessage: "[[if eq .GoType "bool"]]Informe um valor booleano[[else]]Informe um número inteiro[[end]]",
+			[[- end]]
 		}
-	[[- end]]
-	} else if f.Null[[if eq .GoType "string"]] || (!f.Invalid && f.Value == "")[[end]] {
-	[[- if .NotNull]]
-		errs.Add("[[.Name]]", "_empty", "Preencha este campo")
-	[[- else]]
-		e.[[.Go]] = nil
-	[[- end]]
-	} else {
-		valid := true
-	[[- if eq .GoType "string"]]
-		if f.Invalid {
-			errs.Add("[[.Name]]", "scalar", "Informe um texto")
-			valid = false
-		}
-		[[- if .MaxLength]]
-		if f.Invalid || utf8.RuneCountInString(f.Value) > [[.MaxLength]] {
+		[[- if and (eq .GoType "string") .MaxLength]]
+		if f.Present && !f.Null && f.Invalid {
 			errs.Add("[[.Name]]", "maxLength", "Informe até [[.MaxLength]] caracteres")
-			valid = false
 		}
 		[[- end]]
-	[[- else]]
-		if f.Invalid {
-			errs.Add("[[.Name]]", "[[if eq .GoType "bool"]]boolean[[else]]integer[[end]]", "[[if eq .GoType "bool"]]Informe um valor booleano[[else]]Informe um número inteiro[[end]]")
-			valid = false
-		}
-	[[- end]]
-		if valid {
-			e.[[.Go]] = [[if .Nullable]]&[[end]]f.Value
+		if rules.Validate(errs, "[[.Name]]", f, op) {
+			[[- if .Nullable]]
+			if f.Null[[if eq .GoType "string"]] || f.Value == ""[[end]] {
+				e.[[.Go]] = nil
+			} else {
+				e.[[.Go]] = &f.Value
+			}
+			[[- else]]
+			e.[[.Go]] = f.Value
+			[[- end]]
 		}
 	}
 [[- end]]
@@ -188,7 +191,8 @@ func (t [[.Plural]]Table) SaveChanges(ctx context.Context, before entity.[[.Enti
 }
 
 func (t [[.Plural]]Table) save(ctx context.Context, before, e *entity.[[.Entity]]) error {
-	return orm.Transaction(ctx, t.DB, func(db orm.Queryer) error {
+	plan := orm.SavePlan[entity.[[.Entity]]]{
+		Save: func(ctx context.Context, db orm.Queryer, e *entity.[[.Entity]]) error {
 		tx := t
 		tx.Table.DB = db
 		if err := tx.checkUnique(ctx, before, *e); err != nil {
@@ -217,19 +221,30 @@ func (t [[.Plural]]Table) save(ctx context.Context, before, e *entity.[[.Entity]
 				return err
 			}
 		}
+		return nil
+		},
+[[- if .Many]]
+		Associations: []func(context.Context, orm.Queryer, *entity.[[.Entity]]) error{
 [[- range .Many]]
-		if e.[[.Field]] != nil {
+		func(ctx context.Context, db orm.Queryer, e *entity.[[$.Entity]]) error {
+			if e.[[.Field]] == nil {
+				return nil
+			}
 			ids := make([]int64, len(e.[[.Field]]))
 			for i, r := range e.[[.Field]] {
 				ids[i] = r.ID
 			}
-			if err := tx.[[.Field]].Link(ctx, db, e.ID, ids); err != nil {
-				return err
-			}
-		}
+			return t.[[.Field]].Link(ctx, db, e.ID, ids)
+		},
 [[- end]]
-		return nil
-	})
+		},
+[[- end]]
+	}
+	saved, err := orm.SaveGraph(ctx, t.DB, *e, plan)
+	if err == nil {
+		*e = saved
+	}
+	return err
 }
 
 // checkUnique é o 'validateUnique' do validador do Bake: confere no banco as
@@ -238,12 +253,9 @@ func (t [[.Plural]]Table) checkUnique(ctx context.Context, before *entity.[[.Ent
 	errs := validation.Errors{}
 [[- range .Editable]][[if .Unique]]
 	if [[if .Nullable]]e.[[.Go]] != nil && (before == nil || !same[[$.Entity]]Value(before.[[.Go]], e.[[.Go]]))[[else]]before == nil || before.[[.Go]] != e.[[.Go]][[end]] {
-		taken, err := t.ExistsBy(ctx, "[[.Name]]", e.[[.Go]])
-		if err != nil {
+		check := t.Unique("[[.Name]]", e.[[.Go]], nil, "unique", "Já existe um registro com este valor")
+		if err := check.Apply(ctx, errs); err != nil {
 			return err
-		}
-		if taken {
-			errs.Add("[[.Name]]", "unique", "Já existe um registro com este valor")
 		}
 	}
 [[- end]][[end]]
@@ -256,17 +268,10 @@ func (t [[.Plural]]Table) checkReferences(ctx context.Context, before *entity.[[
 	errs := validation.Errors{}
 [[- range .Parents]][[if not .Key.PrimaryKey]]
 	if [[if .Key.Nullable]]e.[[.Key.Go]] != nil && (before == nil || !same[[$.Entity]]Value(before.[[.Key.Go]], e.[[.Key.Go]]))[[else]]before == nil || before.[[.Key.Go]] != e.[[.Key.Go]][[end]] {
-		[[- if .Key.Nullable]]
-		related := orm.Table[entity.[[.Entity]]]{DB: t.DB, Projection: t.[[.Field]].Target}
-		ok, err := related.ExistsBy(ctx, "id", *e.[[.Key.Go]])
-		[[- else]]
-		ok, err := t.RelatedExists(ctx, t.[[.Field]], e.[[.Key.Go]])
-		[[- end]]
-		if err != nil {
+		check := t.ExistsIn("[[.Key.Name]]", [[if .Key.Nullable]]*[[end]]e.[[.Key.Go]],
+			[[if .Key.Nullable]]t.[[.Field]].Target.Name[[else]]t.[[.Field]].Name[[end]], "existsIn", "A referência não existe")
+		if err := check.Apply(ctx, errs); err != nil {
 			return err
-		}
-		if !ok {
-			errs.Add("[[.Key.Name]]", "existsIn", "A referência não existe")
 		}
 	}
 [[- end]][[end]]

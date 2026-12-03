@@ -304,7 +304,7 @@ def comparar_formulario(portas):
     finally:
         if criados:
             lista = ", ".join("N'" + t.replace("'", "''") + "'" for t in criados)
-            sqlcmd_sa(f"DELETE FROM articles WHERE title IN ({lista});")
+            excluir_artigos_teste(f"title IN ({lista})")
             print(f"Artigos de teste removidos: {', '.join(criados)}.")
 
 
@@ -380,7 +380,7 @@ def comparar_crud(portas):
                     raise SystemExit(f"Porta {n.porta}: {caso} recebeu HTTP {obtido}, esperava {esperado}")
     finally:
         if criados:
-            sqlcmd_sa("DELETE FROM articles WHERE slug IN (" + ", ".join(f"N'{s}'" for s in criados) + ");")
+            excluir_artigos_teste("slug IN (" + ", ".join(f"N'{s}'" for s in criados) + ")")
     consultar(portas[0][1], "/articles/primeira-pauta")
     print("Go e CakePHP: exclusão com Flash; 405 em GET, 404 para slug inexistente e 403 vindo de outro site.")
 
@@ -408,6 +408,24 @@ def sqlcmd_sa(sql, leitura=False):
         return [linha.strip() for linha in result.stdout.decode("utf-8").splitlines() if linha.strip()]
 
 
+def excluir_artigos_teste(filtro):
+    """Repara a contagem quando a limpeza da fixture grava diretamente no banco."""
+    sqlcmd_sa(
+        f"DELETE FROM articles WHERE {filtro};"
+        "UPDATE users SET article_count = (SELECT COUNT(*) FROM articles WHERE articles.user_id = users.id);"
+    )
+
+
+def conferir_counter_cache():
+    total = sqlcmd_sa(
+        "SELECT id FROM users WHERE article_count <> "
+        "(SELECT COUNT(*) FROM articles WHERE articles.user_id = users.id);",
+        leitura=True,
+    )
+    if total:
+        raise SystemExit(f"CounterCache: contagem divergente para usuários {total}")
+
+
 def conferir_base_teste(portas):
     """Confirma que ambas as aplicações leem a base de teste antes de escrever via HTTP."""
     marca = f"vereda-prova-{uuid4().hex}"
@@ -423,7 +441,7 @@ def conferir_base_teste(portas):
 
 
 def comparar_timestamp(portas):
-    """Lê as datas no banco e força rollback com uma restrição só da base fictícia."""
+    """Compara Timestamp, CounterCache e rollback na mesma gravação."""
     marca = uuid4().hex[:12]
     bloqueada = f"timestamp-bloqueada-{marca}"
     restricao = f"ck_timestamp_{marca}"
@@ -442,6 +460,7 @@ def comparar_timestamp(portas):
         except ValueError as err:
             raise SystemExit(f"Timestamp: datas inválidas em {slug}: {linhas[0]}") from err
 
+    conferir_counter_cache()
     try:
         sqlcmd_sa(f"INSERT INTO tags (title) VALUES ('{bloqueada}');")
         tag_id = int(sqlcmd_sa(f"SELECT id FROM tags WHERE title = '{bloqueada}';", leitura=True)[0])
@@ -461,6 +480,7 @@ def comparar_timestamp(portas):
             created, modified = datas(slug)
             if created != modified or not inicio <= created <= agora_utc():
                 raise SystemExit(f"{nome}: as datas de criação não vieram do relógio da Table")
+            conferir_counter_cache()
 
             editar = f"/articles/edit/{slug}"
             sleep(1.1)
@@ -489,15 +509,21 @@ def comparar_timestamp(portas):
             status, _, _ = navegador.enviar({"title": titulo + " falha", "tag_string": bloqueada})
             if status != 500 or sqlcmd_sa(f"SELECT id FROM articles WHERE slug = '{falho}';", leitura=True):
                 raise SystemExit(f"{nome}: criação com vínculo inválido escapou do rollback")
+            conferir_counter_cache()
 
-        print("Go e CakePHP: Timestamp conferido na criação, edição, troca de tags, no-op e rollback.")
+            status, _, _ = navegador.enviar({}, caminho=f"/articles/delete/{slug}", tela="/articles")
+            if status != 302 or sqlcmd_sa(f"SELECT id FROM articles WHERE slug = '{slug}';", leitura=True):
+                raise SystemExit(f"{nome}: artigo permaneceu no banco após excluir")
+            conferir_counter_cache()
+
+        print("Go e CakePHP: Timestamp, CounterCache e rollback conferidos na gravação e na exclusão.")
     finally:
         if com_restricao:
             operacao = "DROP CHECK" if SERVIDOR == "mysql" else "DROP CONSTRAINT"
             sqlcmd_sa(f"ALTER TABLE articles_tags {operacao} {restricao};")
         if artigos:
             ids = ", ".join(f"'{slug}'" for slug in artigos)
-            sqlcmd_sa(f"DELETE FROM articles WHERE slug IN ({ids});")
+            excluir_artigos_teste(f"slug IN ({ids})")
         sqlcmd_sa(f"DELETE FROM tags WHERE title = '{bloqueada}';")
 
 
@@ -565,7 +591,8 @@ def comparar_tags(portas):
                 raise SystemExit(f"Edição de tags '{tag_string}': HTTP {status}, {lidos!r}")
     finally:
         if criados:
-            sqlcmd_sa("DELETE FROM articles WHERE slug IN (" + ", ".join(f"N'{s}'" for s in criados) + ");" + RESTAURA_TAGS)
+            excluir_artigos_teste("slug IN (" + ", ".join(f"N'{s}'" for s in criados) + ")")
+            sqlcmd_sa(RESTAURA_TAGS)
     print(f"Go e CakePHP: {len(caminhos)} listas por tag iguais em JSON e HTML; tags criadas e editadas por um aparecem iguais no outro.")
 
 
@@ -787,7 +814,7 @@ def comparar_escrita(portas):
     finally:
         if criados:
             lista = ", ".join("N'" + s + "'" for s in criados)
-            sqlcmd_sa(f"DELETE FROM articles WHERE slug IN ({lista});")
+            excluir_artigos_teste(f"slug IN ({lista})")
             print(f"Artigos de teste removidos: {', '.join(criados)}.")
 
 
