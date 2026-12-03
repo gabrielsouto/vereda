@@ -721,6 +721,71 @@ def caminho_de(cabecalhos):
     return u.path + ("?" + u.query if u.query else "")
 
 
+def comparar_translate(portas):
+    leitura = "/article-translations/primeira-pauta"
+    escrita = "/article-translations"
+    artigo = {"slug": "primeira-pauta"}
+    if sqlcmd_sa("SELECT COUNT(*) FROM articles_translations WHERE id = 10;", leitura=True) != ["0"]:
+        raise SystemExit("Translate: prepare uma base de teste nova, com traduções vazias.")
+
+    def snapshot():
+        return sqlcmd_sa("SELECT locale, title FROM articles_translations WHERE id = 10 ORDER BY locale;", leitura=True)
+
+    for nome, porta in portas:
+        check_name = "ck_translate_" + uuid4().hex[:10]
+        constraint = False
+        navegador = sessao(porta)
+
+        def gravar(en=None, es=None, status=200):
+            translations = {
+                lang: {"title": title}
+                for lang, title in (("en", en), ("es", es)) if title is not None
+            }
+            data = json.dumps({**artigo, "translations": translations}).encode()
+            pedido = Request(f"http://127.0.0.1:{porta}{escrita}", data=data,
+                             headers={"Accept": "application/json", "Content-Type": "application/json"})
+            try:
+                resposta = navegador.abrir(pedido, timeout=15)
+            except HTTPError as error:
+                resposta = error
+            with resposta:
+                if resposta.status != status or (status == 200 and json.load(resposta) != {"id": 10}):
+                    raise SystemExit(f"{nome}: escrita de tradução voltou HTTP {resposta.status}, esperava {status}.")
+
+        def conferir(query, title, translations):
+            esperado = {"id": 10, "title": title, "translations": {lang: {"title": text} for lang, text in translations.items()}}
+            recebido = consultar(porta, leitura + query)
+            if recebido != esperado:
+                raise SystemExit(f"{nome}: leitura de tradução divergente: {recebido!r}, esperava {esperado!r}")
+
+        try:
+            conferir("?locale=fr", "Primeira pauta", {})
+            en = "The first newsroom assignment"
+            es = "La primera tarea del diario"
+            gravar(en, es)
+            conferir("?locale=fr&include=es", en, {"es": es})
+            conferir("?locale=es&include=en,es", es, {"en": en, "es": es})
+            conferir("?locale=pt", "Primeira pauta", {})
+            es = "La primera tarea revisada"
+            gravar(es=es)
+            conferir("?locale=es&include=en,es", es, {"en": en, "es": es})
+            before = snapshot()
+            sqlcmd_sa(f"ALTER TABLE articles_translations ADD CONSTRAINT {check_name} CHECK (title <> 'blocked translation');")
+            constraint = True
+            gravar("English text to be rolled back", "blocked translation", status=500)
+            if before != snapshot():
+                raise SystemExit(f"{nome}: a falha na segunda tradução não reverteu a primeira.")
+            conferir("?locale=en&include=en,es", en, {"en": en, "es": es})
+            if consultar(porta, "/articles/primeira-pauta")["title"] != "Primeira pauta":
+                raise SystemExit(f"{nome}: editar a tradução alterou o original.")
+        finally:
+            if constraint:
+                drop = "DROP CHECK" if SERVIDOR == "mysql" else "DROP CONSTRAINT"
+                sqlcmd_sa(f"ALTER TABLE articles_translations {drop} {check_name};")
+            sqlcmd_sa("DELETE FROM articles_translations WHERE id = 10;")
+    print("Go e CakePHP: idiomas selecionados, fallback, edição isolada e rollback de traduções conferidos.")
+
+
 def comparar_recursos(portas, vazia):
     for nome, porta in portas:
         base = "/api/articles"
@@ -1008,6 +1073,7 @@ parser.add_argument("--rotas", action="store_true",
                     help="Compara o prefixo /admin e o escopo de artigos com login")
 parser.add_argument("--tree", action="store_true", help="Compara árvore de categorias e rollback em base nova")
 parser.add_argument("--recursos", action="store_true", help="Compara rotas REST nomeadas e aninhadas")
+parser.add_argument("--translate", action="store_true", help="Compara idiomas e rollback de traduções")
 parser.add_argument("--tags", action="store_true",
                     help="Compara tags: listas por tag, tag_string na criação e na edição; restaura os dados ao final")
 parser.add_argument("--bake", action="store_true",
@@ -1022,7 +1088,8 @@ parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserve
                     help="Banco dos servidores comparados, usado para restaurar os dados ao final")
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
-grava_dados = args.formulario or args.tags or args.bake or args.crud or args.escrita or args.auth or args.timestamp or args.rotas or args.tree
+grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita,
+                  args.auth, args.timestamp, args.rotas, args.tree, args.translate))
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
     parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
 if grava_dados and (not args.base_teste or args.vazia):
@@ -1134,6 +1201,9 @@ if args.tree:
 
 if args.recursos:
     comparar_recursos(portas, args.vazia)
+
+if args.translate:
+    comparar_translate(portas)
 
 if args.tags:
     comparar_tags(portas)

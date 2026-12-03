@@ -72,6 +72,9 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	mux.Handle("POST /categories/move", protect(web.JSONCommand(categories.Move)))
 	articles := controller.ArticlesController{Articles: table.NewArticles(db, dialect)}
 	registerResources(named, articles)
+	translations := controller.TranslationsController{Articles: articles.Articles}
+	mux.HandleFunc("GET /article-translations/{slug}", web.JSON(translations.Read))
+	mux.Handle("POST /article-translations", protect(web.JSONCommand(translations.Save)))
 	accounts := controller.UsersController{Users: users, Auth: authn, Views: views}
 
 	login := web.FormProtection{Key: sessionKey, Required: []string{"email", "password"}}.
@@ -129,7 +132,8 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 		if r.Method != http.MethodPost || contentType != "application/json" {
 			return false
 		}
-		return r.URL.Path == "/articles" || r.URL.Path == "/categories" || r.URL.Path == "/categories/move"
+		return r.URL.Path == "/articles" || r.URL.Path == "/categories" || r.URL.Path == "/categories/move" ||
+			r.URL.Path == "/article-translations"
 	}}
 	return http.NewCrossOriginProtection().Handler(csrf.Middleware(authn.Middleware(mux)))
 }

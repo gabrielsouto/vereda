@@ -35,7 +35,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | `Cake\Utility` | [Slugs](../text/slug.go), [inflexão do Bake](../bake/inflect.go) e pacotes padrão para arquivos, JSON e XML. | Casos de `Hash` e transformação de árvores, pluralização e convenções, texto, arquivos, XML e utilitários de segurança. |
 | `Cake\I18n` | Unicode, datas e fusos pelos pacotes do Go. Mensagens atuais são definidas nos exemplos e geradores. | Tradução com pluralização, formatação local de data/número/moeda e regras sensíveis à localidade. |
 
-O CMS demonstra `Timestamp`, `CounterCache` e o [Tree básico](#tree-básico-no-cms). O inventário inclui `Tree` avançado, `Translate`, filtros de contagem e opções como nomes de campo configuráveis e `touch()` para ampliar o Timestamp. [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
+O CMS demonstra `Timestamp`, `CounterCache`, [Tree básico](#tree-básico-no-cms) e [Translate](#translate-nos-artigos). O inventário inclui `Tree` avançado, filtros de contagem e opções como nomes de campo configuráveis e `touch()` para ampliar o Timestamp. [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
 
 ## Operação e testes
 
@@ -253,3 +253,31 @@ $api->resources('Articles', ['only' => ['index', 'view']], function (RouteBuilde
 O nome de um recurso inclui o escopo e a ação. No CakePHP da referência, `connectOptions` configura os nomes explícitos usados para gerar os mesmos links. O Go registra apenas os handlers fornecidos e delega ao `ServeMux` a resposta para métodos indisponíveis. A referência declara a resposta `OPTIONS` do detalhe que o comparador exercita. [Configuração Go](../examples/cms/routes_resources.go) · [Configuração CakePHP](../reference/cakephp/config/routes.php) · [Rotas de recursos no CakePHP](https://book.cakephp.org/5.x/development/routing.html#resource-routing)
 
 O comparador `--recursos` confere a lista, abre o detalhe pelo link gerado, consulta a tag com dois IDs e verifica 404 para o índice aninhado omitido e 405 para o método indisponível. [Teste com SQLite](../examples/cms/resources_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)
+
+## Translate nos artigos
+
+`GET /article-translations/primeira-pauta?locale=fr&include=es` devolve o título em francês quando presente, usa o inglês como fallback e, em seguida, o título original em português. O mapa `translations` contém apenas os idiomas pedidos em `include`. O CMS configura os idiomas `pt` e `en` como original e fallback.
+
+Em Go, a Table fornece `orm.Translate[ArticleTranslation]` com a projeção dos campos traduzíveis. O controller carrega os idiomas necessários em uma consulta à tabela de traduções e resolve o título sobre o original.
+
+```go
+translations := articles.Translations()
+localized, err := translations.Load(ctx, article.ID, "fr", "en", "es")
+if err != nil {
+    return err
+}
+result, err := translations.Resolve(table.ArticleTranslation{Title: &article.Title}, localized, "fr")
+```
+
+No CakePHP, a Table registra o behavior `Translate` com estratégia `ShadowTable`. A ação carrega os registros com o finder `translations` e aplica a mesma ordem de fallback.
+
+```php
+$article = $table->find('translations', locales: ['fr', 'en', 'es'])
+    ->where(['LocalizedArticles.slug' => $slug])->firstOrFail();
+$translations = $article->get('_translations');
+$title = $translations['fr']->title ?? $translations['en']->title ?? $article->title;
+```
+
+O autor pode enviar `POST /article-translations` com `{"slug":"primeira-pauta","translations":{"es":{"title":"Primera tarea"}}}`. A tabela `articles_translations` usa a chave `(id, locale)`. As duas aplicações serializam gravações do mesmo artigo pela linha principal e salvam os idiomas informados numa transação. No Go, `Save` recebe um mapa de idiomas para colunas. Na referência, cada gravação usa o locale do behavior dentro da transação. [Table Go](../examples/cms/model/table/translations.go) · [Table CakePHP](../reference/cakephp/src/Model/Table/LocalizedArticlesTable.php) · [Translate no CakePHP](https://book.cakephp.org/5.x/orm/behaviors/translate.html)
+
+`go -C examples/cms test -run TestTraducoesDeArtigo -count=1 ./...` passa com SQLite em memória. O teste HTTP cobre a seleção de idioma, fallback, edição isolada, autorização e rollback. Em bases fictícias novas, `python scripts/comparar-artigos.py --translate --recursos --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13 com CakePHP 5.4.5. O comparador provocou erro na segunda gravação e conferiu a reversão pelo HTTP e pelo estado físico das traduções. [Teste SQLite](../examples/cms/translations_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)
