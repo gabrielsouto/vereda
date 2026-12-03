@@ -483,6 +483,32 @@ def comparar_diagnosticos(portas, log_paths):
     print("Go e CakePHP: CSP, cabeçalhos, HTTPS e erros HTML/JSON correlacionados conferidos.")
 
 
+def comparar_resumo_editorial(portas, artigos):
+    english = {
+        "locale": "en-US", "title": "Editorial summary", "calendar": "Editorial calendar",
+        "estimated_views": "12,345", "number": "1,234.56", "budget": "R$ 1,234.56", "date": "02/28/2025 21:30",
+        "week_start": "2025-02-23", "next_review": "2025-03-31T09:00:00-04:00",
+    }
+    portuguese = {
+        "locale": "pt-BR", "title": "Resumo editorial", "calendar": "Editorial calendar",
+        "estimated_views": "12.345", "number": "1.234,56", "budget": "R$ 1.234,56", "date": "28/02/2025 23:30",
+        "week_start": "2025-02-24", "next_review": "2025-03-31T09:00:00-03:00",
+    }
+    for name, port in portas:
+        for locale, expected, noun in [("en-US", english, "article"), ("pt-BR", portuguese, "artigo"), ("fr-FR", english, "article")]:
+            for selected, count in [("", len(artigos)), ("&article=10", int(bool(artigos))), ("&article=999999", 0)]:
+                path = f"/editorial-summary?locale={locale}{selected}"
+                ending = "" if count == 1 or (count == 0 and locale == "pt-BR") else "s"
+                want = {**expected, "articles": f"{count} {noun}{ending}"}
+                actual = consultar(port, path)
+                if actual != want:
+                    raise SystemExit(f"{name}: resumo localizado em {path}: {actual!r}, esperava {want!r}")
+        actual = consultar(port, "/editorial-summary?article=zero", status=422)
+        if actual != {"error": "ID de artigo inválido"}:
+            raise SystemExit(f"{name}: filtro inválido retornou {actual!r}")
+    print("Go e CakePHP: domínio, plural, fallback, números, BRL, datas e recorrência conferidos em dois idiomas.")
+
+
 class Tokens(HTMLParser):
     """Reduz o HTML a tags, atributos e texto, sem espaços de indentação e com entidades decodificadas.
     Assim o &#39; do Go e o &#039; do PHP, ou a quebra de linha entre <li>, não contam como diferença."""
@@ -1736,6 +1762,7 @@ parser.add_argument("--reverse-routing", action="store_true", help="Compara URLs
 parser.add_argument("--jornal", action="store_true", help="Compara callbacks do controller, páginas e resposta HTTP 304")
 parser.add_argument("--politicas-http", action="store_true", help="Compara upload, revogação de sessão, CORS e cotas")
 parser.add_argument("--diagnosticos-http", action="store_true", help="Compara cabeçalhos, HTTPS e renderização dos erros")
+parser.add_argument("--resumo-editorial", action="store_true", help="Compara mensagens, moeda, fuso e calendário do resumo editorial")
 parser.add_argument("--diagnosticos-log-go", help="Arquivo local do logger Go para conferir a correlação")
 parser.add_argument("--diagnosticos-log-cake", help="Arquivo local do logger CakePHP para conferir a correlação")
 parser.add_argument("--escrita", action="store_true",
@@ -1861,6 +1888,8 @@ if args.politicas_http:
     comparar_politicas_http(portas)
 if args.diagnosticos_http:
     comparar_diagnosticos(portas, {"Go": args.diagnosticos_log_go, "CakePHP": args.diagnosticos_log_cake})
+if args.resumo_editorial:
+    comparar_resumo_editorial(portas, esperado)
 
 if args.html and not args.vazia:
     comparar_html(portas)

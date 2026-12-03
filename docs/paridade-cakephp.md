@@ -33,7 +33,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | `Cake\Event` | [Listeners tipados, prioridade, propagação e eventos da aplicação e da Table](#eventos-na-publicação-de-artigos). | Eventos de outros ciclos de vida, previstos nas entregas que os utilizam. |
 | `Cake\Collection` | `collection` opera sobre iteradores tipados, inclusive os de `Query.Iter` e `SelectQuery.Iter`. [Coleções no CMS](#coleções-de-artigos) | Expandir operações conforme surgirem casos de uso. |
 | `Cake\Utility` | [Slugs](../text/slug.go), [inflexão do Bake](../bake/inflect.go) e pacotes padrão para arquivos, JSON e XML. | Casos de `Hash` e transformação de árvores, pluralização e convenções, texto, arquivos, XML e utilitários de segurança. |
-| `Cake\I18n` | Unicode, datas e fusos pelos pacotes do Go. Mensagens atuais são definidas nos exemplos e geradores. | Tradução com pluralização, formatação local de data/número/moeda e regras sensíveis à localidade. |
+| `Cake\I18n` | [Catálogos por domínio](../i18n/catalog.go) com fallback e pluralização. O [resumo editorial](#resumo-editorial-em-dois-idiomas) mostra datas, números, moeda e regras por idioma. | Expandir fontes de catálogo e integrações conforme novos usos. |
 
 O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-editoriais), [Tree básico](#tree-básico-no-cms), [Tree avançado](#tree-avançado-no-cms) e [Translate](#translate-nos-artigos). [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
 
@@ -56,7 +56,7 @@ O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-e
 | Authentication | [Senha, login e middleware de identidade](../web/auth.go). Provedores, autenticação por outros identificadores e estratégias combináveis são casos futuros. |
 | Authorization | O CMS aplica uma [política tipada](../web/policy.go) de autoria no controller. Escopos de consulta e mensagens por decisão estão em aberto. |
 | Bake | [Gera CRUD e associações](../bake/generate.go). Gerar estrutura de aplicação, comandos, configurações por projeto e opções adicionais de scaffolding são casos futuros. |
-| Chronos | `time` no Go cobre instantes, duração e fusos. A equivalência de manipulação de datas, recorrências e relógio de teste ainda precisa de casos. O CakePHP da referência fixa `cakephp/chronos` 3.5.2. |
+| Chronos | `time` e [`calendar`](../calendar/calendar.go) cobrem fusos, início da semana e recorrência mensal com relógio injetável. O CakePHP da referência fixa `cakephp/chronos` 3.5.2. |
 | Debug Kit | Diagnóstico hoje por testes, logs e coleta do benchmark. Uma inspeção local de requests, consultas, cache e tempos está em aberto. |
 | Elasticsearch | Integração de pesquisa, mapeamento de documentos e atualização de índices estão em aberto. |
 | Migrations | [Runner reutilizável](../migrate/runner.go) com aplicação, status, histórico e rollback, verificado nos três bancos. |
@@ -656,3 +656,22 @@ $https = new HttpsEnforcerMiddleware([
 Para exercitar as políticas de laboratório, configure `VEREDA_HTTP_DIAGNOSTICS=1` nos dois processos. `/diagnostics/domain` retorna 409 com a mensagem pública. `/diagnostics/panic` retorna 500 com a mensagem genérica. O cabeçalho `Accept` seleciona HTML ou JSON e `X-Request-ID` permite encontrar o erro e seus detalhes no log. Um panic depois que a resposta começou é registrado e encerra a conexão em curso. `GET /diagnostics/secure?q=1%2B2` redireciona para o host fictício `cms.example.org`. [Cabeçalhos Go](../web/security_headers.go) · [Renderer e logger Go](../web/error_handler.go) · [Exemplo Go](../examples/cms/routes_diagnostics.go) · [Middleware CakePHP](../reference/cakephp/src/Middleware/CorrelatedErrorMiddleware.php) · [HTTPS no CakePHP](https://book.cakephp.org/5.x/security/https-enforcer.html) · [Erros no CakePHP](https://book.cakephp.org/5.x/development/errors.html)
 
 `python scripts/comparar-artigos.py --diagnosticos-http --diagnosticos-log-go <stderr-go> --diagnosticos-log-cake <logs/error.log> --jornal --detalhe --banco <dialeto> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e MySQL 8.4.13. O comparador verificou 409 e 500 em HTML e JSON, a preferência de `Accept`, a correlação nos arquivos de log e o redirecionamento 308 ao host canônico. A comparação rodou sobre HTTP local. Um teste Go estabeleceu uma conexão TLS real e verificou HSTS. Outros testes cobriram proxy confiável e panic depois do primeiro byte da resposta. [Testes de erros](../web/error_handler_test.go) · [Testes de HTTPS](../web/security_headers_test.go) · [Teste HTTP do CMS](../examples/cms/diagnostics_test.go) · [Comparador](../scripts/comparar-artigos.py)
+
+## Resumo editorial em dois idiomas
+
+`GET /editorial-summary?locale=pt-BR` e `GET /editorial-summary?locale=en-US` consultam a mesma contagem de artigos. `&article=10` mostra o singular e um ID fictício ausente mostra a forma de zero de cada idioma. A aplicação usa inglês como fallback. No domínio `editorial`, a mensagem sobre o calendário existe só em inglês, então também demonstra o fallback de uma chave em uma resposta portuguesa.
+
+```go
+tr := i18n.Translator{Catalog: catalogs, Locale: locale, Fallback: language.AmericanEnglish}
+title := tr.Text("editorial", "title")
+articles := tr.Count("editorial", "article", count)
+```
+
+```php
+$title = __d('editorial', 'title');
+$articles = __dn('editorial', '%d article', '%d articles', $count, $count);
+```
+
+O mesmo orçamento fictício em BRL aparece como `R$ 1.234,56` ou `R$ 1,234.56`. O CMS Go declara o layout de data e fuso para cada idioma e usa os dados de localização de `golang.org/x/text` para plural, números e moeda. A referência usa `Cake\I18n\Number` e `DateTime`. O relógio de demonstração está fixo em `2025-03-01T02:30:00Z`. Esse instante ainda é 28 de fevereiro em São Paulo e Nova York. O início da semana cai na segunda ou no domingo conforme o perfil do exemplo. A revisão mensal do dia 31 ocorre no último dia dos meses mais curtos, mantendo o horário local de 9h. [Catálogo Go](../i18n/catalog.go) · [Calendário Go](../calendar/calendar.go) · [Controller CakePHP](../reference/cakephp/src/Controller/EditorialSummaryController.php) · [I18n no CakePHP](https://book.cakephp.org/5.x/core-libraries/internationalization-and-localization.html)
+
+`python scripts/comparar-artigos.py --resumo-editorial --detalhe --banco <dialeto> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e MySQL 8.4.13, com catálogo limpo na referência. A comparação conferiu singular, plural, zero, idioma de fallback, número, moeda e datas. O teste Go percorreu fevereiro bissexto, a troca de horário de verão e meses com 30 ou 31 dias. Uma ocorrência no horário local inexistente foi pulada. [Testes do catálogo](../i18n/catalog_test.go) · [Testes de calendário](../calendar/calendar_test.go) · [Teste HTTP do CMS](../examples/cms/i18n_test.go)
