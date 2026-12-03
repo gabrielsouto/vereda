@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"strings"
 
 	"github.com/gabrielsouto/vereda/examples/cms/controller"
 	"github.com/gabrielsouto/vereda/examples/cms/controller/admin"
@@ -71,6 +72,13 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	mux.HandleFunc("GET /article-collections", web.JSON(web.Query(collections.Index)))
 	articleEvents := controller.ArticleEventsController{Articles: articles.Articles}
 	mux.Handle("POST /article-events", protect(web.JSONCommand(articleEvents.Run)))
+	mux.Handle("POST /article-validation/create", protect(web.JSONCommand(articles.ValidateCreate)))
+	mux.Handle("POST /article-validation/import", protect(web.JSONCommand(articles.ValidateImport)))
+	mux.Handle("POST /article-validation/edit/{slug}", protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		web.JSONCommand(func(ctx context.Context, input entity.ArticleValidationInput) (controller.ArticleValidationResult, error) {
+			return articles.ValidateEdit(ctx, r.PathValue("slug"), input)
+		})(w, r)
+	})))
 	registerResources(named, articles)
 	translations := controller.TranslationsController{Articles: articles.Articles}
 	mux.HandleFunc("GET /article-translations/{slug}", web.JSON(translations.Read))
@@ -144,7 +152,7 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 			return false
 		}
 		return r.URL.Path == "/articles" || r.URL.Path == "/article-translations" || r.URL.Path == "/article-events" ||
-			categoryWrites[r.URL.Path] || editorialWrites[r.URL.Path] != nil
+			strings.HasPrefix(r.URL.Path, "/article-validation/") || categoryWrites[r.URL.Path] || editorialWrites[r.URL.Path] != nil
 	}}
 	return http.NewCrossOriginProtection().Handler(csrf.Middleware(authn.Middleware(mux)))
 }

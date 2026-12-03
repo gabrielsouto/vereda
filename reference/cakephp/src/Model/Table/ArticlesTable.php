@@ -25,13 +25,82 @@ class ArticlesTable extends Table
 
     public function validationDefault(Validator $validator): Validator
     {
-        // Para no primeiro erro de cada campo, como o NewEntity da versão Go.
-        $validator->setStopOnFailure();
+        return $this->validateTitle($validator, false);
+    }
 
+    public function validationPreviewCreate(Validator $validator): Validator
+    {
+        return $this->validateTitle($validator, true);
+    }
+
+    public function validationPreviewEdit(Validator $validator): Validator
+    {
+        $changed = static fn(array $context): bool => is_string($context['data']['title'] ?? null)
+            && $context['data']['title'] !== ($context['previousTitle'] ?? '');
+        $message = 'Informe o motivo da mudança de título';
+
+        return $this->validateTitle($validator, true)
+            ->requirePresence('revision_note', $changed, $message)
+            ->notEmptyString('revision_note', $message, $changed)
+            ->add('revision_note', 'scalar', [
+                'rule' => static fn(mixed $value): bool => is_string($value),
+                'message' => 'Informe um texto',
+                'on' => $changed,
+            ]);
+    }
+
+    public function validationPreviewImport(Validator $validator): Validator
+    {
+        $entry = $this->validateTitle(new Validator(), true);
+        $this->requireSourceCode($entry, 'source_id');
+
+        return $this->requireSourceCode($validator->setStopOnFailure(), 'source')
+            ->requirePresence('entries', 'create', 'Campo obrigatório')
+            ->notEmptyArray('entries', 'Informe pelo menos um artigo')
+            ->add('entries', 'list', [
+                'rule' => static fn(mixed $value): bool => is_array($value),
+                'message' => 'Informe uma lista de artigos',
+            ])
+            ->addNestedMany('entries', $entry);
+    }
+
+    public function sourceCode(mixed $value): bool
+    {
+        return is_string($value) && preg_match('/\A[A-Z]+-[0-9]+\z/', $value) === 1;
+    }
+
+    private function requireSourceCode(Validator $validator, string $field): Validator
+    {
+        return $validator
+            ->requirePresence($field, 'create', 'Campo obrigatório')
+            ->notEmptyString($field, 'Informe o código de origem')
+            ->add($field, 'scalar', [
+                'rule' => static fn(mixed $value): bool => is_string($value),
+                'message' => 'Informe um texto',
+            ])
+            ->add($field, 'sourceCode', [
+                'rule' => 'sourceCode',
+                'provider' => 'table',
+                'message' => 'Use letras maiúsculas, hífen e números',
+            ]);
+    }
+
+    private function validateTitle(Validator $validator, bool $typed): Validator
+    {
+        // Para no primeiro erro de cada campo, como o NewEntity da versão Go.
         $validator
+            ->setStopOnFailure()
             ->requirePresence('title', 'create', 'Campo obrigatório')
-            ->notEmptyString('title', 'Informe o título')
-            ->scalar('title', 'Informe um texto')
+            ->notEmptyString('title', 'Informe o título');
+        if ($typed) {
+            $validator->add('title', 'scalar', [
+                'rule' => static fn(mixed $value): bool => is_string($value),
+                'message' => 'Informe um texto',
+            ]);
+        } else {
+            $validator->scalar('title', 'Informe um texto');
+        }
+        $validator
             ->minLength('title', 10, 'O título precisa de pelo menos 10 caracteres')
             ->maxLength('title', 200, 'O título pode ter no máximo 200 caracteres');
 

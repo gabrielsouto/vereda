@@ -28,7 +28,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações, chaves geradas e [SELECT com projeção tipada, joins e expressões agrupadas](../orm/select.go). A livraria demonstra [filtros e agregações SQL](#expressões-sql-no-relatório-de-preços), [consultas compostas](#consultas-compostas-no-relatório-de-movimentos) e [tipos exatos, chaves compostas e lotes](#tipos-chaves-compostas-e-lotes-de-tarifas). SQLite, SQL Server e MySQL estão nos exemplos. | Locking e ampliação do esquema e das migrations por dialeto. |
 | `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados, [paginação](../orm/paginate.go) e [localização de repositórios](#localizador-de-tables-e-serviços-no-catálogo). | Result sets com transformação e cache de consultas. |
 | `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go), [Timestamp e CounterCache configuráveis](#timestamp-e-countercache-nas-notas-editoriais). A livraria cobre relações opcionais e autorreferentes e [grafos de associações](#leitura-e-gravação-do-grafo-de-pedido). O CMS demonstra finders, regras de gravação e [Tree por escopo](#tree-avançado-no-cms). | Eventos e result sets. |
-| `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O CMS usa regras por operação. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores e validação aninhada. |
+| `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). [Validação composta](#validação-composta-de-artigos) com conjuntos nomeados, condições, regras reutilizáveis e campos aninhados. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Ampliar o catálogo de regras e mensagens conforme novos usos. |
 | `Cake\Form` | [`web.Form`](../web/form.go) decodifica formulários, chama ações tipadas e volta a exibir erros. [`view.Form`](../view/form.go) renderiza controles e valores. | Formulários sem Table com esquema e validação declarativos, formulários aninhados, campos compostos e execução reutilizável. |
 | `Cake\Event` | [Listeners tipados, prioridade, propagação e eventos da aplicação e da Table](#eventos-na-publicação-de-artigos). | Eventos de outros ciclos de vida, previstos nas entregas que os utilizam. |
 | `Cake\Collection` | `collection` opera sobre iteradores tipados, inclusive os de `Query.Iter` e `SelectQuery.Iter`. [Coleções no CMS](#coleções-de-artigos) | Expandir operações conforme surgirem casos de uso. |
@@ -504,3 +504,28 @@ $byAuthor = $items->groupBy('author')->toArray();
 `Map` e `Take` trabalham à medida que o consumidor avança. Uma nova iteração de `Query.Iter` abre outra consulta e um `break` fecha o cursor. `Collect` guarda a projeção uma vez para os quatro cálculos. Associações carregadas com JOIN, como `Users`, permitem ler uma linha por vez. Associações em consultas separadas, como `Tags`, carregam um lote completo quando o percurso começa. [Coleções Go](../collection/collection.go) · [Action Go](../examples/cms/controller/article_collections.go) · [Action CakePHP](../reference/cakephp/src/Controller/ArticleCollectionsController.php) · [Coleções do CakePHP](https://book.cakephp.org/5.x/core-libraries/collections.html)
 
 `python scripts/comparar-artigos.py --colecoes --catalogo --detalhe --banco <dialeto> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 em SQL Server 2025 (17.0.5065.9) e MySQL 8.4.13. O comparador conferiu a resposta padrão, o primeiro artigo, a resposta vazia e os erros 422 de limites inválidos. Em SQLite, o teste HTTP contou uma consulta para respostas com artigos e zero para `take=0`. O teste de iteração confirmou dois scans em ordem ao interromper antes da terceira linha, o erro de scan ao consumi-la, o fechamento do cursor nos dois caminhos e o carregamento em lote das tags. [Teste de coleções](../collection/collection_test.go) · [Testes do CMS](../examples/cms/article_collections_test.go)
+
+## Validação composta de artigos
+
+O CMS oferece três prévias via POST com sessão e JSON. Criação exige `title`. Edição em `/article-validation/edit/{slug}` consulta o artigo, verifica a autoria e exige `revision_note` quando o título enviado difere do atual. Importação exige `source` e uma lista `entries`, com título e código de origem por item. As três ações só validam.
+
+| Rota | Exemplo de corpo válido |
+| --- | --- |
+| `/article-validation/create` | `{"title":"Nova pauta semanal"}` |
+| `/article-validation/edit/primeira-pauta` | `{"title":"Pauta atualizada","revision_note":"Revisão semanal"}` |
+| `/article-validation/import` | `{"source":"CMS-1","entries":[{"title":"Nova pauta semanal","source_id":"CMS-2"}]}` |
+
+```go
+// Na action de edição, com o artigo e a autoria já verificados.
+err := articles.ValidateEdit(article, input)
+```
+
+```php
+$errors = $articles->getValidator('previewEdit')->validate(
+    $data, false, ['previousTitle' => $article->title],
+);
+```
+
+Na Table do Vereda, `validation.Validators` escolhe um conjunto nomeado, `When` condiciona uma regra aos dados completos e `NestedMany` aplica um validador por item. A mesma regra de código recebe o método `MatchString` da expressão regular em `source` e em `source_id`. A Table do CakePHP usa o método `sourceCode` do provedor `table` nos dois campos e carrega as regras dos itens com `addNestedMany()`. Nas duas APIs, um erro da fonte pode chegar junto com `entries.0.title` e `entries.0.source_id` na mesma resposta 422. [Validação Go](../validation/validator.go) · [Table Go](../examples/cms/model/table/article_validation.go) · [Table CakePHP](../reference/cakephp/src/Model/Table/ArticlesTable.php) · [Validadores no CakePHP](https://book.cakephp.org/5.x/orm/validation.html) · [Validação condicional e aninhada no CakePHP](https://book.cakephp.org/5.x/core-libraries/validation.html)
+
+`python scripts/comparar-artigos.py --validacao-composta --colecoes --formulario --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. As três prévias devolveram os mesmos resultados. O teste de importação reuniu erros de tipo de item, código, título e presença, preservando os índices e os erros da raiz. A comparação conferiu os artigos antes e depois das prévias e exercitou também o formulário existente de criação. [Teste Go](../examples/cms/article_validation_test.go) · [Comparador](../scripts/comparar-artigos.py)

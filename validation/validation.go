@@ -1,4 +1,4 @@
-// Package validation guarda erros de validação no formato de Entity::getErrors() do CakePHP.
+// Package validation aplica regras a dados tipados e reúne mensagens por campo.
 package validation
 
 import (

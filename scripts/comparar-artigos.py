@@ -94,6 +94,59 @@ def comparar_colecoes(portas, artigos):
     print("Go e CakePHP: projeção, grupos, índices, combinações e totais iguais, incluindo consumo parcial e vazio.")
 
 
+def comparar_validacao_composta(portas):
+    prefix = "/article-validation"
+    edit = f"{prefix}/edit/primeira-pauta"
+    required = {"_required": "Campo obrigatório"}
+    source_code = {"sourceCode": "Use letras maiúsculas, hífen e números"}
+    revision = "Informe o motivo da mudança de título"
+    create_ok = {"scenario": "create", "valid": True}
+    edit_ok = {"scenario": "edit", "valid": True}
+    import_ok = {"scenario": "import", "valid": True}
+    cases = [
+        (f"{prefix}/create", {}, 422, {"errors": {"title": required}}),
+        (f"{prefix}/create", {"title": 1234567890}, 422, {"errors": {"title": {"scalar": "Informe um texto"}}}),
+        (f"{prefix}/create", {"title": "Nova pauta semanal"}, 200, create_ok),
+        (edit, {}, 200, edit_ok),
+        (edit, {"title": "Primeira pauta"}, 200, edit_ok),
+        (edit, {"title": "Mudança de pauta"}, 422, {"errors": {"revision_note": {"_required": revision}}}),
+        (edit, {"title": "Mudança de pauta", "revision_note": ""}, 422, {"errors": {"revision_note": {"_empty": revision}}}),
+        (edit, {"title": "Mudança de pauta", "revision_note": "Revisão semanal"}, 200, edit_ok),
+        (f"{prefix}/import", {"source": "CMS-1", "entries": [{"title": "Nova pauta semanal", "source_id": "CMS-2"}]}, 200, import_ok),
+        (f"{prefix}/import", {}, 422, {"errors": {"source": required, "entries": required}}),
+        (f"{prefix}/import", {"source": "CMS-1", "entries": []}, 422, {"errors": {"entries": {"_empty": "Informe pelo menos um artigo"}}}),
+        (f"{prefix}/import", {"source": "CMS-1", "entries": {}}, 422, {"errors": {"entries": {"list": "Informe uma lista de artigos"}}}),
+        (f"{prefix}/import", {
+            "source": "arquivo",
+            "entries": [
+                {"title": "Curto"},
+                {"title": "Nova pauta semanal", "source_id": "local"},
+                None, [], {}, False,
+            ],
+        }, 422, {"errors": {
+            "source": source_code,
+            "entries.0.title": {"minLength": "O título precisa de pelo menos 10 caracteres"},
+            "entries.0.source_id": required,
+            "entries.1.source_id": source_code,
+            "entries.2": {"_empty": "Informe um artigo"},
+            "entries.3": {"object": "Informe um objeto"},
+            "entries.4.title": required,
+            "entries.4.source_id": required,
+            "entries.5": {"object": "Informe um objeto"},
+        }}),
+    ]
+    for name, port in portas:
+        baseline = consultar(port, "/articles/primeira-pauta")
+        articles = consultar(port, "/articles")
+        for path, body, status, expected in cases:
+            actual, _ = chamar(port, path, status, json.dumps(body, ensure_ascii=False))
+            if actual != expected:
+                raise SystemExit(f"{name}: validação divergente em {path} com {body!r}: {actual!r}, esperava {expected!r}")
+        if consultar(port, "/articles/primeira-pauta") != baseline or consultar(port, "/articles") != articles:
+            raise SystemExit(f"{name}: a validação alterou os artigos")
+    print("Go e CakePHP: conjuntos de criação, edição e importação, regra condicional e erros por caminho conferidos.")
+
+
 class Tokens(HTMLParser):
     """Reduz o HTML a tags, atributos e texto, sem espaços de indentação e com entidades decodificadas.
     Assim o &#39; do Go e o &#039; do PHP, ou a quebra de linha entre <li>, não contam como diferença."""
@@ -1340,13 +1393,14 @@ parser.add_argument("--editorial", action="store_true", help="Compara Timestamp 
 parser.add_argument("--eventos", action="store_true", help="Compara listeners e o evento após o commit de artigos com tags")
 parser.add_argument("--catalogo", action="store_true", help="Compara catálogos com dois aliases de Table e serviço injetado")
 parser.add_argument("--colecoes", action="store_true", help="Compara projeção, grupos, índices, combinações e redução dos artigos")
+parser.add_argument("--validacao-composta", action="store_true", help="Compara regras nomeadas, condicionais e aninhadas em dados fictícios")
 parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
 parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver",
                     help="Banco dos servidores comparados, usado para restaurar os dados ao final")
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
-grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita,
+grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita, args.validacao_composta,
                   args.auth, args.timestamp, args.editorial, args.eventos, args.rotas, args.tree, args.tree_advanced, args.translate))
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
     parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
@@ -1451,6 +1505,8 @@ if args.catalogo:
     comparar_catalogo(portas, esperado)
 if args.colecoes:
     comparar_colecoes(portas, esperado)
+if args.validacao_composta:
+    comparar_validacao_composta(portas)
 
 if args.html and not args.vazia:
     comparar_html(portas)

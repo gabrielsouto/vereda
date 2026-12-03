@@ -46,6 +46,9 @@ return function (RouteBuilder $routes): void {
         $builder->post('/article-events', 'ArticleEvents::run');
         $builder->get('/article-catalog', 'ArticleCatalog::index');
         $builder->get('/article-collections', 'ArticleCollections::index');
+        $builder->post('/article-validation/create', 'ArticleValidation::create');
+        $builder->post('/article-validation/edit/{slug}', 'ArticleValidation::edit')->setPass(['slug']);
+        $builder->post('/article-validation/import', 'ArticleValidation::import');
         $builder->get('/editorial-notes/{id}', 'EditorialNotes::view')->setPass(['id']);
         $builder->post('/editorial-notes', 'EditorialNotes::add');
         $builder->post('/editorial-notes/edit', 'EditorialNotes::edit');
