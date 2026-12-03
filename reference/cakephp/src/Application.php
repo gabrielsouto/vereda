@@ -38,7 +38,10 @@ use Cake\Http\MiddlewareQueue;
 use Cake\ORM\Locator\TableLocator;
 use Cake\Routing\Middleware\AssetMiddleware;
 use Cake\Routing\Middleware\RoutingMiddleware;
+use Closure;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 
 /**
  * Application setup class.
@@ -146,7 +149,7 @@ class Application extends BaseApplication implements
      * outra origem depois de um preflight CORS, que esta aplicação não autoriza.
      * Formulários HTML continuam exigindo o token CSRF.
      */
-    protected function csrf(): CsrfProtectionMiddleware
+    protected function csrf(): Closure
     {
         $csrf = new CsrfProtectionMiddleware([
             'httponly' => true,
@@ -156,7 +159,19 @@ class Application extends BaseApplication implements
             'application/json',
         ));
 
-        return $csrf;
+        return static function (ServerRequestInterface $request, RequestHandlerInterface $handler) use ($csrf): ResponseInterface {
+            $params = $request->getAttribute('params', []);
+            if (
+                ($params['controller'] ?? null) === 'Journal'
+                && in_array($params['action'] ?? null, ['display', 'preview'], true)
+                && in_array($request->getMethod(), ['GET', 'HEAD'], true)
+            ) {
+                // Páginas públicas de leitura não geram cookie de formulário.
+                return $handler->handle($request);
+            }
+
+            return $csrf->process($request, $handler);
+        };
     }
 
     /**

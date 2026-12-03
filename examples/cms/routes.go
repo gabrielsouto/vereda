@@ -159,7 +159,10 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 		return r.URL.Path == "/articles" || r.URL.Path == "/article-translations" || r.URL.Path == "/article-events" || r.URL.Path == "/contact" ||
 			strings.HasPrefix(r.URL.Path, "/article-validation/") || categoryWrites[r.URL.Path] || editorialWrites[r.URL.Path] != nil
 	}}
-	return http.NewCrossOriginProtection().Handler(csrf.Middleware(authn.Middleware(mux)))
+	public := http.NewServeMux()
+	registerJournal(public)
+	public.Handle("/", csrf.Middleware(authn.Middleware(mux)))
+	return http.NewCrossOriginProtection().Handler(public)
 }
 
 // articleForm é a tela de formulário de artigos, usada na criação e na edição.

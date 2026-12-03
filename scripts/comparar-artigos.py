@@ -283,6 +283,59 @@ def comparar_reverse_routing(portas):
     print("Go e CakePHP: URLs por nome e destino voltam às ações, com base, hosts, extensões, ID e query conferidos.")
 
 
+def comparar_jornal(portas):
+    paths = [
+        ("/journal/sobre", "display", "Sobre o jornal", '"jornal-sobre-v1"'),
+        ("/journal-preview/criterios", "preview", "Critérios editoriais", '"jornal-criterios-v1"'),
+    ]
+    modified = "Wed, 09 Jul 2025 12:00:00 GMT"
+    older = "Tue, 08 Jul 2025 12:00:00 GMT"
+
+    def request(port, path, headers=None, method="GET"):
+        req = Request(f"http://127.0.0.1:{port}{path}", headers={"Accept": "text/html", **(headers or {})}, method=method)
+        try:
+            response = urlopen(req, timeout=15)
+        except HTTPError as error:
+            response = error
+        with response:
+            return response.status, response.headers, response.read().decode("utf-8")
+
+    for name, port in portas:
+        for path, action, title, etag in paths:
+            start = f"beforeFilter,startup,action:{action},beforeRender,"
+            full = start + "render,afterFilter"
+            cached = start + "afterFilter"
+            status, headers, body = request(port, path)
+            if status != 200 or f"<h1>{title}</h1>" not in body or headers.get("X-Controller-Trace") != full:
+                raise SystemExit(f"{name}: página ou ordem em {path} divergente: HTTP {status} {headers} {body[:500]}")
+            if (
+                (headers.get("ETag"), headers.get("Last-Modified"), headers.get_all("Cache-Control"))
+                != (etag, modified, ["public, no-cache"]) or headers.get("Set-Cookie") is not None
+            ):
+                raise SystemExit(f"{name}: cabeçalhos da página divergentes: {headers}")
+            cases = [
+                ({"If-None-Match": etag}, "GET", 304, cached),
+                ({"If-None-Match": '"antigo", W/' + etag}, "GET", 304, cached),
+                ({"If-Modified-Since": modified}, "GET", 304, cached),
+                ({"If-Modified-Since": older}, "GET", 200, full),
+                ({"If-None-Match": '"antigo"', "If-Modified-Since": modified}, "GET", 200, full),
+                ({"If-None-Match": etag, "If-Modified-Since": older}, "GET", 304, cached),
+                ({"If-None-Match": etag}, "HEAD", 304, cached),
+            ]
+            for conditions, method, expected, trace in cases:
+                status, headers, body = request(port, path, conditions, method)
+                content_ok = body == "" if expected == 304 else f"<h1>{title}</h1>" in body
+                if status != expected or not content_ok or headers.get("X-Controller-Trace") != trace or headers.get("ETag") != etag:
+                    raise SystemExit(f"{name}: revalidação {method} {path} {conditions} divergente: HTTP {status} {headers} {body[:500]}")
+            status, headers, body = request(port, path + "?closed=1")
+            if status != 403 or headers.get("X-Controller-Trace") != "beforeFilter" or body != "Página indisponível\n":
+                raise SystemExit(f"{name}: interrupção em {path} divergente: HTTP {status} {headers} {body[:500]}")
+        status, _, _ = request(port, "/journal/inexistente", {"If-None-Match": "*"})
+        if status != 404:
+            raise SystemExit(f"{name}: página fora do catálogo retornou HTTP {status}")
+    print("Go e CakePHP: duas ações, ordem de callbacks, interrupção antecipada e revalidação por ETag e data conferidos.")
+
+
 class Tokens(HTMLParser):
     """Reduz o HTML a tags, atributos e texto, sem espaços de indentação e com entidades decodificadas.
     Assim o &#39; do Go e o &#039; do PHP, ou a quebra de linha entre <li>, não contam como diferença."""
@@ -1532,6 +1585,7 @@ parser.add_argument("--colecoes", action="store_true", help="Compara projeção,
 parser.add_argument("--validacao-composta", action="store_true", help="Compara regras nomeadas, condicionais e aninhadas em dados fictícios")
 parser.add_argument("--contato", action="store_true", help="Compara o formulário sem Table em HTML e JSON")
 parser.add_argument("--reverse-routing", action="store_true", help="Compara URLs por nome e destino, host e extensão")
+parser.add_argument("--jornal", action="store_true", help="Compara callbacks do controller, páginas e resposta HTTP 304")
 parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
 parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver",
@@ -1649,6 +1703,8 @@ if args.contato:
     comparar_contato(portas)
 if args.reverse_routing:
     comparar_reverse_routing(portas)
+if args.jornal:
+    comparar_jornal(portas)
 
 if args.html and not args.vazia:
     comparar_html(portas)

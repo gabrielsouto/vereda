@@ -11,7 +11,7 @@ Use o [roteiro de 38 entregas](roteiro-vereda.md) para acompanhar a ordem, os cr
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
 | --- | --- | --- |
 | `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [Geração por nome ou destino](#urls-das-edições-por-nome-e-destino) inclui base, host, extensão e restrições. [Escopos e prefixos](../web/scope.go) agrupam caminhos, nomes e middlewares. [Recursos REST](../web/resources.go) agrupam ações e recursos aninhados. | Ampliar as convenções de rota conforme novos usos. |
-| `Cake\Controller` | [Actions tipadas](../web/json.go), controllers do CMS, paginação e Flash. | Ciclo de vida do controller, callbacks, registro de Components, cache condicional e ação genérica de páginas. |
+| `Cake\Controller` | [Actions tipadas](../web/json.go), paginação, Flash e [componentes, callbacks, páginas genéricas e cache condicional](#componentes-e-revalidação-nas-páginas-do-jornal). | Ampliar os componentes conforme novos usos. |
 | `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários e redirecionamento](../web/form.go), [sessão tipada em cookie assinado](../web/session.go) e [Flash](../web/flash.go). | Sessões com armazenamento no servidor, upload, cliente HTTP com opções reutilizáveis, filas de middleware por escopo, CORS e rate limiting. |
 | `Cake\View` | [Templates com layout](../view/view.go), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | Elements, Cells, temas, blocos extensíveis, helpers de HTML/URL/ativos, Breadcrumbs, formatos e views XML. |
 | `Cake\Error` | [Respostas de erro](../web/json.go) e telas de erro no CMS. | Tratamento integrado de erros e panics com logging, renderizadores configuráveis e relatórios da aplicação. |
@@ -585,3 +585,24 @@ $byDestination = Router::url(['controller' => 'Editions', 'action' => 'view'] + 
 No Vereda, `NewRouterAt` aplica a base ao registro e à geração; `HandleRoute` define uma variante por host e extensão. As mesmas expressões regulares conferem os parâmetros recebidos e os usados para gerar o link. Um destino com várias variantes requer dados suficientes para selecionar uma delas. A extensão é retirada antes de entregar o parâmetro à action. No CakePHP, o escopo `/portal`, `setHost()`, `setPatterns()` e `setExtensions()` registram as condições, e a action exige uma extensão. [Router Go](../web/route_options.go) · [Rotas do CMS Go](../examples/cms/routes_editions.go) · [Rotas CakePHP](../reference/cakephp/config/routes.php) · [Roteamento no CakePHP](https://book.cakephp.org/5.x/development/routing.html)
 
 `python scripts/comparar-artigos.py --reverse-routing --recursos --rotas --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. O comparador seguiu os links na porta local usando os hosts fictícios e verificou o artigo, a query e o formato. Confirmou HTTP 404 para host, ID, extensão ou base incorretos. A mesma execução verificou os recursos REST e as rotas nomeadas do prefixo Admin. Os testes Go cobriram também porta explícita, query com acento e sinal de mais e destinos ambíguos. [Testes do router](../web/route_options_test.go) · [Teste do CMS](../examples/cms/editions_test.go) · [Comparador](../scripts/comparar-artigos.py)
+
+## Componentes e revalidação nas páginas do jornal
+
+`GET /journal/sobre` e `GET /journal-preview/criterios` usam duas actions com o mesmo catálogo de páginas e o mesmo componente. O identificador da rota só seleciona páginas cadastradas. Cada página tem um `ETag` de versão informado pela aplicação e uma data `Last-Modified`. O layout público é fixo e as respostas normais dessas páginas não emitem cookie de formulário.
+
+```go
+pages := web.Pages(views, "page", catalog)
+controller := web.NewController(journalComponent(), web.CheckHTTPCache())
+mux.Handle("GET /journal/{page}", controller.Handle(journalAction("display", pages)))
+mux.Handle("GET /journal-preview/{page}", controller.Handle(journalAction("preview", pages)))
+```
+
+```php
+$this->loadComponent('JournalTrace');
+$this->loadComponent('CheckHttpCache');
+$this->setResponse($this->getResponse()->withEtag($etag)->withModified($modified));
+```
+
+O cabeçalho `X-Controller-Trace` registra `beforeFilter`, `startup`, a action, `beforeRender`, a passagem para renderizar e `afterFilter`. Com `?closed=1`, o primeiro callback responde 403 e encerra a ação. Na revalidação bem-sucedida, o componente retorna 304 sem corpo, pula a renderização e executa `afterFilter`. Quando o cliente envia os dois validadores, `If-None-Match` prevalece. A referência deixa a verificação a cargo de `CheckHttpCache` após retirar a condição de data nesse caso. [Ciclo Go](../web/controller.go) · [Cache HTTP Go](../web/http_cache.go) · [Jornal Go](../examples/cms/routes_journal.go) · [Controller CakePHP](../reference/cakephp/src/Controller/JournalController.php) · [Components do CakePHP](https://book.cakephp.org/5.x/controllers/components.html)
+
+`python scripts/comparar-artigos.py --jornal --reverse-routing --formulario --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. A comparação conferiu a ordem dos callbacks nas duas actions, a interrupção, os validadores em visitas iniciais, a ausência de renderização em 304, a revalidação por HEAD e o 404 para página fora do catálogo. A regressão dos formulários confirmou que origem cruzada e tokens ausentes ou inválidos continuam recebendo HTTP 403. [Testes Go](../web/controller_test.go) · [Teste do CMS](../examples/cms/journal_test.go) · [Comparador](../scripts/comparar-artigos.py)
