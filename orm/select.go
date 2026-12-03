@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 )
@@ -206,16 +207,40 @@ func (q SelectQuery[T]) All(ctx context.Context) ([]T, error) {
 }
 
 func (q SelectQuery[T]) list(ctx context.Context, statement string, args ...any) ([]T, error) {
-	if q.db == nil || q.targets == nil {
-		return nil, fmt.Errorf("orm: SELECT exige conexão e destinos de leitura")
-	}
-	rows, err := q.db.QueryContext(ctx, statement, args...)
+	rows, err := q.open(ctx, statement, args...)
 	if err != nil {
 		return nil, err
 	}
-	return scanList(rows, func(rows *sql.Rows, item *T) error {
-		return rows.Scan(q.targets(item)...)
-	})
+	return scanList(rows, q.scan)
+}
+
+func (q SelectQuery[T]) open(ctx context.Context, statement string, args ...any) (*sql.Rows, error) {
+	if q.db == nil || q.targets == nil {
+		return nil, fmt.Errorf("orm: SELECT exige conexão e destinos de leitura")
+	}
+	return q.db.QueryContext(ctx, statement, args...)
+}
+
+func (q SelectQuery[T]) scan(rows *sql.Rows, item *T) error {
+	return rows.Scan(q.targets(item)...)
+}
+
+// Iter executa o SELECT a cada percurso e fecha o cursor ao encerrar o consumo.
+func (q SelectQuery[T]) Iter(ctx context.Context) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		var zero T
+		statement, args, err := q.Build()
+		if err != nil {
+			yield(zero, err)
+			return
+		}
+		rows, err := q.open(ctx, statement, args...)
+		if err != nil {
+			yield(zero, err)
+			return
+		}
+		scanRows(rows, q.scan)(yield)
+	}
 }
 
 type selectSQL struct {

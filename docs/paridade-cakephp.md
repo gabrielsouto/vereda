@@ -31,7 +31,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O CMS usa regras por operação. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores e validação aninhada. |
 | `Cake\Form` | [`web.Form`](../web/form.go) decodifica formulários, chama ações tipadas e volta a exibir erros. [`view.Form`](../view/form.go) renderiza controles e valores. | Formulários sem Table com esquema e validação declarativos, formulários aninhados, campos compostos e execução reutilizável. |
 | `Cake\Event` | [Listeners tipados, prioridade, propagação e eventos da aplicação e da Table](#eventos-na-publicação-de-artigos). | Eventos de outros ciclos de vida, previstos nas entregas que os utilizam. |
-| `Cake\Collection` | Slices, iteração e funções padrão do Go. | Equivalentes demonstrados para pipeline preguiçoso, agrupar, indexar, combinar e reduzir result sets. |
+| `Cake\Collection` | `collection` opera sobre iteradores tipados, inclusive os de `Query.Iter` e `SelectQuery.Iter`. [Coleções no CMS](#coleções-de-artigos) | Expandir operações conforme surgirem casos de uso. |
 | `Cake\Utility` | [Slugs](../text/slug.go), [inflexão do Bake](../bake/inflect.go) e pacotes padrão para arquivos, JSON e XML. | Casos de `Hash` e transformação de árvores, pluralização e convenções, texto, arquivos, XML e utilitários de segurança. |
 | `Cake\I18n` | Unicode, datas e fusos pelos pacotes do Go. Mensagens atuais são definidas nos exemplos e geradores. | Tradução com pluralização, formatação local de data/número/moeda e regras sensíveis à localidade. |
 
@@ -482,3 +482,25 @@ public function index(CatalogLabels $labels): void
 O `Registry` registra instâncias e fábricas por chaves tipadas. `Build` valida os aliases e prepara uma configuração independente para a aplicação. A fábrica `Shared` usa o contexto da aplicação e é chamada uma vez nessa configuração. Uma fábrica `PerRequest` usa o contexto do `Scope` da requisição. O formatador mantém um cache de títulos naquele escopo. `Replace` troca a fábrica no registro antes de construir outra configuração, como no teste que injeta um formatador substituto na action. Resoluções da mesma dependência e escopo compartilham também um eventual erro de inicialização. [Localizador Go](../container/registry.go) · [Registro do CMS](../examples/cms/routes_catalog.go) · [Action CakePHP](../reference/cakephp/src/Controller/ArticleCatalogController.php) · [TableLocator do CakePHP](https://book.cakephp.org/5.x/orm/table-objects.html#using-the-tablelocator) · [Injeção de dependências no CakePHP](https://book.cakephp.org/5.x/development/dependency-injection.html)
 
 `go test -count=1 ./container` conferiu identidade entre aliases, substituição entre configurações, resolução concorrente, contextos e falhas. `go -C examples/cms test -run TestCatalogo -count=1 ./...` passou no SQLite e exercitou a mesma rota com um serviço substituto. `python scripts/comparar-artigos.py --catalogo --detalhe --banco <dialeto> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. [Testes do localizador](../container/registry_test.go) · [Teste HTTP](../examples/cms/article_catalog_test.go)
+
+## Coleções de artigos
+
+`GET /article-collections?take=2` usa os primeiros dois artigos em ordem de ID. A resposta agrupa por e-mail do autor, indexa os artigos por ID, combina ID e e-mail e soma o número de caracteres dos títulos. O limite padrão é 100. Com `take=0`, a resposta tem três objetos vazios e totais zerados.
+
+```go
+query := articles.Find().Contain(articles.Users).OrderByID()
+rows := collection.Take(query.Iter(ctx), take)
+items, err := collection.Collect(collection.Map(rows, articleDigest))
+// Após verificar err, a action reaproveita a slice nos quatro cálculos.
+byAuthor, err := collection.GroupBy(collection.FromSlice(items), authorEmail)
+```
+
+```php
+$query = $articles->find()->contain(['Users'])->orderByAsc('Articles.id');
+$items = new Collection((new Collection($query->all()))->take($take)->map($articleDigest)->toList());
+$byAuthor = $items->groupBy('author')->toArray();
+```
+
+`Map` e `Take` trabalham à medida que o consumidor avança. Uma nova iteração de `Query.Iter` abre outra consulta e um `break` fecha o cursor. `Collect` guarda a projeção uma vez para os quatro cálculos. Associações carregadas com JOIN, como `Users`, permitem ler uma linha por vez. Associações em consultas separadas, como `Tags`, carregam um lote completo quando o percurso começa. [Coleções Go](../collection/collection.go) · [Action Go](../examples/cms/controller/article_collections.go) · [Action CakePHP](../reference/cakephp/src/Controller/ArticleCollectionsController.php) · [Coleções do CakePHP](https://book.cakephp.org/5.x/core-libraries/collections.html)
+
+`python scripts/comparar-artigos.py --colecoes --catalogo --detalhe --banco <dialeto> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 em SQL Server 2025 (17.0.5065.9) e MySQL 8.4.13. O comparador conferiu a resposta padrão, o primeiro artigo, a resposta vazia e os erros 422 de limites inválidos. Em SQLite, o teste HTTP contou uma consulta para respostas com artigos e zero para `take=0`. O teste de iteração confirmou dois scans em ordem ao interromper antes da terceira linha, o erro de scan ao consumi-la, o fechamento do cursor nos dois caminhos e o carregamento em lote das tags. [Teste de coleções](../collection/collection_test.go) · [Testes do CMS](../examples/cms/article_collections_test.go)

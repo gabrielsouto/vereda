@@ -67,6 +67,8 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 		panic(err)
 	}
 	registerCatalogRoute(mux, dependencies)
+	collections := controller.ArticleCollectionsController{Articles: articles.Articles}
+	mux.HandleFunc("GET /article-collections", web.JSON(web.Query(collections.Index)))
 	articleEvents := controller.ArticleEventsController{Articles: articles.Articles}
 	mux.Handle("POST /article-events", protect(web.JSONCommand(articleEvents.Run)))
 	registerResources(named, articles)

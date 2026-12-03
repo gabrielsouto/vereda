@@ -67,6 +67,33 @@ def comparar_catalogo(portas, artigos):
     print("Go e CakePHP: aliases de artigos devolveram catálogos independentes em requisições sucessivas.")
 
 
+def comparar_colecoes(portas, artigos):
+    for path, limit in [("/article-collections", 100), ("/article-collections?take=1", 1), ("/article-collections?take=0", 0)]:
+        groups, index, authors = {}, {}, {}
+        rows = artigos[:limit]
+        for row in rows:
+            author = row["user"]["email"]
+            item = {"id": row["id"], "title": row["title"], "author": author}
+            groups.setdefault(author, []).append(item)
+            index[str(item["id"])] = item
+            authors[str(item["id"])] = author
+        expected = {
+            "by_author": groups, "by_id": index, "author_by_id": authors,
+            "totals": {"count": len(rows), "title_chars": sum(len(row["title"]) for row in rows)},
+        }
+        for name, port in portas:
+            actual = consultar(port, path)
+            if actual != expected:
+                raise SystemExit(f"{name}: coleções divergentes em {path}: {actual!r}, esperado {expected!r}")
+    invalid = {"errors": {"take": {"range": "Informe um inteiro entre 0 e 100"}}}
+    for name, port in portas:
+        for limit in ("", "-1", "101", "1.5"):
+            actual = consultar(port, f"/article-collections?take={limit}", status=422)
+            if actual != invalid:
+                raise SystemExit(f"{name}: erro de limite divergente para {limit!r}: {actual!r}")
+    print("Go e CakePHP: projeção, grupos, índices, combinações e totais iguais, incluindo consumo parcial e vazio.")
+
+
 class Tokens(HTMLParser):
     """Reduz o HTML a tags, atributos e texto, sem espaços de indentação e com entidades decodificadas.
     Assim o &#39; do Go e o &#039; do PHP, ou a quebra de linha entre <li>, não contam como diferença."""
@@ -1312,6 +1339,7 @@ parser.add_argument("--timestamp", action="store_true",
 parser.add_argument("--editorial", action="store_true", help="Compara Timestamp e CounterCache configuráveis em base descartável")
 parser.add_argument("--eventos", action="store_true", help="Compara listeners e o evento após o commit de artigos com tags")
 parser.add_argument("--catalogo", action="store_true", help="Compara catálogos com dois aliases de Table e serviço injetado")
+parser.add_argument("--colecoes", action="store_true", help="Compara projeção, grupos, índices, combinações e redução dos artigos")
 parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
 parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver",
@@ -1421,6 +1449,8 @@ if args.eventos:
 
 if args.catalogo:
     comparar_catalogo(portas, esperado)
+if args.colecoes:
+    comparar_colecoes(portas, esperado)
 
 if args.html and not args.vazia:
     comparar_html(portas)

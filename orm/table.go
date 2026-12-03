@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"iter"
 	"regexp"
 	"strings"
 )
@@ -423,6 +424,40 @@ func (q Query[T]) All(ctx context.Context) ([]T, error) {
 	return q.list(ctx, q.statement(""), q.parentKeys("", false, q.args), q.args...)
 }
 
+// Iter executa a consulta a cada percurso e fecha o cursor ao encerrar o consumo.
+// Associações carregadas em consultas separadas exigem a leitura do lote
+// completo antes de entregar a primeira entidade.
+func (q Query[T]) Iter(ctx context.Context) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		var zero T
+		query, err := q.beforeFind(ctx)
+		if err != nil {
+			yield(zero, err)
+			return
+		}
+		statement := query.statement("")
+		if len(query.many) > 0 {
+			items, err := query.list(ctx, statement, query.parentKeys("", false, query.args), query.args...)
+			if err != nil {
+				yield(zero, err)
+				return
+			}
+			for _, item := range items {
+				if !yield(item, nil) {
+					return
+				}
+			}
+			return
+		}
+		rows, err := query.table.DB.QueryContext(ctx, statement, query.args...)
+		if err != nil {
+			yield(zero, err)
+			return
+		}
+		scanRows(rows, query.scan)(yield)
+	}
+}
+
 // parentKeys recompõe o lado de origem somente quando uma associação usa
 // subconsulta. A projeção é de uma coluna e a janela da página é preservada.
 func (q Query[T]) parentKeys(lookup string, paginated bool, args []any) parentSelection {
@@ -457,18 +492,32 @@ func (q Query[T]) list(ctx context.Context, statement string, source parentSelec
 }
 
 func scanList[T any](rows *sql.Rows, scan func(*sql.Rows, *T) error) ([]T, error) {
-	defer rows.Close()
-
 	items := make([]T, 0)
-	for rows.Next() {
-		var item T
-		if err := scan(rows, &item); err != nil {
+	for item, err := range scanRows(rows, scan) {
+		if err != nil {
 			return nil, err
 		}
 		items = append(items, item)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
 	return items, nil
+}
+
+func scanRows[T any](rows *sql.Rows, scan func(*sql.Rows, *T) error) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		defer rows.Close()
+		var zero T
+		for rows.Next() {
+			var item T
+			if err := scan(rows, &item); err != nil {
+				yield(zero, err)
+				return
+			}
+			if !yield(item, nil) {
+				return
+			}
+		}
+		if err := rows.Err(); err != nil {
+			yield(zero, err)
+		}
+	}
 }
