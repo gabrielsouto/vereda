@@ -77,3 +77,12 @@ CREATE TABLE devolucao (
     FOREIGN KEY (pedido_id) REFERENCES pedido(id)
 );
 CREATE INDEX ix_devolucao_pedido ON devolucao(pedido_id);
+CREATE TABLE tarifa_editora (
+    editora_id INT NOT NULL,
+    vigente_em DATE NOT NULL,
+    valor DECIMAL(18,4) NOT NULL,
+    ativa BIT NOT NULL,
+    observacao NVARCHAR(500) NULL,
+    PRIMARY KEY (editora_id, vigente_em),
+    FOREIGN KEY (editora_id) REFERENCES editora(id)
+);

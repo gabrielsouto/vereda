@@ -1,0 +1,107 @@
+package orm
+
+import (
+	"database/sql/driver"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Decimal guarda os dígitos de um decimal exato, incluindo zeros finais.
+// Para uma coluna anulável, use *Decimal (nil representa NULL).
+type Decimal string
+
+var decimalText = regexp.MustCompile(`^-?[0-9]+(?:\.[0-9]+)?$`)
+
+// ParseDecimal valida a precisão e a escala de DECIMAL(p,s) e preenche as
+// casas ausentes. Dígitos em excesso produzem erro em vez de arredondamento.
+func ParseDecimal(text string, precision, scale int) (Decimal, error) {
+	if precision < 1 || precision > 38 || scale < 0 || scale > precision || !decimalText.MatchString(text) {
+		return "", fmt.Errorf("orm: decimal ou precisão/escala inválida")
+	}
+	magnitude := strings.TrimPrefix(text, "-")
+	integer, fraction, _ := strings.Cut(magnitude, ".")
+	integer = strings.TrimLeft(integer, "0")
+	if len(integer) > precision-scale || len(fraction) > scale {
+		return "", fmt.Errorf("orm: decimal excede a precisão ou escala")
+	}
+	sign := ""
+	if strings.HasPrefix(text, "-") && (integer != "" || strings.Trim(fraction, "0") != "") {
+		sign = "-"
+	}
+	if integer == "" {
+		integer = "0"
+	}
+	if scale > 0 {
+		return Decimal(sign + integer + "." + fraction + strings.Repeat("0", scale-len(fraction))), nil
+	}
+	return Decimal(sign + integer), nil
+}
+
+func (d *Decimal) Scan(src any) error {
+	var text string
+	switch value := src.(type) {
+	case []byte:
+		text = string(value)
+	case string:
+		text = value
+	case int64:
+		text = strconv.FormatInt(value, 10)
+	default:
+		return fmt.Errorf("orm: tipo %T não representa um decimal exato", src)
+	}
+	// A leitura não conhece a escala da coluna. Preserve os dígitos do driver.
+	if !decimalText.MatchString(text) {
+		return fmt.Errorf("orm: representação decimal inválida")
+	}
+	*d = Decimal(text)
+	return nil
+}
+
+func (d Decimal) Value() (driver.Value, error) {
+	if !decimalText.MatchString(string(d)) {
+		return nil, fmt.Errorf("orm: representação decimal inválida")
+	}
+	return string(d), nil
+}
+
+// Date guarda uma data civil no formato YYYY-MM-DD, sem horário ou fuso.
+type Date string
+
+func ParseDate(text string) (Date, error) {
+	t, err := time.Parse(time.DateOnly, text)
+	if err != nil || t.Year() < 1 || t.Format(time.DateOnly) != text {
+		return "", fmt.Errorf("orm: data inválida, use YYYY-MM-DD")
+	}
+	return Date(text), nil
+}
+
+func (d *Date) Scan(src any) error {
+	var text string
+	switch value := src.(type) {
+	case []byte:
+		text = string(value)
+	case string:
+		text = value
+	case time.Time:
+		text = value.Format(time.DateOnly)
+	default:
+		return fmt.Errorf("orm: tipo %T não representa uma data", src)
+	}
+	date, err := ParseDate(text)
+	if err != nil {
+		return err
+	}
+	*d = date
+	return nil
+}
+
+func (d Date) Value() (driver.Value, error) {
+	date, err := ParseDate(string(d))
+	if err != nil {
+		return nil, err
+	}
+	return string(date), nil
+}

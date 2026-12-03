@@ -6,6 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import http.client
 import json
 import re
+import subprocess
 from urllib.parse import urlencode
 
 
@@ -169,6 +170,70 @@ def comparar_movimentos(portas):
     print("Relatório de movimentos igual em Go e CakePHP, com UNION, UNION ALL, subconsultas e paginação por cliente.")
 
 
+def comparar_tarifas(portas, banco, base):
+    from livraria_cadastro import chamar
+
+    def snapshot():
+        query = "SELECT editora_id, vigente_em, valor, ativa, observacao FROM tarifa_editora ORDER BY editora_id, vigente_em;"
+        if banco == "sqlserver":
+            comando = ["docker", "exec", "-i", "vereda-sqlserver-1", "sh", "-c",
+                       "export SQLCMDPASSWORD=$MSSQL_SA_PASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -U sa -S localhost -C -b -h-1 -W -s '|' -d \"$1\"", "sh", base]
+            query = "SET NOCOUNT ON;\n" + query
+        else:
+            comando = ["docker", "exec", "-i", "vereda-mysql-1", "sh", "-c",
+                       "export MYSQL_PWD=$MYSQL_ROOT_PASSWORD; exec mysql -uroot --batch --skip-column-names \"$1\"", "sh", base]
+        return subprocess.run(comando, input=query + "\n", text=True, check=True, capture_output=True).stdout.strip()
+
+    def tarifa(data, valor, ativa, observacao=None):
+        return {"vigente_em": data, "valor": valor, "ativa": ativa, "observacao": observacao}
+
+    origem = [tarifa("2025-01-01", "12.4500", True, "Tarifa inicial"),
+              tarifa("2025-01-02", "99999999999999.1234", True), tarifa("2025-08-01", "42.5000", True)]
+    outra = tarifa("2025-01-02", "10.0010", False, "")
+    novas = [tarifa("2026-02-01", "0.0010", False), tarifa("2026-02-02", "21.0000", True, "Nova tarifa")]
+    payload = {"editora_id": 1, "desativar_ate": "2025-06-30", "excluir_ate": "2025-01-01", "inserir": novas}
+    reset = {"editora_id": 1, "desativar_ate": "2026-02-02", "excluir_ate": "2026-02-02", "inserir": origem}
+
+    def ler(porta, editora, row):
+        got = chamar(porta, f"/tarifas/{editora}/{row['vigente_em']}")
+        assert got == {"editora_id": editora, **row}, (porta, editora, got)
+
+    for porta in portas:
+        for row in origem:
+            ler(porta, 1, row)
+        ler(porta, 2, outra)
+        chamar(porta, "/tarifas/1/2025-01-02", "PUT", {"observacao": "Outra origem"}, 403,
+               {"Origin": "https://outra-origem.example"})
+    anterior = snapshot()
+    assert len(anterior.splitlines()) == 4, "Use uma base de teste recém-preparada"
+    for escritor, leitor in (portas, portas[::-1]):
+        alterada = {**origem[1], "observacao": "Chave composta"}
+        chamar(escritor, "/tarifas/1/2025-01-02", "PUT", {"observacao": alterada["observacao"]})
+        try:
+            ler(leitor, 1, alterada)
+            ler(leitor, 2, outra)
+        finally:
+            chamar(escritor, "/tarifas/1/2025-01-02", "PUT", {"observacao": None})
+        assert snapshot() == anterior
+        invalido = {**payload, "inserir": [{**novas[0], "valor": "0.00001"}]}
+        chamar(escritor, "/tarifas/lote", "POST", invalido, 422)
+        duplicado = {**payload, "inserir": [novas[0], origem[1]]}
+        chamar(escritor, "/tarifas/lote", "POST", duplicado, 500)
+        assert snapshot() == anterior, "A falha de chave composta não reverteu o lote"
+        try:
+            assert chamar(escritor, "/tarifas/lote", "POST", payload) == {"atualizadas": 2, "excluidas": 1, "inseridas": 2}
+            chamar(leitor, "/tarifas/1/2025-01-01", status=404)
+            ler(leitor, 1, {**origem[1], "ativa": False})
+            ler(leitor, 1, origem[2])
+            ler(leitor, 2, outra)
+            for row in novas:
+                ler(leitor, 1, row)
+        finally:
+            chamar(escritor, "/tarifas/lote", "POST", reset)
+        assert snapshot() == anterior, "A limpeza não restaurou as tarifas originais"
+    print("Tarifas conferidas com decimal exato, data, booleano, NULL, chave composta, contagem e rollback físico do lote.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--go", type=int, default=8090)
@@ -178,9 +243,14 @@ if __name__ == "__main__":
     parser.add_argument("--precos", action="store_true", help="Compara as estatísticas de preço por editora")
     parser.add_argument("--movimentos", action="store_true", help="Compara pedidos e devoluções agrupados por cliente")
     parser.add_argument("--escrita", action="store_true", help="Executa o CRUD cruzado em uma base fictícia de teste")
+    parser.add_argument("--tarifas", action="store_true", help="Compara chaves compostas e lotes de tarifas na base descartável")
+    parser.add_argument("--base-teste", help="Nome da base descartável usada pelos dois servidores")
+    parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver")
     args = parser.parse_args()
     if args.livros < 8:
         parser.error("a comparação da segunda página exige ao menos oito livros")
+    if args.tarifas and (not args.escrita or not re.fullmatch(r"livraria_teste_[0-9a-f]{12}", args.base_teste or "")):
+        parser.error("--tarifas exige --escrita e --base-teste livraria_teste_<12 hex>")
     comparar((args.go, args.cake), args.livros)
     if args.relatorios:
         comparar_relatorio((args.go, args.cake), args.livros)
@@ -188,6 +258,8 @@ if __name__ == "__main__":
         comparar_precos((args.go, args.cake), args.livros)
     if args.movimentos:
         comparar_movimentos((args.go, args.cake))
+    if args.tarifas:
+        comparar_tarifas((args.go, args.cake), args.banco, args.base_teste)
     if args.escrita:
         from livraria_cadastro import conferir_cadastro
 

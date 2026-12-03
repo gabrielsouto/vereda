@@ -5,7 +5,6 @@ namespace App\Controller;
 
 use App\Model\Cadastro;
 use App\Model\EntradaInvalida;
-use Cake\Controller\Controller;
 use Cake\Datasource\Exception\RecordNotFoundException;
 use Cake\Http\Exception\NotFoundException;
 use Cake\Http\Response;
@@ -16,7 +15,7 @@ use PDOException;
 use stdClass;
 use Throwable;
 
-final class CadastroController extends Controller
+final class CadastroController extends EdicaoController
 {
     private const PAGING = [
         'count', 'totalCount', 'perPage', 'pageCount', 'currentPage',
@@ -114,30 +113,4 @@ final class CadastroController extends Controller
         return new Cadastro(new TableLocator());
     }
 
-    private function escrita(): bool
-    {
-        return getenv('LIVRARIA_ESCRITA') === '1';
-    }
-
-    private function mesmaOrigem(): bool
-    {
-        $site = $this->request->getHeaderLine('Sec-Fetch-Site');
-        if ($site !== '') {
-            return $site === 'same-origin' || $site === 'none';
-        }
-        $origin = $this->request->getHeaderLine('Origin');
-        $uri = $this->request->getUri();
-        return $origin === '' || $origin === $uri->getScheme() . '://' . $uri->getAuthority();
-    }
-
-    private function falha(int $status, string $mensagem): Response
-    {
-        return $this->json($status, ['error' => $mensagem]);
-    }
-
-    private function json(int $status, mixed $valor): Response
-    {
-        return $this->response->withStatus($status)->withType('json')
-            ->withStringBody(json_encode($valor, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
-    }
 }

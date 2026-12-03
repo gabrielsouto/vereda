@@ -41,6 +41,9 @@ type Table[T any] struct {
 	Dialect Dialect
 	// Timestamp habilita o preenchimento de created e modified pela Table.
 	Timestamp *Timestamp
+	// KeyColumns declara a ordem das colunas da chave para os métodos por chave.
+	// Quando omitida, a chave é id.
+	KeyColumns []string
 	Projection[T]
 }
 

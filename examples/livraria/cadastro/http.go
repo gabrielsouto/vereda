@@ -33,20 +33,26 @@ func Register(mux *http.ServeMux, db orm.Queryer, dialeto orm.Dialect, escrita b
 	mux.HandleFunc("GET /api/{recurso}/{id}", c.serve)
 	mux.HandleFunc("GET /api/{recurso}/{id}/relacoes/{relacao}", c.serve)
 
+	mutacao := SomenteEscrita(escrita, http.HandlerFunc(c.serve))
+	for _, pattern := range []string{"POST /api/{recurso}", "PUT /api/{recurso}/{id}", "DELETE /api/{recurso}/{id}"} {
+		mux.Handle(pattern, mutacao)
+	}
+}
+
+// SomenteEscrita aplica a configuração e a origem das escritas do laboratório.
+func SomenteEscrita(escrita bool, handler http.Handler) http.Handler {
 	mutacao := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !escrita {
 			web.ReplyJSON(w, 0, nil, web.ErrForbidden)
 			return
 		}
-		c.serve(w, r)
+		handler.ServeHTTP(w, r)
 	})
 	protecao := http.NewCrossOriginProtection()
 	protecao.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		web.ReplyJSON(w, 0, nil, web.ErrForbidden)
 	}))
-	for _, pattern := range []string{"POST /api/{recurso}", "PUT /api/{recurso}/{id}", "DELETE /api/{recurso}/{id}"} {
-		mux.Handle(pattern, protecao.Handler(mutacao))
-	}
+	return protecao.Handler(mutacao)
 }
 
 func (c Cadastro) serve(w http.ResponseWriter, req *http.Request) {

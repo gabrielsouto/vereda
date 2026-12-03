@@ -38,6 +38,10 @@ func Prepare(ctx context.Context, db *sql.DB, livros int, driver string) error {
 	if driver == "sqlite" {
 		// SQLite trata DECIMAL como afinidade numérica e pode perder dígitos.
 		ddl = strings.Replace(ddl, "preco DECIMAL(18,2)", "preco TEXT", 1)
+		ddl = strings.Replace(ddl, "valor DECIMAL(18,4)", "valor TEXT", 1)
+	}
+	if driver != "sqlserver" {
+		ddl = strings.Replace(ddl, "ativa BIT", "ativa BOOLEAN", 1)
 	}
 	for _, stmt := range strings.Split(ddl, ";") {
 		if stmt = strings.TrimSpace(stmt); stmt != "" {
@@ -118,6 +122,14 @@ func Prepare(ctx context.Context, db *sql.DB, livros int, driver string) error {
 		return err
 	}
 	if err := insert("devolucao", "id, pedido_id, quantidade", []string{"(1, 1, 1)", "(2, 1, 2)"}); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO tarifa_editora (editora_id, vigente_em, valor, ativa, observacao) VALUES
+		(1, '2025-01-01', '12.4500', 1, 'Tarifa inicial'),
+		(1, '2025-01-02', '99999999999999.1234', 1, NULL),
+		(1, '2025-08-01', '42.5000', 1, NULL),
+		(2, '2025-01-02', '10.0010', 0, '')`)
+	if err != nil {
 		return err
 	}
 	return tx.Commit()

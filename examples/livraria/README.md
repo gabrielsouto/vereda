@@ -20,11 +20,27 @@ curl.exe 'http://127.0.0.1:8090/pedidos/1'
 curl.exe 'http://127.0.0.1:8090/relatorios/livros-por-editora?ano=2002'
 curl.exe 'http://127.0.0.1:8090/relatorios/precos-por-editora?editoras=1,10&teto=30'
 curl.exe 'http://127.0.0.1:8090/relatorios/movimentos-por-cliente?unicos=1&limit=1'
+curl.exe 'http://127.0.0.1:8090/tarifas/1/2025-01-02'
 ```
 
 O relatório de preços aceita uma lista de IDs em `editoras`. O parâmetro vazio retorna uma lista vazia. Use `titulo` para texto literal e `padrao` para um padrão SQL `LIKE`. Quando ambos estão presentes, um livro pode atender a qualquer um deles. `teto` limita a média a um valor inteiro e mantém as editoras cujas estatísticas são nulas porque nenhum livro corresponde aos filtros.
 
 O relatório de movimentos usa a tabela fictícia `devolucao`, criada ao preparar uma base nova. Por padrão, cada pedido e cada devolução contam no total. Com `unicos=1`, cada pedido conta uma vez. `unidades` filtra a quantidade mínima de cada devolução, `minimo` filtra o total de movimentos por cliente e `cliente` aceita um padrão `LIKE` para o nome. `page` e `limit` paginam os grupos por cliente.
+
+A base nova também cria `tarifa_editora` para o exemplo de chave composta. O valor monetário de `/tarifas/{editora}/{data}` vem como texto decimal. Com a escrita habilitada, `PUT` nessa rota recebe `{"observacao":"Ajuste"}` e `POST /tarifas/lote` recebe os limites das operações e as novas tarifas.
+
+```json
+{
+  "editora_id": 1,
+  "desativar_ate": "2025-06-30",
+  "excluir_ate": "2025-01-01",
+  "inserir": [
+    {"vigente_em": "2026-02-01", "valor": "0.0010", "ativa": true, "observacao": null}
+  ]
+}
+```
+
+O lote desativa as tarifas vigentes até o primeiro limite, exclui as inativas até o segundo e insere as novas. A resposta tem `atualizadas`, `excluidas` e `inseridas`. Uma falha na gravação reverte o lote inteiro. [Contrato e comparação com CakePHP](../../docs/paridade-cakephp.md#tipos-chaves-compostas-e-lotes-de-tarifas)
 
 ## Validar Go e CakePHP nos dois bancos
 

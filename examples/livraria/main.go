@@ -32,6 +32,10 @@ func routes(db orm.Queryer, dialect orm.Dialect, escrita bool) http.Handler {
 	mux.HandleFunc("GET /relatorios/livros-por-editora", web.JSON(web.Query(relatorios.LivrosPorEditora)))
 	mux.HandleFunc("GET /relatorios/precos-por-editora", web.JSON(web.Query(relatorios.PrecosPorEditora)))
 	mux.HandleFunc("GET /relatorios/movimentos-por-cliente", web.JSON(web.Query(movimentos.Index)))
+	tarifas := controller.TarifasController{Tarifas: table.NewTarifas(db)}
+	mux.HandleFunc("GET /tarifas/{editora}/{data}", web.JSON(tarifas.View))
+	mux.Handle("PUT /tarifas/{editora}/{data}", cadastro.SomenteEscrita(escrita, http.HandlerFunc(tarifas.Edit)))
+	mux.Handle("POST /tarifas/lote", cadastro.SomenteEscrita(escrita, web.JSONCommand(tarifas.Lote)))
 	cadastro.Register(mux, db, dialect, escrita)
 	return mux
 }

@@ -25,7 +25,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
 | --- | --- | --- |
-| `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações, chaves geradas e [SELECT com projeção tipada, joins e expressões agrupadas](../orm/select.go). A livraria demonstra [filtros e agregações SQL](#expressões-sql-no-relatório-de-preços) e [consultas compostas com paginação de grupos](#consultas-compostas-no-relatório-de-movimentos). SQLite, SQL Server e MySQL estão nos exemplos. | Locking, conversão de tipos e operações em lote. |
+| `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações, chaves geradas e [SELECT com projeção tipada, joins e expressões agrupadas](../orm/select.go). A livraria demonstra [filtros e agregações SQL](#expressões-sql-no-relatório-de-preços), [consultas compostas](#consultas-compostas-no-relatório-de-movimentos) e [tipos exatos, chaves compostas e lotes](#tipos-chaves-compostas-e-lotes-de-tarifas). SQLite, SQL Server e MySQL estão nos exemplos. | Locking e ampliação do esquema e das migrations por dialeto. |
 | `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados e [paginação](../orm/paginate.go). | Localização de repositórios configuráveis, result sets com transformação, regras reutilizáveis e cache de consultas. |
 | `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go) e [Timestamp](../orm/timestamp.go). A livraria cobre relações opcionais e autorreferentes. Finders componíveis e regras de gravação têm exemplos no CMS. | Tipos compostos, hidratação configurável, gravação de árvores de associações, alternativas de carregamento, callbacks e outros Behaviors. |
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O CMS usa regras por operação. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores e validação aninhada. |
@@ -328,3 +328,28 @@ $pagina = (new NumericPaginator())->paginate($query, $params, ['limit' => 20, 'm
 O compilador atribui nomes de parâmetros na sequência do SQL completo, inclusive ao reutilizar uma subconsulta. O `Paginate` usa a ordenação declarada para buscar a página e conta as linhas de outra versão da consulta que preserva os filtros, `GROUP BY`, `HAVING`, `DISTINCT` e uniões. Nomeie com aliases únicos as projeções que forem usadas como tabelas derivadas. A ordenação fica no `SELECT` externo, compatível com os três dialetos. [Consultas compostas Go](../orm/select_compound.go) · [Table Go](../examples/livraria/model/table/movimentos.go) · [Table CakePHP](../reference/livraria/src/Model/Table/PedidosTable.php) · [Query Builder do CakePHP](https://book.cakephp.org/5.x/orm/query-builder.html#more-complex-queries)
 
 `go test -run TestSelectComposto -count=1 ./orm` verificou a ordem dos parâmetros nomeados e posicionais, uniões aninhadas e erros de composição. `go -C examples/livraria test -run TestRelatorioMovimentosPorCliente -count=1 ./...` conferiu `DISTINCT` no SQLite e confirmou duas consultas por página válida, incluindo a contagem. `.\scripts\validar-livraria.ps1 -Livros 40` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. A comparação conferiu oito respostas completas, duas páginas fora do intervalo e quatro filtros inválidos. [Teste SQL](../orm/select_compound_test.go) · [Teste em SQLite](../examples/livraria/relatorios_test.go) · [Comparador](../scripts/comparar-livraria.py)
+
+## Tipos, chaves compostas e lotes de tarifas
+
+`GET /tarifas/1/2025-01-02` usa a chave `(editora_id, vigente_em)` e devolve `99999999999999.1234` como texto decimal, a data civil `2025-01-02`, um booleano e uma observação anulável. A editora 2 tem uma tarifa na mesma data, com valores próprios. `PUT` altera somente a observação da linha identificada pelos dois valores da chave.
+
+```go
+// A Table declara KeyColumns: []string{"editora_id", "vigente_em"}.
+key := orm.Key{editoraID, data}
+tarifa, err := tarifas.Find().OneByKey(ctx, key)
+// Depois de tratar o erro, a mesma chave identifica a linha a atualizar.
+alteradas, err := tarifas.UpdateByKey(ctx, key, orm.Column{Name: "observacao", Value: texto})
+```
+
+```php
+// initialize() chama setPrimaryKey(['editora_id', 'vigente_em']).
+$tarifa = $tarifas->get([$editoraId, $data]);
+$tarifa->set('observacao', $texto);
+$tarifas->saveOrFail($tarifa);
+```
+
+`Decimal` implementa `sql.Scanner` e `driver.Valuer` com dígitos exatos. `ParseDecimal` valida a precisão e completa a escala pedida. `Date` usa `YYYY-MM-DD` e preserva a data civil que vem do driver. `database/sql` converte os booleanos da projeção, e `*string` distingue `NULL` de `""`. No exemplo, SQL Server e MySQL armazenam `DECIMAL(18,4)` e `DATE`. A fixture SQLite guarda os dígitos em `TEXT` para conservar a escala e a precisão. [Tipos Go](../orm/types.go) · [Tipos do CakePHP](https://book.cakephp.org/5.x/orm/database-basics.html#data-types)
+
+`POST /tarifas/lote` aplica `UpdateAll`, `DeleteAll` e `InsertMany` na mesma transação. A resposta informa quantas linhas foram afetadas por operação. As contagens seguem o driver. A referência usa `transactional`, `updateAll`, `deleteAll` e `insertQuery` com várias linhas. O Go limita cada `INSERT` a 999 parâmetros e abre uma transação própria quando precisa dividi-lo em vários comandos. Nesse caso, use uma conexão capaz de iniciar a transação. [Table Go](../examples/livraria/model/table/tarifas.go) · [Table CakePHP](../reference/livraria/src/Model/Table/TarifasTable.php) · [Gravação no CakePHP](https://book.cakephp.org/5.x/orm/saving-data.html#bulk-updates)
+
+`.\scripts\validar-livraria.ps1 -Livros 40` passou com CakePHP 5.4.5 em SQL Server 2025 (17.0.5065.9) e MySQL 8.4.13. Cada aplicação editou uma observação e a outra conferiu as duas editoras na mesma data. O lote válido reportou duas atualizações, uma exclusão e duas inserções. O comparador leu as linhas diretamente em cada banco para confirmar o rollback por colisão de chave e a restauração da fixture. No SQLite, `TestInsertManyReverteComandosAnterioresDoLote` provoca uma colisão no segundo `INSERT` e confirma que o primeiro foi revertido. [Testes de tipos](../orm/types_test.go) · [Testes de tarifas](../examples/livraria/tarifas_test.go) · [Comparador](../scripts/comparar-livraria.py)

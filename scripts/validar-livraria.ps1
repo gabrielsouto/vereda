@@ -45,7 +45,8 @@ try {
 
     foreach ($banco in $motores) {
         Write-Host "Validando Go e CakePHP com $banco."
-        & "$PSScriptRoot/livraria-local.ps1" -Motor $banco -Livros $Livros -Escrita
+        $base = 'livraria_teste_' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+        & "$PSScriptRoot/livraria-local.ps1" -Motor $banco -Base $base -Livros $Livros -Escrita
         if ($banco -eq 'sqlserver') {
             $env:LIVRARIA_SQLSERVER_DSN = $env:LIVRARIA_SQLSERVER_DSN.Replace('127.0.0.1:11433', 'sqlserver:1433')
             $conexao = @{ go = 'LIVRARIA_SQLSERVER_DSN'; cake = 'LIVRARIA_SQLSERVER_DSN' }
@@ -76,7 +77,7 @@ try {
 
             Wait-Livraria $portas.go
             Wait-Livraria $portas.cake
-            python scripts/comparar-livraria.py --go $portas.go --cake $portas.cake --livros $Livros --relatorios --precos --movimentos --escrita
+            python scripts/comparar-livraria.py --go $portas.go --cake $portas.cake --livros $Livros --relatorios --precos --movimentos --escrita --tarifas --banco $banco --base-teste $base
             if ($LASTEXITCODE -ne 0) { throw "A comparacao falhou em $banco." }
         } finally {
             if ($containers.Count) {

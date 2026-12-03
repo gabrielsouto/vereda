@@ -49,6 +49,9 @@ final class Application extends BaseApplication
         $routes->get('/relatorios/livros-por-editora', 'Relatorios::livrosPorEditora');
         $routes->get('/relatorios/precos-por-editora', 'Relatorios::precosPorEditora');
         $routes->get('/relatorios/movimentos-por-cliente', 'Movimentos::index');
+        $routes->get('/tarifas/{editora}/{data}', 'Tarifas::registro')->setPass(['editora', 'data']);
+        $routes->put('/tarifas/{editora}/{data}', 'Tarifas::registro')->setPass(['editora', 'data']);
+        $routes->post('/tarifas/lote', 'Tarifas::lote');
         $routes->get('/api/catalogo', 'Cadastro::catalogo');
         $routes->get('/api/{nome}', 'Cadastro::recurso')->setPass(['nome']);
         $routes->get('/api/{nome}/{id}', 'Cadastro::recurso')->setPass(['nome', 'id']);
