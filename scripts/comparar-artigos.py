@@ -416,6 +416,59 @@ def comparar_plugin_catalogo(portas, artigos, label):
     print("Go e CakePHP: configuração, serviço, rota, eventos de inicialização e retry do plugin conferidos.")
 
 
+def comparar_console(go_binary, cake_root, php, php_args, artigos):
+    cake_root = Path(cake_root).resolve()
+    commands = {
+        "Go": ([str(Path(go_binary).resolve())], None, 2),
+        "CakePHP": ([php, *php_args, "bin/cake.php"], cake_root, 1),
+    }
+    for name, (command, cwd, usage_exit) in commands.items():
+        def run(*args, stdin="", exit_code=0):
+            result = subprocess.run(
+                [*command, *args], cwd=cwd, input=stdin, capture_output=True,
+                text=True, encoding="utf-8", timeout=30,
+            )
+            if result.returncode != exit_code:
+                raise SystemExit(f"{name} {args!r}: saída {result.returncode}, esperava {exit_code}\n"
+                                 f"{result.stdout}\n{result.stderr}")
+            return re.sub(r"\x1b\[[0-9;]*m", "", result.stdout), result.stderr
+
+        for author in ("all", "lia", "rui"):
+            expected = [{"id": row["id"], "title": row["title"]} for row in artigos
+                        if author == "all" or row["user"]["email"] == f"{author}@example.org"]
+            direct, _ = run("catalog", "list", author, "--format", "json")
+            chained, _ = run("catalog", "preview", author, "--format", "json")
+            if json.loads(direct) != expected or json.loads(chained) != expected:
+                raise SystemExit(f"{name}: catálogo ou encadeamento divergente para {author}")
+            plain, _ = run("catalog", "list", author)
+            if plain.splitlines() != [f"{row['id']}\t{row['title']}" for row in expected]:
+                raise SystemExit(f"{name}: catálogo texto divergente para {author}")
+        interactive, _ = run("catalog", "preview", "--format", "json", stdin="rui\n")
+        if "Autor" not in interactive or json.loads(interactive[interactive.index("["):]) != json.loads(direct):
+            raise SystemExit(f"{name}: execução interativa divergente {interactive!r}")
+        help_text, _ = run("catalog", "list", "--help")
+        if not all(fragment in help_text for fragment in ("author", "--format", "Lista artigos do catálogo.")):
+            raise SystemExit(f"{name}: ajuda incompleta {help_text!r}")
+        if name == "Go":
+            subcommands, _ = run("completion", "catalog", "")
+            options, _ = run("completion", "catalog", "list", "--")
+            values, _ = run("completion", "catalog", "list", "--format", "j")
+            if values.split() != ["json"]:
+                raise SystemExit("Go: completion do valor da opção divergente")
+        else:
+            subcommands, _ = run("completion", "subcommands", "catalog")
+            options, _ = run("completion", "options", "catalog", "list")
+        if set(subcommands.split()) != {"list", "preview"} or "--format" not in options.split():
+            raise SystemExit(f"{name}: completion divergente {subcommands!r} / {options!r}")
+        for invalid in (["catalog", "list"], ["catalog", "list", "outro"],
+                        ["catalog", "list", "all", "--format", "xml"]):
+            _, stderr = run(*invalid, exit_code=usage_exit)
+            if not stderr.strip():
+                raise SystemExit(f"{name}: comando inválido sem diagnóstico {invalid!r}")
+        run("catalog", "preview", stdin="", exit_code=1)
+    print("Go e CakePHP: console direto, encadeado, interativo, ajuda, completion e erros conferidos.")
+
+
 def comparar_jornal(portas):
     paths = [
         ("/journal/sobre", "display", "Sobre o jornal", '"jornal-sobre-v1"'),
@@ -1964,6 +2017,11 @@ parser.add_argument("--sala-leitura", action="store_true", help="Compara Element
 parser.add_argument("--formatos", action="store_true", help="Compara HTML, JSON, XML, assets e breadcrumbs")
 parser.add_argument("--utilitarios", action="store_true", help="Compara caminhos, árvores, texto, arquivos e serialização")
 parser.add_argument("--plugin-catalogo", action="store_true", help="Compara configuração, bootstrap e retry do plugin de catálogo")
+parser.add_argument("--console", action="store_true", help="Compara só os comandos CLI, sem servidores HTTP")
+parser.add_argument("--console-go", help="Executável do console Go compilado")
+parser.add_argument("--console-cake", help="Pasta da aplicação de referência CakePHP")
+parser.add_argument("--console-php", default="php", help="Executável PHP para o console CakePHP")
+parser.add_argument("--console-php-arg", action="append", default=[], help="Argumento adicional do PHP, antes do script")
 parser.add_argument("--rotulo-plugin", default="Catálogo do CMS", help="Rótulo esperado no plugin do catálogo")
 parser.add_argument("--politicas-http", action="store_true", help="Compara upload, revogação de sessão, CORS e cotas")
 parser.add_argument("--diagnosticos-http", action="store_true", help="Compara cabeçalhos, HTTPS e renderização dos erros")
@@ -1995,6 +2053,12 @@ if not args.vazia:
         (30, "Notas de campo", 7, "lia@example.org"),
     ]:
         esperado.append({"id": artigo, "title": titulo, "user_id": autor, "user": {"id": autor, "email": email}})
+
+if args.console:
+    if not args.console_go or not args.console_cake:
+        parser.error("--console exige --console-go e --console-cake")
+    comparar_console(args.console_go, args.console_cake, args.console_php, args.console_php_arg, esperado)
+    raise SystemExit(0)
 
 total = len(esperado)
 paginacao = {"count": total, "totalCount": total, "perPage": 20, "pageCount": 1, "currentPage": 1,

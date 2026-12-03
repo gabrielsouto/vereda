@@ -68,6 +68,11 @@ final class CatalogPlugin extends BasePlugin
     {
         $routes->connect('/plugin-catalog', 'CatalogPlugin::index', ['_name' => 'catalog:plugin'])
             ->setMethods(['GET', 'HEAD']);
+        if ($this->catalog === null) {
+            // No console, o CommandRunner carrega as rotas antes de montar o
+            // contêiner. As fases do catálogo só existem na aplicação HTTP.
+            return;
+        }
         $this->catalog->phases[] = 'routes';
         $this->catalogEvents->dispatch(new Event('Catalog.ready', $this));
     }

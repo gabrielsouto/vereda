@@ -45,9 +45,9 @@ O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-e
 | `Cake\Lock` | Transações e bloqueios são aplicados a operações específicas da livraria. | Locks nomeados com expiração, aquisição, liberação e backend compartilhado. |
 | `Cake\Log` | Logs de inicialização via `log` na aplicação. | Logs estruturados, canais, níveis, integração com request/SQL e destinos configuráveis. |
 | `Cake\Mailer` | SMTP e composição de mensagens podem ser construídos com bibliotecas Go. | Mensagens multipart, templates, anexos, transportes e testes de envio. |
-| `Cake\Console` | `flag` no [comando do Bake](../examples/cms/cmd/bake/main.go). | Descoberta e registro de comandos, argumentos, execução encadeada, interação, ajuda e completion. |
+| `Cake\Console` | [Registro de comandos e subcomandos, argumentos, opções, ajuda, completion, perguntas e encadeamento](#console-e-comandos-do-catálogo) com IO injetável e códigos de saída. | O Bake ainda usa `flag`; a migração para `console` acompanha o Bake de aplicações. |
 | `Cake\Command` | Bake e seed entram como comandos nas aplicações. | Inspeção de rotas, administração de cache e manutenção como schema cache, i18n e scaffolding de comandos. |
-| `Cake\TestSuite` | [Helpers HTTP, fixtures transacionais, captura de eventos, logs e e-mails](#suíte-de-integração-reutilizável) e [comparação HTTP](../scripts/comparar-artigos.py). | Testes de console acompanham a implementação do console. |
+| `Cake\TestSuite` | [Helpers HTTP, fixtures transacionais, captura de eventos, logs e e-mails](#suíte-de-integração-reutilizável), [comparação HTTP](../scripts/comparar-artigos.py) e testes de console com `Program.Execute` sobre buffers. | |
 
 ## Projetos oficiais do ecossistema
 
@@ -884,3 +884,35 @@ Pop-Location
 [Helpers Go](../testsuite) · [Testes de integração Go](../examples/cms/integration_suite_test.go) · [Testes de integração CakePHP](../reference/cakephp/tests/TestCase/Integration)
 
 As suítes nativas passaram em SQLite. O PHPUnit 11.5.58 executou 3 testes e 26 asserções. A suíte Go conferiu também rollback após erro de fixture e de inicialização, prazo da transação e da requisição e isolamento de cookies. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. A regressão HTTP `comparar-artigos.py --eventos --acesso --plugin-catalogo --html --detalhe --base-teste <base>` passou no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13 com CakePHP 5.4.5. Essa execução conferiu sessão, login, publicação, rollback e pós-commit em bases fictícias.
+
+## Console e comandos do catálogo
+
+O pacote `console` registra comandos por nome. Um nome com espaço, como `catalog list`, cria o grupo `catalog`, como o `defaultName()` com espaço do CakePHP. Cada comando declara argumentos posicionais e opções com escolhas, padrão e opções booleanas. A validação acontece antes da action, e `Invocation` entrega os valores já conferidos.
+
+```go
+program := console.New("cms")
+err := program.Register(console.Command{
+    Name: "catalog list", Summary: "Lista artigos do catálogo.",
+    Arguments: []console.Argument{{Name: "author", Required: true, Choices: []string{"all", "lia", "rui"}}},
+    Options:   []console.Option{{Name: "format", Default: "text", Choices: []string{"text", "json"}}},
+    Run:       list,
+})
+code := program.Execute(ctx, os.Args[1:], console.Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
+```
+
+`catalog preview` pergunta o autor com `Invocation.Ask` quando o argumento falta e chama `catalog list` com `Invocation.Call`, que reaproveita a entrada e a saída da execução atual. É o equivalente de `ConsoleIo::ask()` e `Command::executeCommand()`. `help` e `--help` publicam o uso, os argumentos, as escolhas e os padrões. `completion` devolve subcomandos, opções e valores possíveis, inclusive de uma opção que espera valor. O CakePHP separa esses casos em `completion subcommands` e `completion options`.
+
+Os códigos de saída seguem a convenção dos programas Unix: 0 para sucesso, 1 para falha da action e 2 para uso inválido (argumento ausente, escolha fora da lista, opção desconhecida ou sem valor). O CakePHP devolve 1 nos dois casos de erro. A entrada encerrada sem resposta também resulta em 1 nas duas versões. Para testar, passe buffers em `Streams`, como o `ConsoleIntegrationTestTrait` faz com o `ConsoleIo` em memória.
+
+O comando do CMS fica em [`examples/cms/cmd/cms`](../examples/cms/cmd/cms/main.go) e abre o banco com [`data.Open`](../examples/cms/data/open.go), a mesma função do servidor HTTP. A referência usa [`CatalogListCommand`](../reference/cakephp/src/Command/CatalogListCommand.php) e [`CatalogPreviewCommand`](../reference/cakephp/src/Command/CatalogPreviewCommand.php), descobertos pelo `bin/cake`. No console, o `CommandRunner` carrega as rotas antes de montar o contêiner, por isso o plugin do catálogo só registra suas fases quando o serviço existe. [Console do CakePHP](https://book.cakephp.org/5.x/console-commands.html) · [Completion](https://book.cakephp.org/5.x/console-commands/completion.html)
+
+```powershell
+go -C examples/cms run ./cmd/cms catalog list lia --format json
+go -C examples/cms run ./cmd/cms catalog preview
+go -C examples/cms run ./cmd/cms completion catalog list --format ""
+.\scripts\validar-cms.ps1 -Console
+```
+
+`scripts/validar-cms.ps1` cria uma base fictícia em cada banco, sincroniza a referência na cópia de laboratório do CakePHP, compila o CMS e roda o comparador. Com `-Console`, o comparador executa os dois binários de linha de comando com os mesmos argumentos e a mesma entrada. Com `-Comparar`, inicia os servidores HTTP em portas livres e repassa os sinalizadores ao comparador.
+
+`comparar-artigos.py --console` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9, `vereda_teste_957fef81563e`) e no MySQL 8.4.13 (`vereda_teste_3edf9f935f63`). Para os três autores, conferiu a listagem direta em JSON e texto, a mesma listagem encadeada, a pergunta interativa, a ajuda, os candidatos de completion, três entradas inválidas com diagnóstico e a entrada vazia. A regressão `--plugin-catalogo --catalogo --html --detalhe` passou no SQL Server (`vereda_teste_b6c2a054da53`) depois do ajuste no plugin. Os testes Go cobrem registro inválido e duplicado, cópia defensiva das declarações, `--` literal, contexto cancelado e falha da action. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Pacote console](../console) · [Testes](../console/console_test.go) · [Teste do comando do CMS](../examples/cms/cmd/cms/main_test.go)
