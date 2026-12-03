@@ -30,11 +30,17 @@ return function (RouteBuilder $routes): void {
         });
     });
     $routes->scope('/', function (RouteBuilder $builder): void {
-        $builder->get('/categories', 'Categories::index');
-        $builder->get('/categories/{id}/path', 'Categories::path')->setPass(['id']);
-        $builder->get('/categories/{id}/descendants', 'Categories::descendants')->setPass(['id']);
-        $builder->post('/categories', 'Categories::add');
-        $builder->post('/categories/move', 'Categories::move');
+        foreach (['main' => '/categories', 'archive' => '/archive/categories'] as $catalog => $path) {
+            $target = ['controller' => 'Categories', 'catalog' => $catalog];
+            $builder->get($path, $target + ['action' => 'index']);
+            $builder->get($path . '/verify', $target + ['action' => 'verify']);
+            $builder->get($path . '/{id}/path', $target + ['action' => 'path'])->setPass(['id']);
+            $builder->get($path . '/{id}/descendants', $target + ['action' => 'descendants'])->setPass(['id']);
+            $builder->post($path, $target + ['action' => 'add']);
+            foreach (['move', 'reorder', 'remove', 'recover'] as $action) {
+                $builder->post($path . '/' . $action, $target + ['action' => $action]);
+            }
+        }
         $builder->get('/article-translations/{slug}', 'Translations::view')->setPass(['slug']);
         $builder->post('/article-translations', 'Translations::save');
         $builder->get('/articles', 'Articles::index');

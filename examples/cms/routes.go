@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
-	"strconv"
 
 	"github.com/gabrielsouto/vereda/examples/cms/controller"
 	"github.com/gabrielsouto/vereda/examples/cms/controller/admin"
@@ -57,19 +56,7 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 		LoginURL: "/users/login",
 	}
 	protect := authn.Require
-	categories := controller.CategoriesController{Tree: orm.Tree[string]{
-		DB: db, Dialect: dialect, LockTable: "tree_locks",
-		Projection: orm.Projection[string]{
-			Name: "categories", Columns: []string{"name"}, Targets: func(name *string) []any { return []any{name} },
-		},
-	}}
-	mux.HandleFunc("GET /categories", web.JSON(categories.Index))
-	mux.HandleFunc("GET /categories/{id}/path", web.JSON(controller.CategoryBranch(categories.Tree.Path)))
-	mux.HandleFunc("GET /categories/{id}/descendants", web.JSON(controller.CategoryBranch(categories.Tree.Descendants)))
-	mux.Handle("POST /categories", protect(web.Created(categories.Add, func(c controller.Category) string {
-		return "/categories/" + strconv.FormatInt(c.ID, 10) + "/path"
-	})))
-	mux.Handle("POST /categories/move", protect(web.JSONCommand(categories.Move)))
+	categoryWrites := registerCategoryRoutes(mux, db, dialect, protect)
 	articles := controller.ArticlesController{Articles: table.NewArticles(db, dialect)}
 	registerResources(named, articles)
 	translations := controller.TranslationsController{Articles: articles.Articles}
@@ -132,8 +119,7 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 		if r.Method != http.MethodPost || contentType != "application/json" {
 			return false
 		}
-		return r.URL.Path == "/articles" || r.URL.Path == "/categories" || r.URL.Path == "/categories/move" ||
-			r.URL.Path == "/article-translations"
+		return r.URL.Path == "/articles" || r.URL.Path == "/article-translations" || categoryWrites[r.URL.Path]
 	}}
 	return http.NewCrossOriginProtection().Handler(csrf.Middleware(authn.Middleware(mux)))
 }

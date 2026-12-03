@@ -27,7 +27,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | --- | --- | --- |
 | `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações, chaves geradas e [SELECT com projeção tipada, joins e expressões agrupadas](../orm/select.go). A livraria demonstra [filtros e agregações SQL](#expressões-sql-no-relatório-de-preços), [consultas compostas](#consultas-compostas-no-relatório-de-movimentos) e [tipos exatos, chaves compostas e lotes](#tipos-chaves-compostas-e-lotes-de-tarifas). SQLite, SQL Server e MySQL estão nos exemplos. | Locking e ampliação do esquema e das migrations por dialeto. |
 | `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados e [paginação](../orm/paginate.go). | Localização de repositórios configuráveis, result sets com transformação, regras reutilizáveis e cache de consultas. |
-| `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go) e [Timestamp](../orm/timestamp.go). A livraria cobre relações opcionais e autorreferentes e [grafos de associações](#leitura-e-gravação-do-grafo-de-pedido). Finders componíveis e regras de gravação têm exemplos no CMS. | Eventos, result sets, Tree avançado e opções adicionais de Timestamp e CounterCache. |
+| `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go) e [Timestamp](../orm/timestamp.go). A livraria cobre relações opcionais e autorreferentes e [grafos de associações](#leitura-e-gravação-do-grafo-de-pedido). O CMS demonstra finders, regras de gravação e [Tree por escopo](#tree-avançado-no-cms). | Eventos, result sets e opções adicionais de Timestamp e CounterCache. |
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O CMS usa regras por operação. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores e validação aninhada. |
 | `Cake\Form` | [`web.Form`](../web/form.go) decodifica formulários, chama ações tipadas e volta a exibir erros. [`view.Form`](../view/form.go) renderiza controles e valores. | Formulários sem Table com esquema e validação declarativos, formulários aninhados, campos compostos e execução reutilizável. |
 | `Cake\Event` | [Callbacks de gravação e após commit](../orm/save_graph.go). | Registrador de listeners, prioridades, propagação e eventos gerais da aplicação. |
@@ -35,7 +35,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | `Cake\Utility` | [Slugs](../text/slug.go), [inflexão do Bake](../bake/inflect.go) e pacotes padrão para arquivos, JSON e XML. | Casos de `Hash` e transformação de árvores, pluralização e convenções, texto, arquivos, XML e utilitários de segurança. |
 | `Cake\I18n` | Unicode, datas e fusos pelos pacotes do Go. Mensagens atuais são definidas nos exemplos e geradores. | Tradução com pluralização, formatação local de data/número/moeda e regras sensíveis à localidade. |
 
-O CMS demonstra `Timestamp`, `CounterCache`, [Tree básico](#tree-básico-no-cms) e [Translate](#translate-nos-artigos). O inventário inclui `Tree` avançado, filtros de contagem e opções como nomes de campo configuráveis e `touch()` para ampliar o Timestamp. [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
+O CMS demonstra `Timestamp`, `CounterCache`, [Tree básico](#tree-básico-no-cms), [Tree avançado](#tree-avançado-no-cms) e [Translate](#translate-nos-artigos). O inventário inclui filtros de contagem e opções como nomes de campo configuráveis e `touch()` para ampliar o Timestamp. [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
 
 ## Operação e testes
 
@@ -378,3 +378,29 @@ $pedido = $this->find()->select(['Pedidos.id', 'Pedidos.funcionario_id'])
 `PUT /pedidos/{id}/grafo` usa `SaveGraph` para bloquear a raiz, gravar o responsável e reconciliar os itens pelo `livro_id`. `ReplaceCollection` recebe a conexão da transação. A slice `nil` preserva a coleção e uma slice vazia a limpa. A aplicação usa a mesma regra para as notas de cada item. No CakePHP, as coleções presentes ficam marcadas como alteradas e `saveOrFail` recebe `associated => ['Itens.Notas']` dentro de `transactional`. As duas implementações bloqueiam a mesma linha do pedido antes de carregar os filhos. [Table Go](../examples/livraria/model/table/pedido_grafo.go) · [Table CakePHP](../reference/livraria/src/Model/Table/PedidosTable.php) · [Carregamento no CakePHP](https://book.cakephp.org/5.x/orm/retrieving-data-and-resultsets.html#passing-conditions-to-contain) · [Gravação no CakePHP](https://book.cakephp.org/5.x/orm/saving-data.html#saving-associations)
 
 O teste SQLite conferiu as mesmas structs e três consultas para cada estratégia, além da janela de associação na segunda página. Também testou omissão, limpeza e restauração após erro de chave estrangeira. `.\scripts\validar-livraria.ps1 -Livros 40` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Em cada motor, a comparação leu o estado físico do pedido, dos itens e das notas após a falha na última nota. O teste concorrente disparou duas escritas incompatíveis, uma em cada aplicação, e conferiu que ambas responderam com sua edição completa e o estado final correspondeu a uma delas. [Testes SQLite](../examples/livraria/pedido_grafo_test.go) · [Comparador](../scripts/comparar-livraria.py)
+
+## Tree avançado no CMS
+
+`/categories` opera no catálogo principal. `/archive/categories` opera na mesma tabela com `tree_key` diferente. A migração 009 atribui `main` às categorias existentes e cria a linha de bloqueio do arquivo. O `TreeScope` do Go explicita a coluna, o valor e a chave de bloqueio. A referência CakePHP usa o `scope` do behavior `Tree` e uma Table para cada catálogo. As leituras por ID e as gravações respeitam o escopo, inclusive ao localizar o pai.
+
+```go
+tree.Scope = orm.TreeScope{Column: "tree_key", Value: "archive", LockName: "categories:archive"}
+err := tree.Reorder(ctx, categoryID, -1)
+```
+
+```php
+$this->addBehavior('Tree', ['scope' => ['tree_key' => 'archive']]);
+$this->getBehavior('Tree')->moveUp($node, 1);
+```
+
+Em cada catálogo, `GET /verify` no caminho da coleção devolve `{"valid":true}` quando os limites e `parent_id` descrevem a mesma estrutura. As escritas abaixo usam JSON e a sessão do CMS.
+
+| Caminho após `/categories` ou `/archive/categories` | Corpo e efeito |
+| --- | --- |
+| `POST /reorder` | `{"id":3,"steps":-1}` sobe uma posição entre irmãos. Passos positivos descem. |
+| `POST /remove` | `{"id":3}` promove os filhos no lugar do nó. Com `"branch":true`, remove todo o ramo. |
+| `POST /recover` | `{}` recompõe `lft` e `rght` a partir dos pais e ordena irmãos por ID. Relações de pai inválidas devem ser corrigidas antes. |
+
+O verificador do Go compara os limites gravados com os calculados a partir da hierarquia. A referência implementa uma verificação da sequência dos limites e usa `recover()` para regravá-los. A remoção reaproveita `removeFromTree()` no CakePHP e apaga ramos de baixo para cima para respeitar a FK autorreferente. As alterações do mesmo catálogo disputam a mesma linha de bloqueio dentro da transação. [Tree Go](../orm/tree_operations.go) · [Table CakePHP](../reference/cakephp/src/Model/Table/CategoriesTable.php) · [Tree do CakePHP](https://book.cakephp.org/5.x/orm/behaviors/tree.html)
+
+`go -C examples/cms test -run TestTree -count=1 ./...` passou no SQLite em memória. Em bases novas, `python scripts/comparar-artigos.py --tree --tree-advanced --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Os casos verificaram reordenação nos dois sentidos, promoção, exclusão de um ramo com três níveis, recuperação de limites, rejeição de pai cruzado e duas reordenações concorrentes em Go e CakePHP. O comparador também conferiu no banco os limites do catálogo vizinho. [Teste SQLite](../examples/cms/tree_advanced_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)

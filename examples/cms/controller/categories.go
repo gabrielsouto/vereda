@@ -105,9 +105,51 @@ func categoryError(err error) error {
 		return categoryValidation("parent_id", "Pai inexistente")
 	case errors.Is(err, orm.ErrTreeCycle):
 		return categoryValidation("parent_id", "A mudança criaria um ciclo")
+	case errors.Is(err, orm.ErrTreeStructure):
+		return web.ErrConflict
 	default:
 		return err
 	}
+}
+
+type CategoryOrder struct {
+	ID    int64 `json:"id"`
+	Steps int   `json:"steps"`
+}
+
+type CategoryRemove struct {
+	ID     int64 `json:"id"`
+	Branch bool  `json:"branch"`
+}
+
+type CategoryChanged struct {
+	ID int64 `json:"id"`
+}
+
+type TreeStatus struct {
+	Valid bool `json:"valid"`
+}
+
+func (c CategoriesController) Reorder(ctx context.Context, in CategoryOrder) (CategoryChanged, error) {
+	return CategoryChanged{ID: in.ID}, categoryError(c.Tree.Reorder(ctx, in.ID, in.Steps))
+}
+
+func (c CategoriesController) Remove(ctx context.Context, in CategoryRemove) (CategoryChanged, error) {
+	remove := c.Tree.Remove
+	if in.Branch {
+		remove = c.Tree.DeleteBranch
+	}
+	return CategoryChanged{ID: in.ID}, categoryError(remove(ctx, in.ID))
+}
+
+func (c CategoriesController) Verify(r *http.Request) (TreeStatus, error) {
+	valid, err := c.Tree.Verify(r.Context())
+	return TreeStatus{Valid: valid}, categoryError(err)
+}
+
+func (c CategoriesController) Recover(ctx context.Context, _ struct{}) (TreeStatus, error) {
+	err := c.Tree.Recover(ctx)
+	return TreeStatus{Valid: err == nil}, categoryError(err)
 }
 
 func categoryValidation(field, message string) error {

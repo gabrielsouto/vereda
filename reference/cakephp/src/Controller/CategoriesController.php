@@ -3,22 +3,24 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Model\Table\CategoriesTable;
 use Cake\Datasource\Exception\RecordNotFoundException;
 use Cake\Event\EventInterface;
 use Cake\View\JsonView;
 use DomainException;
+use UnexpectedValueException;
 
 final class CategoriesController extends AppController
 {
     public function beforeFilter(EventInterface $event): void
     {
         parent::beforeFilter($event);
-        $this->Authentication->allowUnauthenticated(['index', 'path', 'descendants']);
+        $this->Authentication->allowUnauthenticated(['index', 'path', 'descendants', 'verify']);
     }
 
     public function index(): void
     {
-        $this->nodes($this->fetchTable('Categories')->find()->orderByAsc('lft'));
+        $this->nodes($this->table()->scoped()->orderByAsc('lft'));
     }
 
     public function path(string $id): void
@@ -41,11 +43,14 @@ final class CategoriesController extends AppController
             return;
         }
         try {
-            $node = $this->fetchTable('Categories')->addCategory($name, $this->parentID());
-            $this->setResponse($this->getResponse()->withHeader('Location', '/categories/' . $node['id'] . '/path'));
+            $node = $this->table()->addCategory($name, $this->parentID());
+            $base = $this->archive() ? '/archive/categories' : '/categories';
+            $this->setResponse($this->getResponse()->withHeader('Location', $base . '/' . $node['id'] . '/path'));
             $this->json($node, 201);
         } catch (DomainException $err) {
             $this->invalid('parent_id', $err->getMessage());
+        } catch (UnexpectedValueException) {
+            $this->conflict();
         }
     }
 
@@ -58,12 +63,77 @@ final class CategoriesController extends AppController
             return;
         }
         try {
-            $this->json($this->fetchTable('Categories')->moveCategory($id, $this->parentID(required: true)));
+            $this->json($this->table()->moveCategory($id, $this->parentID(required: true)));
         } catch (DomainException $err) {
             $this->invalid('parent_id', $err->getMessage());
         } catch (RecordNotFoundException) {
             $this->notFound();
+        } catch (UnexpectedValueException) {
+            $this->conflict();
         }
+    }
+
+    public function reorder(): void
+    {
+        $steps = $this->request->getData('steps', 0);
+        if (!is_int($steps)) {
+            $this->json(['error' => 'JSON inválido'], 400);
+
+            return;
+        }
+        $this->change(fn (int $id) => $this->table()->reorderCategory($id, $steps));
+    }
+
+    public function remove(): void
+    {
+        $branch = $this->request->getData('branch', false);
+        if (!is_bool($branch)) {
+            $this->json(['error' => 'JSON inválido'], 400);
+
+            return;
+        }
+        $this->change(fn (int $id) => $this->table()->removeCategory($id, $branch));
+    }
+
+    public function verify(): void
+    {
+        $this->json(['valid' => $this->table()->verifyTree()]);
+    }
+
+    public function recover(): void
+    {
+        try {
+            $this->json($this->table()->recoverTree());
+        } catch (UnexpectedValueException) {
+            $this->conflict();
+        }
+    }
+
+    private function change(callable $work): void
+    {
+        $id = $this->request->getData('id');
+        if (!is_int($id) || $id < 1) {
+            $this->notFound();
+
+            return;
+        }
+        try {
+            $this->json($work($id));
+        } catch (RecordNotFoundException) {
+            $this->notFound();
+        } catch (UnexpectedValueException) {
+            $this->conflict();
+        }
+    }
+
+    private function archive(): bool
+    {
+        return $this->request->getParam('catalog') === 'archive';
+    }
+
+    private function table(): CategoriesTable
+    {
+        return $this->fetchTable($this->archive() ? 'ArchiveCategories' : 'Categories');
     }
 
     private function parentID(bool $required = false): ?int
@@ -82,8 +152,8 @@ final class CategoriesController extends AppController
 
     private function branch(string $finder, string $id): void
     {
-        $table = $this->fetchTable('Categories');
-        if (!ctype_digit($id) || !$table->exists(['id' => (int)$id])) {
+        $table = $this->table();
+        if (!ctype_digit($id) || !$table->scoped()->where(['id' => (int)$id])->count()) {
             $this->notFound();
 
             return;
@@ -108,6 +178,11 @@ final class CategoriesController extends AppController
     private function notFound(): void
     {
         $this->json(['error' => 'Recurso não encontrado'], 404);
+    }
+
+    private function conflict(): void
+    {
+        $this->json(['error' => 'Conflito com os registros existentes'], 409);
     }
 
     private function json(array $data, int $status = 200): void

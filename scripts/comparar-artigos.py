@@ -1,6 +1,7 @@
 ﻿"""Compara as respostas HTTP locais do Go e do CakePHP com a fixture esperada."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from html import unescape
 from html.parser import HTMLParser
@@ -8,6 +9,7 @@ from http.cookiejar import CookieJar
 import json
 import re
 import subprocess
+from threading import Barrier
 from time import sleep
 from uuid import uuid4
 from urllib.error import HTTPError
@@ -890,6 +892,100 @@ def comparar_tree(portas):
     print("Go e CakePHP: Tree comparado na criação, leitura, mudança de ramo, ciclo e rollback.")
 
 
+def comparar_tree_avancado(portas):
+    principal, arquivo = "/categories", "/archive/categories"
+    if sqlcmd_sa("SELECT COUNT(*) FROM categories;", leitura=True) != ["0"]:
+        raise SystemExit("Tree avançado: prepare uma base de teste nova, com categorias vazias.")
+
+    def post(porta, path, payload, status=200):
+        return chamar(porta, path, status, json.dumps(payload))
+
+    def nomes(porta, path):
+        rows = consultar(porta, path)
+        assert len({row["id"] for row in rows}) == len(rows), (porta, path, rows)
+        return [row["name"] for row in rows]
+
+    def snapshot(scope):
+        return sqlcmd_sa(f"SELECT id, parent_id, lft, rght FROM categories WHERE tree_key = '{scope}' ORDER BY id;", leitura=True)
+
+    for _, porta in portas:
+        ids = {}
+
+        def criar(path, nome, parent=None):
+            row, headers = post(porta, path, {"name": nome, "parent_id": parent}, 201)
+            id_node = row["id"]
+            assert isinstance(id_node, int) and id_node > 0
+            ids[nome] = id_node
+            assert headers["Location"] == f"{path}/{id_node}/path"
+            return id_node
+
+        try:
+            aroot = criar(arquivo, "Arquivo")
+            criar(arquivo, "Arquivado", aroot)
+            archived_state = snapshot("archive")
+            root = criar(principal, "Raiz")
+            a = criar(principal, "A", root)
+            promoted = criar(principal, "A1", a)
+            b = criar(principal, "B", root)
+            c = criar(principal, "C", root)
+            c1 = criar(principal, "C1", c)
+            criar(principal, "C2", c1)
+            assert consultar(porta, f"{arquivo}/{a}/path", 404) == {"error": "Recurso não encontrado"}
+            assert post(porta, principal + "/move", {"id": a, "parent_id": aroot}, 422)[0] == {
+                "errors": {"parent_id": {"tree": "Pai inexistente"}}}
+            post(porta, principal + "/reorder", {"id": c, "steps": -100})
+            assert nomes(porta, principal) == ["Raiz", "C", "C1", "C2", "A", "A1", "B"]
+            post(porta, principal + "/reorder", {"id": c, "steps": 1})
+            assert nomes(porta, principal) == ["Raiz", "A", "A1", "C", "C1", "C2", "B"]
+            post(porta, principal + "/remove", {"id": a})
+            assert nomes(porta, f"{principal}/{promoted}/path") == ["Raiz", "A1"]
+            assert nomes(porta, principal) == ["Raiz", "A1", "C", "C1", "C2", "B"]
+            post(porta, principal + "/remove", {"id": c, "branch": True})
+            assert nomes(porta, principal) == ["Raiz", "A1", "B"]
+            assert consultar(porta, f"{principal}/{ids['C2']}/path", 404)
+            d = criar(principal, "D", root)
+            post(porta, principal + "/reorder", {"id": d, "steps": -2})
+
+            sqlcmd_sa(f"UPDATE categories SET parent_id = {aroot} WHERE id = {promoted};")
+            invalid_state = snapshot("main")
+            assert consultar(porta, principal + "/verify") == {"valid": False}
+            assert consultar(porta, arquivo + "/verify") == {"valid": True}
+            post(porta, principal + "/recover", {}, 409)
+            assert snapshot("main") == invalid_state
+            sqlcmd_sa(f"UPDATE categories SET parent_id = {root}, lft = lft + 200 WHERE id = {promoted};")
+            assert consultar(porta, principal + "/verify") == {"valid": False}
+            assert post(porta, principal + "/recover", {})[0] == {"valid": True}
+            assert nomes(porta, principal) == ["Raiz", "A1", "B", "D"]
+            assert consultar(porta, principal + "/verify") == {"valid": True}
+            assert snapshot("archive") == archived_state
+
+            before = snapshot("main")
+            post(porta, arquivo + "/reorder", {"id": aroot, "steps": 1})
+            post(porta, arquivo + "/recover", {})
+            assert snapshot("main") == before
+
+            barrier = Barrier(2, timeout=10)
+
+            def reorder_concorrente(target_port, node, steps):
+                barrier.wait()
+                return post(target_port, principal + "/reorder", {"id": node, "steps": steps})[0]
+
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                results = [workers.submit(reorder_concorrente, portas[0][1], promoted, 1),
+                           workers.submit(reorder_concorrente, portas[1][1], d, -1)]
+                assert [result.result() for result in results] == [{"id": promoted}, {"id": d}]
+            after = nomes(porta, principal)
+            assert after in [["Raiz", "B", "D", "A1"], ["Raiz", "D", "A1", "B"]], after
+            for _, other in portas:
+                assert consultar(other, principal + "/verify") == {"valid": True}
+                assert nomes(other, principal) == after
+            assert snapshot("archive") == archived_state
+        finally:
+            for id_node in reversed(list(ids.values())):
+                sqlcmd_sa(f"DELETE FROM categories WHERE id = {id_node};")
+    print("Go e CakePHP: Tree avançado conferido com escopos, reordenação, remoção, recuperação e concorrência.")
+
+
 def comparar_rotas(portas):
     """Compara o escopo /admin/articles e verifica os links gerados por nome."""
     base = "/admin/articles"
@@ -1072,6 +1168,7 @@ parser.add_argument("--auth", action="store_true",
 parser.add_argument("--rotas", action="store_true",
                     help="Compara o prefixo /admin e o escopo de artigos com login")
 parser.add_argument("--tree", action="store_true", help="Compara árvore de categorias e rollback em base nova")
+parser.add_argument("--tree-advanced", action="store_true", help="Compara escopos, remoções, recuperação e concorrência em base nova")
 parser.add_argument("--recursos", action="store_true", help="Compara rotas REST nomeadas e aninhadas")
 parser.add_argument("--translate", action="store_true", help="Compara idiomas e rollback de traduções")
 parser.add_argument("--tags", action="store_true",
@@ -1089,7 +1186,7 @@ parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserve
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
 grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita,
-                  args.auth, args.timestamp, args.rotas, args.tree, args.translate))
+                  args.auth, args.timestamp, args.rotas, args.tree, args.tree_advanced, args.translate))
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
     parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
 if grava_dados and (not args.base_teste or args.vazia):
@@ -1198,6 +1295,9 @@ if args.rotas:
 
 if args.tree:
     comparar_tree(portas)
+
+if args.tree_advanced:
+    comparar_tree_avancado(portas)
 
 if args.recursos:
     comparar_recursos(portas, args.vazia)
