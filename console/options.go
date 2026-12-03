@@ -14,7 +14,8 @@ func invalid(format string, args ...any) error {
 	return &usageError{fmt.Sprintf(format, args...)}
 }
 
-var identifier = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9-]*$`)
+// O sublinhado acompanha nomes do Cake como cache clear_all e schema_cache.
+var identifier = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
 
 func validate(c Command) error {
 	words := strings.Split(c.Name, " ")

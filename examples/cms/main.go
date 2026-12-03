@@ -7,8 +7,10 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
 	"time"
 
+	"github.com/gabrielsouto/vereda/console"
 	"github.com/gabrielsouto/vereda/examples/cms/data"
 	"github.com/gabrielsouto/vereda/logging"
 	"github.com/gabrielsouto/vereda/orm"
@@ -98,6 +100,15 @@ func cmsLogger(dir string) (*slog.Logger, func(), error) {
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		program, err := maintenance()
+		if err != nil {
+			log.Fatal(err)
+		}
+		os.Exit(program.Execute(ctx, os.Args[1:], console.Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}))
+	}
 	if err := run(); err != nil {
 		log.Fatal(err)
 	}

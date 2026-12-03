@@ -116,6 +116,18 @@ func (r *Router) HandleRoute(name, pattern string, options RouteOptions, h http.
 	group.routes[key] = route
 	route.group = group
 	r.named[name] = route
+	method, path := "", parts[i]
+	if len(parts) == 2 {
+		method = parts[0]
+	}
+	path = strings.TrimSuffix(strings.TrimPrefix(path, host), "{$}")
+	if options.Extension != "" && last.key != "" {
+		path += "." + options.Extension
+	}
+	tableFor(r.mux).add(RouteInfo{
+		Name: name, Method: method, Path: path, Host: host, Extension: options.Extension,
+		Destination: destination, Pattern: muxPattern, segments: segments, patterns: patterns,
+	})
 	if destination != (Destination{}) {
 		r.destinations[destination] = append(r.destinations[destination], route)
 	}

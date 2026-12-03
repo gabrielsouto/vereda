@@ -24,6 +24,8 @@ param(
     [switch] $Locks,
     # Compara o envio do resumo por SMTP de laboratorio (sem HTTP).
     [switch] $Mailer,
+    # Compara routes, cache, schema_cache e i18n extract (sem HTTP).
+    [switch] $Manutencao,
     # Composer usado pelo bake plugin do CakePHP.
     [string] $Composer = 'D:/php/php8510/composer.phar',
     # Copia do esqueleto CakePHP 5.4.5 com vendor instalado.
@@ -102,6 +104,11 @@ foreach ($banco in $Bancos) {
     if ($Migracoes) {
         $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
         python -u scripts/comparar-artigos.py --migracoes --migracoes-go $migrateGo --console-cake $Cake --console-php $Php --banco $banco --base-teste $base @phpArgs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    if ($Manutencao) {
+        $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
+        python -u scripts/comparar-artigos.py --manutencao --banco $banco --servidor-go $servidor --console-go $consoleGo --console-cake $Cake --console-php $Php @phpArgs
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     if ($Mailer) {

@@ -1,9 +1,12 @@
 package web
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -64,4 +67,57 @@ func TestRouterRejeitaNomeDuplicado(t *testing.T) {
 		}
 	}()
 	router.Handle("article", "GET /other/{slug}", http.NotFoundHandler())
+}
+
+func TestTabelaDeRotasListaEConfereEnderecos(t *testing.T) {
+	mux := http.NewServeMux()
+	ok := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	public := NewRouter(mux)
+	public.Handle("home", "GET /{$}", ok)
+	public.HandleRoute("articles:view", "GET /articles/{slug}", RouteOptions{
+		Destination: Destination{Controller: "Articles", Action: "view"}, Patterns: map[string]string{"slug": "[a-z-]+"},
+	}, ok)
+	public.HandleRoute("articles:view:json", "GET /articles/{slug}", RouteOptions{Extension: "json"}, ok)
+	admin := public.Prefix("Admin").Scope("/articles", "articles:")
+	admin.Handle("index", "GET /", ok)
+	admin.Handle("view", "GET /{id}", ok)
+	mux.Handle("GET /assets/", ok) // sem nome, fora da tabela
+	portal := NewRouterAt(mux, "/portal")
+	portal.Handle("portal:feed", "GET /feed", ok)
+
+	var got []string
+	for _, route := range Routes(mux) {
+		got = append(got, route.Name+" "+route.Method+" "+route.Path)
+	}
+	want := []string{
+		"home GET /", "articles:view GET /articles/{slug}", "articles:view:json GET /articles/{slug}.json",
+		"admin:articles:index GET /admin/articles", "admin:articles:view GET /admin/articles/{id}", "portal:feed GET /portal/feed",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("rotas:\n%s", strings.Join(got, "\n"))
+	}
+	if Routes(http.NewServeMux()) != nil {
+		t.Fatal("outro ServeMux não deveria ter rotas")
+	}
+	for target, expect := range map[string]string{
+		"/":                    "home map[]",
+		"/articles/pauta":      "articles:view map[slug:pauta]",
+		"/articles/pauta.json": "articles:view:json map[slug:pauta]",
+		"/admin/articles":      "admin:articles:index map[]",
+		"/admin/articles/7":    "admin:articles:view map[id:7]",
+		"/portal/feed":         "portal:feed map[]",
+	} {
+		route, params, err := MatchRoute(mux, http.MethodGet, target)
+		if err != nil || fmt.Sprint(route.Name, " ", params) != expect {
+			t.Errorf("%s: %s %v (%v), esperava %s", target, route.Name, params, err, expect)
+		}
+	}
+	for _, target := range []string{"/articles/Pauta", "/assets/app.css", "/nada", "/admin/articles/"} {
+		if route, _, err := MatchRoute(mux, http.MethodGet, target); !errors.Is(err, ErrNoRoute) {
+			t.Errorf("%s deveria ficar sem rota, recebi %q (%v)", target, route.Name, err)
+		}
+	}
+	if _, _, err := MatchRoute(mux, http.MethodPost, "/articles/pauta"); !errors.Is(err, ErrNoRoute) {
+		t.Errorf("POST não deveria casar: %v", err)
+	}
 }

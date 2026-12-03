@@ -24,15 +24,15 @@ var ptBR = language.BrazilianPortuguese
 var editorialCatalog = i18n.Catalog{
 	enUS: {
 		"editorial": {
-			"title":    {Text: "Editorial summary"},
-			"calendar": {Text: "Editorial calendar"},
-			"article":  {Plurals: map[plural.Form]string{plural.One: "%d article", plural.Other: "%d articles"}},
+			"title":      {Text: "Editorial summary"},
+			"calendar":   {Text: "Editorial calendar"},
+			"%d article": {Plurals: map[plural.Form]string{plural.One: "%d article", plural.Other: "%d articles"}},
 		},
 	},
 	language.Portuguese: {
 		"editorial": {
-			"title":   {Text: "Resumo editorial"},
-			"article": {Plurals: map[plural.Form]string{plural.One: "%d artigo", plural.Other: "%d artigos"}},
+			"title":      {Text: "Resumo editorial"},
+			"%d article": {Plurals: map[plural.Form]string{plural.One: "%d artigo", plural.Other: "%d artigos"}},
 		},
 	},
 }
@@ -85,7 +85,7 @@ func registerEditorialSummary(mux *http.ServeMux, articles controller.ArticlesCo
 			return editorialSummary{}, err
 		}
 		return editorialSummary{
-			Locale: locale.tag.String(), Title: t.Text("editorial", "title"), Articles: t.Count("editorial", "article", count),
+			Locale: locale.tag.String(), Title: t.Text("editorial", "title"), Articles: t.Plural("editorial", "%d article", "%d articles", count),
 			Calendar: t.Text("editorial", "calendar"), Views: f.Integer(12345), Number: f.Number(1234.56, 2),
 			Budget: f.Currency(1234.56, currency.MustParseISO("BRL")), Now: f.DateTime(now, locale.zone),
 			WeekStart: cal.WeekStart(now, locale.first).Format(time.DateOnly), NextReview: review.Format(time.RFC3339),

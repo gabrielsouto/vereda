@@ -2230,6 +2230,152 @@ def comparar_mailer(go_binary, cake_root, php, php_args, smtp_lab):
             lab.kill()
 
 
+def comparar_manutencao(servidor_go, console_go, cake_root, php, php_args, banco):
+    """Comandos de manutenção nas duas aplicações: rotas com nome de um
+    escopo e conferência de endereços, operações nas configurações de cache
+    com efeito medido pelo catálogo em cache, montagem e limpeza do cache de
+    esquema e extração de mensagens para um catálogo de teste."""
+    import os
+    import shutil
+    import tempfile
+    raiz = Path(__file__).resolve().parent.parent
+    pasta = Path(tempfile.mkdtemp(prefix="vereda-manutencao-"))
+    cake_cmd = ([php, *php_args, "bin/cake.php"], Path(cake_root).resolve())
+    comandos = {
+        "Go": {"manut": ([str(Path(servidor_go).resolve())], None), "app": ([str(Path(console_go).resolve())], None)},
+        "CakePHP": {"manut": cake_cmd, "app": cake_cmd},
+    }
+    caches = {nome: pasta / f"cache-{nome.lower()}" for nome in comandos}
+
+    def rodar(nome, tipo, *args, entrada="", codigo=0):
+        comando, cwd = comandos[nome][tipo]
+        env = {**os.environ, "CMS_CACHE_DIR": str(caches[nome]), "CMS_CACHE_DURATION": "120s"}
+        resultado = subprocess.run([*comando, *args], cwd=cwd, env=env, input=entrada, capture_output=True,
+                                   text=True, encoding="utf-8", timeout=120)
+        if codigo is not None and resultado.returncode != codigo:
+            raise SystemExit(f"{nome} {' '.join(args)}: código {resultado.returncode}, esperava {codigo}\n"
+                             f"{resultado.stdout}\n{resultado.stderr}")
+        return resultado
+
+    def conferir(rotulo, go, cake):
+        if go != cake:
+            raise SystemExit(f"{rotulo} divergiu\nGo: {go!r}\nCakePHP: {cake!r}")
+
+    # Rotas com nome dos escopos admin: e api:.
+    def tabela(texto, primeira=True):
+        linhas, tabelas = [], 0
+        for linha in texto.splitlines():
+            if linha.startswith("| Route name"):
+                tabelas += 1
+                continue
+            if linha.startswith("|") and (tabelas == 1 or not primeira):
+                linhas.append([c.strip() for c in linha.strip("|").split("|")])
+        return linhas
+
+    cake_rotas = tabela(rodar("CakePHP", "manut", "routes").stdout)
+    for prefixo in ("admin:", "api:"):
+        go_saida = rodar("Go", "manut", "routes", "list", "--prefix", prefixo, "--sort").stdout.splitlines()[1:]
+        go = sorted((c[0], c[1], c[-1]) for c in (re.split(r"\s{2,}", l.strip()) for l in go_saida))
+        cake = sorted((c[0], c[1], c[6]) for c in cake_rotas if c[0].startswith(prefixo))
+        conferir(f"rotas {prefixo}", go, cake)
+        print(f"Go e CakePHP: {len(go)} rotas com nome no escopo {prefixo} com o mesmo modelo e método.")
+    for alvo in ("/admin/articles/primeira-pauta", "/api/articles/10/tags/1", "/api/articles/10"):
+        go_linha = rodar("Go", "manut", "routes", "check", alvo).stdout.splitlines()[1]
+        nome_go, _, params_go = re.split(r"\s{2,}", go_linha.strip())
+        nome_cake, _, padroes = tabela(rodar("CakePHP", "manut", "routes", "check", alvo).stdout)[0]
+        padroes = json.loads(padroes)
+        conferir(f"routes check {alvo}", (nome_go, json.loads(params_go)),
+                 (nome_cake, {k: padroes.get(k) for k in json.loads(params_go)}))
+    falha = rodar("Go", "manut", "routes", "check", "/nao/existe", codigo=1)
+    print("Go e CakePHP: routes check reconheceu admin:articles:view, api:articles:tags:view e api:articles:view "
+          f"com os mesmos parâmetros; sem rota, o Go terminou com código {falha.returncode} (o Cake usa as fallbacks).")
+
+    # Cache: o efeito de cada comando aparece no hit ou miss do catálogo.
+    for nome in comandos:
+        def estado():
+            resultado = rodar(nome, "app", "catalog", "list", "all", "--cached", "--format", "json")
+            return re.findall(r"cache: (hit|miss)", resultado.stderr)
+        sequencia = [estado(), estado()]
+        rodar(nome, "manut", "cache", "clear_group", "articles", "catalog")
+        sequencia += [estado(), estado()]
+        rodar(nome, "manut", "cache", "clear", "catalog")
+        sequencia.append(estado())
+        conferir(f"{nome} cache", sequencia, [["miss"], ["hit"], ["miss"], ["hit"], ["miss"]])
+        if "- catalog" not in rodar(nome, "manut", "cache", "list").stdout.splitlines():
+            raise SystemExit(f"{nome}: cache list sem catalog")
+        for args in (("cache", "clear", "inexistente"), ("cache", "clear_group", "inexistente")):
+            rodar(nome, "manut", *args, codigo=1)
+    print("Go e CakePHP: clear_group e clear invalidaram o catálogo em cache (miss, hit, miss, hit, miss); "
+          "configuração e grupo inexistentes terminaram com código 1.")
+
+    # Cache de esquema: as mesmas tabelas gravadas e removidas.
+    def gravadas(texto):
+        return sorted(re.findall(r"Cached `([^`]+)`", texto))
+    modelos = Path(cake_root).resolve() / "tmp" / "cache" / "models"
+    contar = {
+        "Go": lambda: len(list(caches["Go"].glob("schema_default_*"))),
+        "CakePHP": lambda: len(list(modelos.glob(f"{banco}_cake_model_default_*"))),
+    }
+    rodar("CakePHP", "manut", "schema_cache", "clear")
+    go = gravadas(rodar("Go", "manut", "schema_cache", "build", "--verbose").stdout)
+    cake = gravadas(rodar("CakePHP", "manut", "schema_cache", "build", "-v").stdout)
+    conferir("schema_cache build", go, cake)
+    conferir("arquivos do cache de esquema", contar["Go"](), contar["CakePHP"]())
+    if contar["Go"]() != len(go) or "articles" not in go:
+        raise SystemExit(f"schema_cache: {contar['Go']()} arquivos para {go}")
+    rodar("Go", "manut", "schema_cache", "clear")
+    rodar("CakePHP", "manut", "schema_cache", "clear")
+    conferir("cache de esquema depois do clear", (contar["Go"](), contar["CakePHP"]()), (0, 0))
+    print(f"Go e CakePHP: schema_cache build gravou as mesmas {len(go)} tabelas e clear removeu todas.")
+
+    # Extração: o mesmo catálogo de teste a partir das duas fontes.
+    fontes = {"Go": pasta / "fonte-go", "CakePHP": pasta / "fonte-cake"}
+    saidas = {"Go": pasta / "locales-go", "CakePHP": pasta / "locales-cake"}
+    fontes["Go"].mkdir()
+    fontes["CakePHP"].mkdir()
+    shutil.copy(raiz / "examples/cms/routes_i18n.go", fontes["Go"])
+    shutil.copy(raiz / "reference/cakephp/src/Controller/EditorialSummaryController.php", fontes["CakePHP"])
+
+    def extrair(nome, *extra, entrada=""):
+        args = ["i18n", "extract", "--paths", str(fontes[nome]), "--output", str(saidas[nome])]
+        if nome == "CakePHP":
+            args += ["--merge", "no", "--extract-core", "no"]
+        return rodar(nome, "manut", *args, *extra, entrada=entrada)
+
+    def catalogo(nome):
+        texto = (saidas[nome] / "editorial.pot").read_text(encoding="utf-8")
+        entradas, atual = set(), {}
+        for linha in texto.splitlines() + [""]:
+            achado = re.match(r'(msgctxt|msgid|msgid_plural) "(.*)"$', linha)
+            if achado:
+                atual[achado.group(1)] = achado.group(2)
+            elif not linha.strip() and atual.get("msgid"):
+                entradas.add((atual.get("msgctxt", ""), atual["msgid"], atual.get("msgid_plural", "")))
+                atual = {}
+            elif not linha.strip():
+                atual = {}
+        return entradas
+
+    for nome in comandos:
+        extrair(nome)
+    conferir("editorial.pot", catalogo("Go"), catalogo("CakePHP"))
+    antes = catalogo("Go")
+    (fontes["Go"] / "extra.go").write_text('package main\n\nimport "github.com/gabrielsouto/vereda/i18n"\n\n'
+                                           'func extra(t i18n.Translator) string { return t.Text("editorial", "Nova pauta") }\n',
+                                           encoding="utf-8")
+    (fontes["CakePHP"] / "Extra.php").write_text("<?php\necho __d('editorial', 'Nova pauta');\n", encoding="utf-8")
+    for nome in comandos:
+        extrair(nome, entrada="n\n")
+        conferir(f"{nome} sem confirmação", catalogo(nome), antes)
+        extrair(nome, "--overwrite")
+    conferir("editorial.pot atualizado", catalogo("Go"), catalogo("CakePHP"))
+    if catalogo("Go") != antes | {("", "Nova pauta", "")}:
+        raise SystemExit(f"catálogo atualizado inesperado: {catalogo('Go')}")
+    rodar("Go", "manut", "i18n", "extract", "--paths", str(pasta / "nada"), "--output", str(saidas["Go"]), codigo=1)
+    print(f"Go e CakePHP: i18n extract gerou o mesmo editorial.pot ({len(antes)} mensagens, com plural); "
+          "sem confirmação o arquivo ficou como estava e com --overwrite ganhou a mensagem nova.")
+
+
 def comparar_locks(go_binary, cake_root, php, php_args):
     """Dois processos de console disputam o mesmo lock na tabela vereda_locks
     da base de teste, primeiro só com Go, depois só com CakePHP e por fim
@@ -2577,6 +2723,8 @@ parser.add_argument("--cache", action="store_true", help="Compara miss, hit, gru
 parser.add_argument("--cache-go-dir", help="Pasta do cache em arquivos do servidor Go")
 parser.add_argument("--cache-cake-dir", help="Pasta do cache em arquivos do servidor CakePHP")
 parser.add_argument("--cache-duracao", type=int, default=3, help="Duração do cache, em segundos, dada aos dois servidores")
+parser.add_argument("--manutencao", action="store_true", help="Compara routes, cache, schema_cache e i18n extract (sem HTTP)")
+parser.add_argument("--servidor-go", help="Executável do CMS Go, que também traz os comandos de manutenção")
 parser.add_argument("--mailer", action="store_true", help="Compara o resumo do catálogo entregue a um SMTP de laboratório (sem HTTP)")
 parser.add_argument("--smtp-lab", help="Executável do servidor SMTP de laboratório (examples/cms/cmd/smtplab)")
 parser.add_argument("--locks", action="store_true", help="Compara locks nomeados entre processos de console (sem HTTP)")
@@ -2623,6 +2771,13 @@ if args.migracoes:
         parser.error("--migracoes exige --migracoes-go, --console-cake e --base-teste")
     comparar_migracoes(args.migracoes_go, args.console_cake, args.console_php, args.console_php_arg, args.banco, args.base_teste)
     if not (args.bake_app or args.console):
+        raise SystemExit(0)
+
+if args.manutencao:
+    if not args.servidor_go or not args.console_go or not args.console_cake:
+        parser.error("--manutencao exige --servidor-go, --console-go e --console-cake")
+    comparar_manutencao(args.servidor_go, args.console_go, args.console_cake, args.console_php, args.console_php_arg, args.banco)
+    if not (args.mailer or args.locks or args.bake_app or args.console):
         raise SystemExit(0)
 
 if args.mailer:

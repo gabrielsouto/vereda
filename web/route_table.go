@@ -1,0 +1,146 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"net/url"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync"
+	"weak"
+)
+
+// RouteInfo descreve uma rota com nome, como uma linha de "bin/cake routes".
+type RouteInfo struct {
+	Name string
+	// Method fica vazio quando a rota aceita qualquer método.
+	Method string
+	// Path é o caminho com os parâmetros entre chaves, com escopo e base.
+	Path        string
+	Host        string
+	Extension   string
+	Destination Destination
+	// Pattern é o padrão registrado no ServeMux.
+	Pattern string
+
+	segments []routeSegment
+	patterns map[string]*regexp.Regexp
+}
+
+// routeTable guarda só dados das rotas, sem handlers: o registro não
+// mantém o ServeMux vivo.
+type routeTable struct {
+	mu     sync.Mutex
+	routes []RouteInfo
+}
+
+var tables struct {
+	sync.Mutex
+	byMux map[weak.Pointer[http.ServeMux]]*routeTable
+}
+
+func tableFor(mux *http.ServeMux) *routeTable {
+	key := weak.Make(mux)
+	tables.Lock()
+	defer tables.Unlock()
+	if tables.byMux == nil {
+		tables.byMux = make(map[weak.Pointer[http.ServeMux]]*routeTable)
+	}
+	table := tables.byMux[key]
+	if table == nil {
+		table = &routeTable{}
+		tables.byMux[key] = table
+		runtime.AddCleanup(mux, func(key weak.Pointer[http.ServeMux]) {
+			tables.Lock()
+			delete(tables.byMux, key)
+			tables.Unlock()
+		}, key)
+	}
+	return table
+}
+
+func (t *routeTable) add(info RouteInfo) {
+	t.mu.Lock()
+	t.routes = append(t.routes, info)
+	t.mu.Unlock()
+}
+
+// Routes lista as rotas com nome registradas no ServeMux por todos os
+// Routers e escopos, na ordem de registro, como Router::routes() no Cake.
+// Rotas registradas direto no ServeMux, sem nome, ficam de fora.
+func Routes(mux *http.ServeMux) []RouteInfo {
+	table := tableFor(mux)
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	return append([]RouteInfo(nil), table.routes...)
+}
+
+// ErrNoRoute indica que nenhuma rota com nome atende a requisição.
+var ErrNoRoute = errors.New("web: nenhuma rota com nome corresponde ao endereço")
+
+// MatchRoute descobre a rota com nome que o ServeMux usaria para o método e
+// o endereço, com os parâmetros de caminho, como "bin/cake routes check".
+// O endereço pode ser um caminho ou uma URL absoluta, que define o host.
+func MatchRoute(mux *http.ServeMux, method, target string) (RouteInfo, map[string]string, error) {
+	u, err := url.Parse(target)
+	if err != nil || !strings.HasPrefix(u.Path, "/") {
+		return RouteInfo{}, nil, errors.New("web: endereço inválido " + target)
+	}
+	r := &http.Request{Method: method, URL: u, Host: u.Host, Header: http.Header{}}
+	_, pattern := mux.Handler(r)
+	if pattern == "" {
+		return RouteInfo{}, nil, ErrNoRoute
+	}
+	parts := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
+	// Variantes com extensão dividem o padrão do ServeMux e vêm antes, como
+	// no despacho do Router.
+	routes := Routes(mux)
+	for _, withExtension := range []bool{true, false} {
+		for _, route := range routes {
+			if route.Pattern != pattern || (route.Extension != "") != withExtension {
+				continue
+			}
+			if params, ok := route.match(parts); ok {
+				return route, params, nil
+			}
+		}
+	}
+	return RouteInfo{}, nil, ErrNoRoute
+}
+
+func (route RouteInfo) match(parts []string) (map[string]string, bool) {
+	if len(parts) != len(route.segments) {
+		return nil, false
+	}
+	params := map[string]string{}
+	for i, segment := range route.segments {
+		value, err := url.PathUnescape(parts[i])
+		if err != nil {
+			return nil, false
+		}
+		if segment.key == "" {
+			if i == len(parts)-1 && route.Extension != "" {
+				value = strings.TrimSuffix(value, "."+route.Extension)
+			}
+			if escapeSegment(value) != segment.literal {
+				return nil, false
+			}
+			continue
+		}
+		if i == len(parts)-1 {
+			if route.Extension != "" {
+				trimmed, ok := strings.CutSuffix(value, "."+route.Extension)
+				if !ok || trimmed == "" {
+					return nil, false
+				}
+				value = trimmed
+			}
+		}
+		if pattern := route.patterns[segment.key]; pattern != nil && !pattern.MatchString(value) {
+			return nil, false
+		}
+		params[segment.key] = value
+	}
+	return params, true
+}

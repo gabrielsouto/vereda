@@ -10,7 +10,7 @@ Use o [roteiro de 38 entregas](roteiro-vereda.md) para acompanhar a ordem, os cr
 
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
 | --- | --- | --- |
-| `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [Geração por nome ou destino](#urls-das-edições-por-nome-e-destino) inclui base, host, extensão e restrições. [Escopos e prefixos](../web/scope.go) agrupam caminhos, nomes e middlewares. [Recursos REST](../web/resources.go) agrupam ações e recursos aninhados. | Ampliar as convenções de rota conforme novos usos. |
+| `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [Geração por nome ou destino](#urls-das-edições-por-nome-e-destino) inclui base, host, extensão e restrições. [Escopos e prefixos](../web/scope.go) agrupam caminhos, nomes e middlewares. [Recursos REST](../web/resources.go) agrupam ações e recursos aninhados. A [tabela de rotas](../web/route_table.go) lista as rotas com nome e confere endereços. | Ampliar as convenções de rota conforme novos usos. |
 | `Cake\Controller` | [Actions tipadas](../web/json.go), paginação, Flash e [componentes, callbacks, páginas genéricas e cache condicional](#componentes-e-revalidação-nas-páginas-do-jornal). | Ampliar os componentes conforme novos usos. |
 | `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários](../web/form.go), [Flash](../web/flash.go), [upload, sessão, CORS e cotas](#uploads-sessões-e-políticas-por-escopo) e [cliente HTTP configurável](#cliente-http-contra-um-servidor-local). | Ampliar os adaptadores conforme novos usos na aplicação. |
 | `Cake\View` | [Templates com layout](../view/view.go), [Elements, Cells, blocos e temas](#elements-cells-blocos-e-temas), [links, ativos, breadcrumbs e formatos](#navegação-ativos-e-formatos), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | |
@@ -33,7 +33,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | `Cake\Event` | [Listeners tipados, prioridade, propagação e eventos da aplicação e da Table](#eventos-na-publicação-de-artigos). | Eventos de outros ciclos de vida, previstos nas entregas que os utilizam. |
 | `Cake\Collection` | `collection` opera sobre iteradores tipados, inclusive os de `Query.Iter` e `SelectQuery.Iter`. [Coleções no CMS](#coleções-de-artigos) | Expandir operações conforme surgirem casos de uso. |
 | `Cake\Utility` | [Caminhos, árvores, inflexão, texto e arquivos](#utilitários-de-dados-texto-e-arquivos), [slugs](../text/slug.go) e pacotes padrão para arquivos, JSON, XML e segurança. | O pacote `nested` cobre caminhos literais e os curingas `{n}` e `{s}`. |
-| `Cake\I18n` | [Catálogos por domínio](../i18n/catalog.go) com fallback e pluralização. O [resumo editorial](#resumo-editorial-em-dois-idiomas) mostra datas, números, moeda e regras por idioma. | Expandir fontes de catálogo e integrações conforme novos usos. |
+| `Cake\I18n` | [Catálogos por domínio](../i18n/catalog.go) com fallback, pluralização e `Plural` no estilo de `__dn()`, [arquivos .po e .pot](../i18n/po.go) carregados no catálogo e [extração do código Go](../i18n/extract.go). O [resumo editorial](#resumo-editorial-em-dois-idiomas) mostra datas, números, moeda e regras por idioma. | Extração de mensagens em templates. |
 
 O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-editoriais), [Tree básico](#tree-básico-no-cms), [Tree avançado](#tree-avançado-no-cms) e [Translate](#translate-nos-artigos). [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
 
@@ -46,7 +46,7 @@ O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-e
 | `Cake\Log` | [Destinos por nível e canal](../logging/logging.go) sobre `log/slog`, request_id da requisição, [log de SQL](../orm/log.go), [arquivos](../logging/file.go) e máscara de credenciais. [Comparação de logs correlacionados](#logs-correlacionados-por-requisição). | Rotação de arquivos e destinos syslog ou console colorido. |
 | `Cake\Mailer` | [Mensagens multipart](../mailer/message.go) com texto, HTML, anexos e imagens embutidas, [templates com layout](../mailer/mailer.go), perfis e [transportes SMTP, memória e debug](../mailer/transport.go), mais um [servidor SMTP de laboratório](../mailer/smtptest/server.go). [Comparação de entrega](#e-mail-com-templates-anexos-e-smtp-de-laboratório). | Autenticação além de PLAIN, DKIM e fila de envio (etapa 35). |
 | `Cake\Console` | [Registro de comandos e subcomandos, argumentos, opções, ajuda, completion, perguntas e encadeamento](#console-e-comandos-do-catálogo) com IO injetável e códigos de saída. O Bake usa o mesmo pacote. | |
-| `Cake\Command` | Bake e seed entram como comandos nas aplicações. | Inspeção de rotas, administração de cache e manutenção como schema cache, i18n e scaffolding de comandos. |
+| `Cake\Command` | Bake e seed entram como comandos nas aplicações. O pacote [`command`](../command/command.go) traz `routes list`, `routes check`, `cache list/clear/clear_all/clear_group`, `schema_cache build/clear` e `i18n extract`. [Comparação dos comandos de manutenção](#comandos-de-manutenção-rotas-cache-esquema-e-traduções). | Geração de URL pelo console (`routes generate`). |
 | `Cake\TestSuite` | [Helpers HTTP, fixtures transacionais, captura de eventos, logs e e-mails](#suíte-de-integração-reutilizável), [comparação HTTP](../scripts/comparar-artigos.py) e testes de console com `Program.Execute` sobre buffers. | |
 
 ## Projetos oficiais do ecossistema
@@ -1103,3 +1103,43 @@ go -C examples/cms run ./cmd/cms mail digest lia@example.org --name 'Lia Souza' 
 `comparar-artigos.py --mailer` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9, `vereda_teste_fdb0969a46db`) e no MySQL 8.4.13 (`vereda_teste_450f27ca2621`). Os dois consoles enviaram o resumo ao mesmo servidor de laboratório, com `To`, `Cc` e `Bcc`. O envelope teve os três destinatários na mesma ordem, e nenhum cabeçalho expôs o `Bcc`. Remetente, `Reply-To`, `To`, `Cc`, assunto decodificado, `X-Vereda-Digest`, `Message-ID` e `Date` conferiram. A estrutura foi `multipart/mixed` com `multipart/alternative` (texto e HTML) e o anexo `catalogo.tsv`. O texto conferiu linha a linha, o HTML conferiu com os espaços normalizados, e o anexo teve os mesmos bytes, com os três artigos da base. Um destinatário recusado com 550 terminou os dois comandos com código 1, e nada foi entregue. Na mesma execução do MySQL, `--console` passou. Há uma diferença de codificação. O Go envia texto e HTML em quoted-printable e o assunto em Q, enquanto o Cake usa 8bit e Base64 no assunto. Os dois formatos são válidos, e a comparação decodifica as partes.
 
 Os testes Go cobrem a composição com layout e escape, a ida e volta por `Parse` com anexo comum e embutido, a mensagem só de texto e só de HTML, as recusas de `Validate`, a falha do transporte de teste, o transporte de debug e a entrega pelo `smtptest` com dot-stuffing, recusa 550 como `RecipientError`, contexto cancelado e `RequireTLS`. No CMS, `mail digest` entrega ao `smtptest` com SQLite, e a recusa volta como erro do comando. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Pacote mailer](../mailer) · [Testes](../mailer/mailer_test.go) · [Teste do CMS](../examples/cms/cmd/cms/mail_test.go)
+
+## Comandos de manutenção: rotas, cache, esquema e traduções
+
+O pacote [`command`](../command/command.go) faz o papel dos comandos do `Cake\Command`. Cada função registra um grupo no `console.Program` da aplicação e recebe o que precisa por uma função chamada só na execução. Assim, `help` e `completion` não montam a aplicação inteira.
+
+| Comando Go | CakePHP | O que faz |
+| --- | --- | --- |
+| `routes list [--prefix admin:] [--sort]` | `routes` | Lista as rotas com nome, com modelo de URI, host, destino e método |
+| `routes check <url> [--method]` | `routes check` | Mostra a rota que atende o endereço e os parâmetros |
+| `cache list`, `cache clear <nome>`, `cache clear_all` | iguais | Lista e limpa configurações do `cache.Registry` |
+| `cache clear_group <grupo> [config]` | igual | Invalida um grupo em todas as configurações ou numa só |
+| `schema_cache build [tabela] [--verbose]`, `schema_cache clear [tabela]` | iguais, com `-v` | Grava e remove a introspecção das tabelas no cache |
+| `i18n extract --paths --output [--overwrite]` | `i18n extract` | Gera um `.pot` por domínio a partir do código |
+
+O console Go não deixa um nome ser comando e grupo ao mesmo tempo, então a listagem de rotas é `routes list`. O identificador de comandos passou a aceitar sublinhado, para os nomes do Cake como `clear_all` e `schema_cache`. Nome de cache, grupo, tabela ou pasta inexistente termina com código 1 e a mensagem no erro padrão. Erros de uso, como faltar o endereço em `routes check`, terminam com código 2.
+
+As peças de cada comando ficam nos pacotes do framework. `web.Routes(mux)` lista as rotas com nome registradas num `ServeMux` por todos os Routers e escopos, como `Router::routes()`. O registro guarda só dados, sem handlers, numa tabela ligada ao `ServeMux` por um ponteiro fraco (`weak`), e não mantém o `ServeMux` vivo. `web.MatchRoute` pergunta ao próprio `ServeMux` qual padrão atende o método e o endereço, separa as variantes por extensão e devolve os parâmetros. `schema.Tables` lista as tabelas da base, e `schema.Cached` guarda a introspecção num `cache.Cache`, como o `_cake_model_`, com chaves `<conexão>_<tabela>`. No pacote `i18n`, `Extract` lê o código Go com `go/parser` e reconhece `Text(domínio, msgid)`, `Count(domínio, chave, n)` e `Plural(domínio, singular, plural, n)` com textos literais, em arquivos que importam o pacote. Testes, `testdata` e `vendor` ficam de fora. `ParsePO` e `File.WriteTo` leem e gravam `.po` e `.pot`, e `Catalog.AddFile` carrega as traduções preenchidas no catálogo, com contexto em `msgctxt` e as formas de plural mapeadas para as categorias do CLDR. `Translator.Plural` segue o `__dn()` do Cake: a chave é o singular e, sem tradução, vale o singular para 1 e o plural para os demais números. O resumo editorial do CMS passou a usar essa forma, com o msgid `%d article`.
+
+```go
+app := console.New("cms")
+command.Routes(app, func() ([]*http.ServeMux, error) { _, muxes, err := buildApp(db, dialeto, false, logger); return muxes, err })
+command.Cache(app, caches)                // catalog e _vereda_model_
+command.SchemaCache(app, abrirEsquema)    // schema.Cached com a conexão da aplicação
+command.I18nExtract(app)
+```
+
+No CMS, o [binário do servidor](../examples/cms/main.go) executa o [console de manutenção](../examples/cms/maintenance.go) quando recebe argumentos, como `bin/cake`. `buildApp` devolve os dois `ServeMux` da aplicação na ordem do despacho. O público vem antes, com diagnóstico, portal e políticas HTTP, e encaminha o restante ao principal. `routes check` tenta cada um na ordem. A referência CakePHP usa os comandos do próprio framework, sem código novo. [Comandos do CakePHP 5](https://book.cakephp.org/5/en/console-commands.html)
+
+```powershell
+go -C examples/cms run . routes list --prefix admin: --sort
+go -C examples/cms run . routes check /admin/articles/primeira-pauta
+go -C examples/cms run . cache clear_group articles catalog
+go -C examples/cms run . schema_cache build --verbose
+go -C examples/cms run . i18n extract --paths . --output locales
+.\scripts\validar-cms.ps1 -Manutencao
+```
+
+`comparar-artigos.py --manutencao` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9, `vereda_teste_6c102cd989c9`) e no MySQL 8.4.13 (`vereda_teste_a8898dbdde32`). As três rotas com nome do escopo `admin:` e as três do escopo `api:` tiveram o mesmo nome, modelo de URI e método nas duas aplicações. `routes check` reconheceu `admin:articles:view`, `api:articles:tags:view` e `api:articles:view` com os mesmos parâmetros. Um endereço sem rota terminou o Go com código 1. O Cake, com as rotas de fallback, sempre encontra uma rota, então esse caso não tem par. No cache, o efeito de cada comando apareceu no catálogo em cache do console: `miss` e `hit`, depois `clear_group articles catalog` e de novo `miss` e `hit`, depois `clear catalog` e `miss`. Configuração e grupo inexistentes terminaram com código 1 nas duas. `schema_cache build` gravou as mesmas tabelas da base (9 no SQL Server e 10 no MySQL) e o mesmo número de arquivos, e `clear` removeu todos. A extração partiu de cópias do código do resumo editorial e gerou o mesmo `editorial.pot` com `title`, `calendar` e o plural `%d article`/`%d articles`. Depois de uma mensagem nova na cópia, a resposta `n` manteve o arquivo nas duas aplicações, e `--overwrite` o regravou com a mensagem nova. Uma pasta inexistente terminou o Go com código 1.
+
+Os testes Go cobrem a tabela de rotas com escopos, prefixos, base, host, extensões e restrições, a conferência por método e a ausência de rota; os comandos de rotas com dois `ServeMux` e a ajuda sem montar a aplicação; os quatro comandos de cache e seus erros; a extração com referências, aspas, quebras de linha, plural e exclusões; a ida e volta de `.pot`; e o carregamento de `.po` com continuação de linhas, contexto, plural e entradas obsoletas. No CMS, o console de manutenção lista o escopo `admin:`, confere rotas dos dois `ServeMux`, grava e limpa o cache de esquema em arquivos com SQLite e extrai o `editorial.pot` do próprio código. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Pacote command](../command) · [Testes](../command/command_test.go) · [Teste do CMS](../examples/cms/maintenance_test.go)

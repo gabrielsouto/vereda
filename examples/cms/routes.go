@@ -51,6 +51,14 @@ func routesWithDiagnostics(db orm.Queryer, dialect orm.Dialect, diagnostics bool
 }
 
 func buildRoutes(db orm.Queryer, dialect orm.Dialect, diagnostics bool, logger *slog.Logger) (http.Handler, error) {
+	handler, _, err := buildApp(db, dialect, diagnostics, logger)
+	return handler, err
+}
+
+// buildApp devolve também os dois ServeMux da aplicação, na ordem do
+// despacho: o público, com as rotas de diagnóstico, portal e políticas, e o
+// principal, atrás da autenticação. Os comandos de rotas leem os dois.
+func buildApp(db orm.Queryer, dialect orm.Dialect, diagnostics bool, logger *slog.Logger) (http.Handler, []*http.ServeMux, error) {
 	mux := http.NewServeMux()
 	named := web.NewRouter(mux)
 	views := mustViews(template.FuncMap{
@@ -81,7 +89,7 @@ func buildRoutes(db orm.Queryer, dialect orm.Dialect, diagnostics bool, logger *
 	articles := controller.ArticlesController{Articles: table.NewArticles(db, dialect)}
 	catalogCache, err := data.CatalogCache()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	articles.Articles.Cache = catalogCache
 	registry, err := catalogRegistry(&articles.Articles)
@@ -189,11 +197,11 @@ func buildRoutes(db orm.Queryer, dialect orm.Dialect, diagnostics bool, logger *
 	registerUtilityCatalog(public, articles.Articles)
 	settings, err := loadPluginCatalog(os.LookupEnv)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	plugins, err := app.New(catalogPlugin(articles.Articles, settings)).Start(context.Background())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	public.Handle("GET /plugin-catalog", plugins)
 	registerHTTPPolicies(public, authn)
@@ -203,7 +211,7 @@ func buildRoutes(db orm.Queryer, dialect orm.Dialect, diagnostics bool, logger *
 	}
 	public.Handle("/", csrf.Middleware(authn.Middleware(mux)))
 	errors := web.ErrorHandler{Views: views, Logger: logger}
-	return cmsSecurity.Middleware(errors.Middleware(http.NewCrossOriginProtection().Handler(public))), nil
+	return cmsSecurity.Middleware(errors.Middleware(http.NewCrossOriginProtection().Handler(public))), []*http.ServeMux{public, mux}, nil
 }
 
 // articleForm é a tela de formulário de artigos, usada na criação e na edição.

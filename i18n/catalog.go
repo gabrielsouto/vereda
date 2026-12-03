@@ -57,6 +57,25 @@ func (t Translator) Count(domain, key string, count int) string {
 	if !ok {
 		return key
 	}
+	return t.plural(entry, lang, count)
+}
+
+// Plural traduz uma mensagem com singular e plural, como __dn() no
+// CakePHP: a chave é o singular. Sem tradução, usa o singular para 1 e o
+// plural para os demais números. O número entra no formato com %d.
+func (t Translator) Plural(domain, singular, plural string, count int) string {
+	entry, lang, ok := t.lookup(domain, singular)
+	if !ok {
+		format := plural
+		if count == 1 || count == -1 {
+			format = singular
+		}
+		return message.NewPrinter(t.Locale).Sprintf(format, count)
+	}
+	return t.plural(entry, lang, count)
+}
+
+func (t Translator) plural(entry Message, lang language.Tag, count int) string {
 	magnitude := uint(count)
 	if count < 0 {
 		magnitude = -magnitude
