@@ -19,6 +19,7 @@ namespace App;
 use App\Middleware\CorrelatedErrorMiddleware;
 use App\Middleware\HostHeaderMiddleware;
 use App\Middleware\RequestDiagnosticsMiddleware;
+use App\Plugin\CatalogPlugin;
 use Authentication\AuthenticationService;
 use Authentication\AuthenticationServiceInterface;
 use Authentication\AuthenticationServiceProviderInterface;
@@ -71,6 +72,7 @@ class Application extends BaseApplication implements
             'name' => 'Caderno',
             'path' => ROOT . DS . 'plugins' . DS . 'Caderno' . DS,
         ]));
+        $this->addPlugin(new CatalogPlugin(['name' => 'VeredaCatalog']));
 
         // By default, does not allow fallback classes.
         FactoryLocator::add(

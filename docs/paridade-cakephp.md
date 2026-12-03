@@ -17,7 +17,7 @@ Use o [roteiro de 38 entregas](roteiro-vereda.md) para acompanhar a ordem, os cr
 | `Cake\Error` | [Erros de domínio e panics correlacionados](#csp-https-e-erros-correlacionados) com renderização HTML ou JSON e registro no logger da aplicação. | Expandir os renderizadores conforme novos usos. |
 | `Cake\Network` | `net`, `net/tls` e `net/http` oferecem as operações básicas de socket e transporte. | Demonstrar timeout, TLS e falhas de conexão em um cliente reutilizável. |
 | `Cake\Core` | [Composição explícita da aplicação](../examples/cms/routes.go) e parâmetros de ambiente. A estrutura do CMS segue as convenções de controller e model. | Configuração em camadas, registro e inicialização de plugins, serviços, eventos da aplicação e retry configurável. |
-| `Cake\Container` | [Registro tipado, aliases, fábricas, escopos e substituição](#localizador-de-tables-e-serviços-no-catálogo). | Integração com configuração, bootstrap e plugins. |
+| `Cake\Container` | [Registro tipado, aliases, fábricas, escopos e substituição](#localizador-de-tables-e-serviços-no-catálogo) e [bootstrap com plugins](#configuração-bootstrap-e-plugins). | |
 
 As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [integridade do formulário de login](../web/form_protection.go) e hashing de senha em [`auth`](../auth/password.go). Políticas de cabeçalhos, CSP e redirecionamento para HTTPS continuam no inventário. [Segurança no CakePHP](https://book.cakephp.org/5.x/security.html)
 
@@ -824,3 +824,27 @@ python scripts/comparar-artigos.py --utilitarios --formatos --html --go 8080 --c
 [Caminhos em Go](../nested/path.go) · [Árvore em Go](../nested/tree.go) · [Inflexão em Go](../text/inflect.go) · [Exemplo Go](../examples/cms/routes_utilities.go) · [Referência CakePHP](../reference/cakephp/src/Controller/UtilityCatalogController.php)
 
 `comparar-artigos.py --utilitarios --formatos --html` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Verificou a estrutura completa da resposta, a igualdade dos dados JSON e XML e o resultado positivo e negativo da comparação de bytes. Os testes Go conferiram caminhos ausentes e nulos, preservação do documento original, hierarquias inválidas, título com caracteres especiais em SQLite e limpeza da fixture no sistema de arquivos. `go test -count=1` e `go vet` passaram nos três módulos. [Testes de caminhos e árvores](../nested/nested_test.go) · [Teste HTTP e de diretório temporário](../examples/cms/utilities_test.go)
+
+## Configuração, bootstrap e plugins
+
+`GET /plugin-catalog` é registrado por um plugin que resolve seu próprio serviço no contêiner e retorna os títulos do banco em ordem de ID. O rótulo vem, em ordem, do arquivo do plugin, do arquivo do CMS e de `VEREDA_CATALOG_LABEL`, se definida. As camadas Go carregam objetos JSON em uma struct. A referência CakePHP 5.4.5 usa `Configure::load()` e `Configure::write()`.
+
+```go
+builder := app.New(app.Plugin{
+    Name: "Catalog", Services: registerServices, Events: registerEvents, Routes: registerRoutes,
+})
+handler, err := builder.Start(ctx)
+```
+
+`Start` valida nomes, prepara serviços e listeners, dispara `App.bootstrap`, registra as rotas e dispara `App.ready`. Cada Builder aceita uma chamada de inicialização. Se uma etapa falhar, o chamador recebe o erro sem um handler publicado. `app.Retry` repete somente a operação indicada, de acordo com a classificação do erro, o limite de tentativas e o contexto. A sondagem fictícia do catálogo falha uma vez e se recupera na segunda tentativa. Com `VEREDA_CATALOG_ATTEMPTS=1`, o CMS Go encerra a inicialização com erro.
+
+Na referência, `BasePlugin` registra o serviço, a rota e os listeners. O exemplo usa `Application.buildContainer` e um evento de prontidão disparado após registrar a rota. `CommandRetry` recebe o número de repetições, enquanto `app.Retry` recebe o total de tentativas. [Configuração do CakePHP](https://book.cakephp.org/5.x/development/configuration.html) · [Plugins no CakePHP](https://book.cakephp.org/5.x/plugins.html) · [API de CommandRetry](https://api.cakephp.org/5.4/class-Cake.Core.Retry.CommandRetry.html)
+
+```powershell
+curl.exe http://127.0.0.1:8080/plugin-catalog
+python scripts/comparar-artigos.py --plugin-catalogo --catalogo --utilitarios --html --go 8080 --cake 8765
+```
+
+Para comparar com o rótulo sobrescrito, exporte `VEREDA_CATALOG_LABEL` ao iniciar cada servidor e passe o mesmo valor em `--rotulo-plugin`.
+
+`comparar-artigos.py --plugin-catalogo --catalogo --utilitarios --html --detalhe` passou no SQL Server 2025 (17.0.5065.9) com o rótulo do CMS e no MySQL 8.4.13 com o rótulo do ambiente. A comparação fez duas requisições seguidas por servidor e verificou a ordem das fases, duas tentativas e os títulos. Testes Go verificaram configuração inválida, inicialização duplicada e concorrente, falha de bootstrap, interrupção, limite e cancelamento. No PHP, uma verificação direta conferiu a recusa de repetir o bootstrap e a propagação do erro com uma tentativa. `go test -count=1` e `go vet` passaram nos três módulos. [Plugin Go](../examples/cms/routes_plugin_catalog.go) · [Plugin CakePHP](../reference/cakephp/src/Plugin/CatalogPlugin.php) · [Testes de inicialização](../app/app_test.go)

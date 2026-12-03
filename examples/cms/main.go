@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -53,7 +54,11 @@ func run() error {
 	if mysql {
 		conn = orm.Positional(db)
 	}
-	server := http.Server{Addr: addr, Handler: routes(conn, dialect), ReadHeaderTimeout: 5 * time.Second}
+	handler, err := buildRoutes(conn, dialect, os.Getenv("VEREDA_HTTP_DIAGNOSTICS") == "1", slog.Default())
+	if err != nil {
+		return err
+	}
+	server := http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	log.Printf("CMS em http://%s/articles", server.Addr)
 	return server.ListenAndServe()
 }

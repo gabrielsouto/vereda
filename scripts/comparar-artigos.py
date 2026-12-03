@@ -401,6 +401,21 @@ def comparar_utilitarios(portas, artigos):
     print("Go e CakePHP: caminhos aninhados, árvore, inflexão, Unicode, arquivo, JSON, XML e comparação conferidos.")
 
 
+def comparar_plugin_catalogo(portas, artigos, label):
+    expected = {
+        "label": label,
+        "attempts": 2,
+        "phases": ["bootstrap", "routes", "ready"],
+        "articles": [item["title"] for item in artigos],
+    }
+    for nome, porta in portas:
+        for _ in range(2):
+            actual = consultar(porta, "/plugin-catalog")
+            if actual != expected:
+                raise SystemExit(f"{nome}: plugin divergente: {actual!r}; esperado {expected!r}")
+    print("Go e CakePHP: configuração, serviço, rota, eventos de inicialização e retry do plugin conferidos.")
+
+
 def comparar_jornal(portas):
     paths = [
         ("/journal/sobre", "display", "Sobre o jornal", '"jornal-sobre-v1"'),
@@ -1948,6 +1963,8 @@ parser.add_argument("--jornal", action="store_true", help="Compara callbacks do 
 parser.add_argument("--sala-leitura", action="store_true", help="Compara Elements, Cells, blocos e temas")
 parser.add_argument("--formatos", action="store_true", help="Compara HTML, JSON, XML, assets e breadcrumbs")
 parser.add_argument("--utilitarios", action="store_true", help="Compara caminhos, árvores, texto, arquivos e serialização")
+parser.add_argument("--plugin-catalogo", action="store_true", help="Compara configuração, bootstrap e retry do plugin de catálogo")
+parser.add_argument("--rotulo-plugin", default="Catálogo do CMS", help="Rótulo esperado no plugin do catálogo")
 parser.add_argument("--politicas-http", action="store_true", help="Compara upload, revogação de sessão, CORS e cotas")
 parser.add_argument("--diagnosticos-http", action="store_true", help="Compara cabeçalhos, HTTPS e renderização dos erros")
 parser.add_argument("--resumo-editorial", action="store_true", help="Compara mensagens, moeda, fuso e calendário do resumo editorial")
@@ -2080,6 +2097,8 @@ if args.formatos:
     comparar_formatos(portas, esperado)
 if args.utilitarios:
     comparar_utilitarios(portas, esperado)
+if args.plugin_catalogo:
+    comparar_plugin_catalogo(portas, esperado, args.rotulo_plugin)
 if args.politicas_http:
     comparar_politicas_http(portas)
 if args.diagnosticos_http:

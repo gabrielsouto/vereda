@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/gabrielsouto/vereda/app"
 	"github.com/gabrielsouto/vereda/examples/cms/controller"
 	"github.com/gabrielsouto/vereda/examples/cms/controller/admin"
 	"github.com/gabrielsouto/vereda/examples/cms/form"
@@ -41,6 +42,14 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 }
 
 func routesWithDiagnostics(db orm.Queryer, dialect orm.Dialect, diagnostics bool, logger *slog.Logger) http.Handler {
+	handler, err := buildRoutes(db, dialect, diagnostics, logger)
+	if err != nil {
+		panic(err)
+	}
+	return handler
+}
+
+func buildRoutes(db orm.Queryer, dialect orm.Dialect, diagnostics bool, logger *slog.Logger) (http.Handler, error) {
 	mux := http.NewServeMux()
 	named := web.NewRouter(mux)
 	views := mustViews(template.FuncMap{
@@ -172,6 +181,15 @@ func routesWithDiagnostics(db orm.Queryer, dialect orm.Dialect, diagnostics bool
 	registerReadingRoom(public, articles.Articles)
 	registerPortalCatalog(public, views, articles.Articles)
 	registerUtilityCatalog(public, articles.Articles)
+	settings, err := loadPluginCatalog(os.LookupEnv)
+	if err != nil {
+		return nil, err
+	}
+	plugins, err := app.New(catalogPlugin(articles.Articles, settings)).Start(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	public.Handle("GET /plugin-catalog", plugins)
 	registerHTTPPolicies(public, authn)
 	registerArticleAccess(public, authn, users, articles.Articles)
 	if diagnostics {
@@ -179,7 +197,7 @@ func routesWithDiagnostics(db orm.Queryer, dialect orm.Dialect, diagnostics bool
 	}
 	public.Handle("/", csrf.Middleware(authn.Middleware(mux)))
 	errors := web.ErrorHandler{Views: views, Logger: logger}
-	return cmsSecurity.Middleware(errors.Middleware(http.NewCrossOriginProtection().Handler(public)))
+	return cmsSecurity.Middleware(errors.Middleware(http.NewCrossOriginProtection().Handler(public))), nil
 }
 
 // articleForm é a tela de formulário de artigos, usada na criação e na edição.
