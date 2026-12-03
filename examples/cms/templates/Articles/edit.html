@@ -3,6 +3,7 @@
 <h1>Editar artigo</h1>
 {{with form .}}
 <form method="post" accept-charset="utf-8" action="/articles/edit/{{$.Data.Article.Slug}}">
+    {{csrfField}}
     {{.Text "title" "Título" 200}}
     {{.Input "tag_string" "Tags"}}
     <button type="submit">Salvar artigo</button>

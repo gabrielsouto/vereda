@@ -17,11 +17,15 @@ var helperStubs = template.FuncMap{
 	"form":      formHelper,
 	"flash":     func() template.HTML { return "" },
 	"postLink":  postLink,
+	"csrfField": func() template.HTML { return "" },
+	"formToken": func() template.HTML { return "" },
 	"identity":  func() string { return "" },
 }
 
 // helpers liga os helpers à requisição e às mensagens Flash desta resposta.
 func helpers(r *http.Request, flashes []Flash) template.FuncMap {
+	token := CSRFToken(r.Context())
+	formToken, _ := r.Context().Value(formTokenKey{}).(string)
 	filters := r.URL.Query()
 	for _, key := range []string{"page", "limit", "sort", "direction"} {
 		filters.Del(key)
@@ -30,8 +34,12 @@ func helpers(r *http.Request, flashes []Flash) template.FuncMap {
 		"paginator": func(p orm.Paging) Paginator {
 			return Paginator{paging: p, path: r.URL.Path, filters: filters.Encode()}
 		},
-		"form":     formHelper,
-		"postLink": postLink,
+		"form": formHelper,
+		"postLink": func(title, url, confirm string) template.HTML {
+			return postLinkWithToken(title, url, confirm, token)
+		},
+		"csrfField": func() template.HTML { return hiddenToken("_csrfToken", token) },
+		"formToken": func() template.HTML { return hiddenToken("_formToken", formToken) },
 		// No layout, {{identity}} é o e-mail do usuário logado ou vazio.
 		"identity": func() string { return identityFrom(r.Context()) },
 		// No layout, {{flash}} equivale a $this->Flash->render().

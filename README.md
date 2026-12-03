@@ -233,7 +233,7 @@ Onde cada parte do Cake foi parar:
 - **Título numérico.** Com `1234567890`, o Cake aceita por `scalar`. O Go responde `scalar`.
 - **JSON malformado.** O Go responde `400` com `{"error":"JSON inválido"}`. O Cake lança `BadRequestException` no `BodyParserMiddleware`, e essa resposta não foi comparada.
 
-**CSRF.** O esqueleto do Cake protege todo `POST` com `CsrfProtectionMiddleware`. A [referência](reference/cakephp/src/Application.php) dispensa o token quando o corpo é `application/json`. Um navegador só envia esse tipo de corpo para outra origem depois de um preflight CORS, e a aplicação não autoriza nenhum. O Vereda passou a usar `http.CrossOriginProtection` no passo 7, descrito em [Formulário de criação](#formulário-de-criação).
+**CSRF.** O formulário exige o par de cookie e campo oculto nas duas versões. Na API Go, envie `Content-Type: application/json` no `POST /articles`. Essa rota usa proteção de origem e mantém o fluxo de autenticação da API. [Sessão, políticas e formulários](docs/paridade-cakephp.md#sessão-políticas-e-formulários)
 
 **Chave gerada pelo banco.** O `id INTEGER PRIMARY KEY` do esquema já é gerado pelo SQLite. No SQL Server, a [migração 002](examples/cms/data/sqlserver/002_article_identity.sql) recria `articles` com `IDENTITY`, preservando os ids 10, 20 e 30. Logo depois da migração, o próximo artigo recebe o id 31. Artigos apagados não devolvem seus ids, então cada rodada do comparador avança a numeração.
 
@@ -315,11 +315,11 @@ O erro de slug repetido não tem campo próprio na tela, porque o slug é calcul
 
 **Proteção contra CSRF: mesma garantia, mecanismo diferente.**
 - **No Cake**, o `CsrfProtectionMiddleware` grava um token num cookie e o `FormHelper` o repete num campo oculto `_csrfToken`. Um `POST` sem o par recebe `403`.
-- **No Go**, uso o `http.CrossOriginProtection` da biblioteca padrão (Go 1.25). O navegador informa a origem do pedido nos cabeçalhos `Sec-Fetch-Site` e `Origin`, e um `POST` vindo de outro site recebe `403`. Não há token, cookie nem campo oculto.
+- **No Go**, `web.CSRF` confere o token do formulário contra o cookie assinado. `http.CrossOriginProtection` também usa os cabeçalhos `Sec-Fetch-Site` e `Origin` para recusar pedidos de outro site. Origem cruzada, token ausente e token incorreto recebem `403`.
 - **Pedidos sem esses cabeçalhos passam.** São clientes que não são navegadores, como curl, scripts e a API JSON. Um navegador antigo, sem `Sec-Fetch-Site`, também é protegido, pelo `Origin`.
 - **No Application.php** da referência, o Cake continua dispensando o token para corpos JSON, como no passo 4.
 
-**Flash sem sessão.** O Cake guarda o Flash na sessão do PHP. A biblioteca padrão do Go não tem sessão, então a mensagem viaja num cookie `HttpOnly` que a próxima página HTML lê e apaga. O cookie só carrega textos escritos pela aplicação, e o template os escapa. Quem altera o próprio cookie muda apenas a mensagem que ele mesmo vê. Quando houver login, as sessões entram no framework e o Flash pode passar para elas.
+**Flash.** O Cake guarda o Flash na sessão do PHP. No CMS em Go, a mensagem viaja num cookie `HttpOnly` que a próxima página HTML lê e apaga. O template escapa os textos antes de exibi-los.
 
 **A comparação, com `--formulario`.**
 - **Leitura semântica.** O comparador lê de cada formulário o que o usuário vê e envia: campos, valores, opções selecionadas, mensagens de erro, classes de erro, Flash e botão. A marcação que cada framework acrescenta fica de fora, como `data-validity-message` e `oninvalid` do `FormHelper` e o campo oculto `_csrfToken`.
@@ -476,7 +476,7 @@ Os capítulos de autenticação e autorização do tutorial também foram feitos
 | `ArticlePolicy::canEdit()` e `canDelete()` com `$this->Authorization->authorize($article)` | `ArticlesController.owned`, que devolve `web.ErrForbidden` (403) |
 | `$this->Identity->get('email')` no layout | `{{identity}}` no layout |
 
-**A sessão é um cookie assinado.** O Cake guarda a identidade na sessão do PHP. O Go não tem sessão na biblioteca padrão, então o `web.Auth` grava um cookie `HttpOnly` com o id do usuário e a hora do login, assinado com HMAC-SHA256. Um cookie alterado vale como anônimo, e a sessão vence em 8 horas. A chave vem de `SESSION_KEY`, que os scripts de preparação guardam em `%LOCALAPPDATA%\Vereda`. Sem ela, o servidor sorteia uma chave a cada início. Um banco fora do ar responde `500`, e não "deslogado".
+**A sessão é um cookie assinado.** O Cake guarda a identidade na sessão do PHP. No Vereda, `web.Auth` usa `web.Session[int64]` com o ID do usuário e a hora do login, assinados com HMAC-SHA256. Um cookie alterado volta ao fluxo anônimo. A sessão vence em 8 horas. A chave vem de `SESSION_KEY`, que os scripts de preparação guardam em `%LOCALAPPDATA%\Vereda`. Na ausência dessa variável, o servidor sorteia uma chave a cada início. Um banco fora do ar responde `500`.
 
 **O autor saiu do formulário e da API.** `user_id` deixou o `$_accessible` (no Go, o `ArticleInput`), e o autor é sempre o usuário logado. Um `user_id` no corpo é ignorado, inclusive na edição. O bake também protege a criação, a edição e a exclusão das tabelas que gera. No Cake, o `TagsController` gerado ganhou `allowUnauthenticated(['index', 'view'])`.
 
@@ -570,7 +570,7 @@ O comparador confere HTTP 200, tipo JSON e a lista esperada, incluindo ordem, ID
 
 Crie uma base descartável com o esquema e os dados fictícios. Use um nome novo por rodada se um teste anterior foi interrompido.
 
-O sinalizador `--timestamp` confere `created`, `modified` e o rollback dos artigos. Os scripts de preparação aplicam a migração 005 para adicionar esses campos aos bancos existentes. [Timestamp nos artigos](docs/paridade-cakephp.md#timestamp-nos-artigos)
+O sinalizador `--timestamp` confere `created`, `modified`, o contador de artigos por autor e o rollback. Os scripts de preparação aplicam as migrações 005 e 006 para adicionar esses campos aos bancos existentes. [Timestamp nos artigos](docs/paridade-cakephp.md#timestamp-nos-artigos)
 
 ```powershell
 $base = 'vereda_teste_' + [guid]::NewGuid().ToString('N').Substring(0, 12)

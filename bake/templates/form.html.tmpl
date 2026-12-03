@@ -14,6 +14,7 @@
         <div class="[[.Table]] form content">
             {{with form .}}
             <form method="post" accept-charset="utf-8" action="[[.FormAction]]">
+                {{csrfField}}
                 <fieldset>
                     <legend>[[.Action]] [[.Human | title]]</legend>
 [[- range .Editable]]

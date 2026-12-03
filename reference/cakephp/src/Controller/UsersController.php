@@ -8,6 +8,12 @@ use Cake\Http\Response;
 
 class UsersController extends AppController
 {
+    public function initialize(): void
+    {
+        parent::initialize();
+        $this->loadComponent('FormProtection');
+    }
+
     public function beforeFilter(EventInterface $event): void
     {
         parent::beforeFilter($event);

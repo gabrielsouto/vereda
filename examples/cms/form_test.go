@@ -22,16 +22,6 @@ func newForm(t *testing.T) (*sql.DB, http.Handler) {
 	return db, authed(h, loginAs(t, h, "lia@example.org"))
 }
 
-// postForm envia o formulário como um navegador na mesma origem.
-func postForm(h http.Handler, values url.Values, site string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/articles/add", strings.NewReader(values.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Sec-Fetch-Site", site)
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, req)
-	return w
-}
-
 func normalize(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func mustContain(t *testing.T, body string, parts ...string) {
@@ -61,7 +51,7 @@ func TestAddFormVazio(t *testing.T) {
 
 func TestAddFormSalvaERedireciona(t *testing.T) {
 	db, h := newForm(t)
-	w := postForm(h, url.Values{"title": {"Roteiro da Água"}, "user_id": {"9"}, "slug": {"ignorado"}}, "same-origin")
+	w := postTo(h, "/articles/add", url.Values{"title": {"Roteiro da Água"}, "user_id": {"9"}, "slug": {"ignorado"}})
 	if w.Code != http.StatusFound || w.Header().Get("Location") != "/articles" {
 		t.Fatalf("POST válido: %d %v", w.Code, w.Header())
 	}
@@ -113,7 +103,7 @@ func TestAddFormErros(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			db, h := newForm(t)
-			w := postForm(h, tt.values, "same-origin")
+			w := postTo(h, "/articles/add", tt.values)
 			if w.Code != http.StatusOK {
 				t.Fatalf("POST com erros: %d", w.Code)
 			}
@@ -149,11 +139,7 @@ func TestAddFormRecusaOutroSite(t *testing.T) {
 }
 
 func postTo(h http.Handler, path string, values url.Values) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(values.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Sec-Fetch-Site", "same-origin")
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, req)
+	w, _ := csrfPost(h, "/articles/add", path, values)
 	return w
 }
 
@@ -232,6 +218,12 @@ func TestDelete(t *testing.T) {
 		{http.MethodPost, "/articles/delete/notas-de-campo", http.StatusNotFound},
 		{http.MethodGet, "/articles/delete/primeira-pauta", http.StatusMethodNotAllowed},
 	} {
+		if tt.method == http.MethodPost {
+			if w := postTo(h, tt.path, nil); w.Code != tt.status {
+				t.Fatalf("%s %s: %d, esperava %d", tt.method, tt.path, w.Code, tt.status)
+			}
+			continue
+		}
 		req := httptest.NewRequest(tt.method, tt.path, nil)
 		req.Header.Set("Sec-Fetch-Site", "same-origin")
 		w := httptest.NewRecorder()

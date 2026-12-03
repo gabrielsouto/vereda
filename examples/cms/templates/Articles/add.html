@@ -3,6 +3,7 @@
 <h1>Novo artigo</h1>
 {{with form .}}
 <form method="post" accept-charset="utf-8" action="/articles/add">
+    {{csrfField}}
     {{.Text "title" "Título" 200}}
     {{.Error "slug"}}
     {{.Input "tag_string" "Tags"}}

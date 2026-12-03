@@ -18,10 +18,7 @@ func TestLogin(t *testing.T) {
 	t.Cleanup(func() { db.Close() })
 	h := routes(db, orm.SQLite)
 	post := func(target string, form url.Values) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(form.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, req)
+		w, _ := csrfPost(h, target, target, form)
 		return w
 	}
 

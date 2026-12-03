@@ -111,10 +111,14 @@ func (c ArticlesController) owned(ctx context.Context, slug string) (entity.Arti
 	if err != nil {
 		return article, err
 	}
-	if user, ok := web.Identity[entity.User](ctx); !ok || user.ID != article.UserID {
-		return article, web.ErrForbidden
+	if err := articleOwner.Authorize(ctx, article); err != nil {
+		return article, err
 	}
 	return article, nil
+}
+
+var articleOwner web.Policy[entity.User, entity.Article] = func(_ context.Context, user entity.User, article entity.Article) bool {
+	return user.ID == article.UserID
 }
 
 // SaveAdd liga o formulário de criação à action Add da API.

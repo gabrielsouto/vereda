@@ -43,6 +43,12 @@ func jsonRequest(target string) *http.Request {
 	return req
 }
 
+func jsonPost(body string) *http.Request {
+	req := httptest.NewRequest(http.MethodPost, "/articles", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
 func TestArticlesAdd(t *testing.T) {
 	const (
 		required = `"_required":"Campo obrigatório"`
@@ -81,7 +87,7 @@ func TestArticlesAdd(t *testing.T) {
 				}
 			}
 			w := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodPost, "/articles", strings.NewReader(tt.body))
+			req := jsonPost(tt.body)
 			authed(routes(db, orm.SQLite), cookies).ServeHTTP(w, req)
 			if w.Code != tt.status || w.Body.String() != tt.want {
 				t.Fatalf("resposta HTTP inesperada: %d %v %s", w.Code, w.Header(), w.Body)
@@ -105,7 +111,7 @@ func TestArticlesAddSemLogin(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 	w := httptest.NewRecorder()
-	routes(db, orm.SQLite).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/articles", strings.NewReader(`{"title":"Roteiro da Água"}`)))
+	routes(db, orm.SQLite).ServeHTTP(w, jsonPost(`{"title":"Roteiro da Água"}`))
 	if w.Code != http.StatusFound || w.Header().Get("Location") != "/users/login" {
 		t.Fatalf("POST sem login: %d %v", w.Code, w.Header())
 	}
@@ -120,7 +126,7 @@ func TestArticlesAddDepoisLista(t *testing.T) {
 	handler := routes(db, orm.SQLite)
 	handler = authed(handler, loginAs(t, handler, "lia@example.org"))
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/articles", strings.NewReader(`{"title":"Diário de bordo"}`)))
+	handler.ServeHTTP(w, jsonPost(`{"title":"Diário de bordo"}`))
 	if w.Code != http.StatusCreated || w.Header().Get("Location") != "/articles/diario-de-bordo" {
 		t.Fatalf("POST: %d %v %s", w.Code, w.Header(), w.Body)
 	}

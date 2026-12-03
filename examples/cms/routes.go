@@ -6,6 +6,7 @@ import (
 	"embed"
 	"html/template"
 	"io/fs"
+	"mime"
 	"net/http"
 
 	"github.com/gabrielsouto/vereda/examples/cms/controller"
@@ -50,8 +51,10 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	articles := controller.ArticlesController{Articles: table.NewArticles(db, dialect)}
 	accounts := controller.UsersController{Users: users, Auth: authn, Views: views}
 
-	mux.HandleFunc("GET /users/login", accounts.Login)
-	mux.HandleFunc("POST /users/login", accounts.Login)
+	login := web.FormProtection{Key: sessionKey, Required: []string{"email", "password"}}.
+		Middleware(http.HandlerFunc(accounts.Login))
+	mux.Handle("GET /users/login", login)
+	mux.Handle("POST /users/login", login)
 	mux.HandleFunc("GET /users/logout", accounts.Logout)
 
 	// Leitura aberta, como allowUnauthenticated(['index', 'view', 'tags']) no tutorial.
@@ -83,12 +86,13 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 		register(mux, views, db, dialect, protect)
 	}
 
-	// Equivale ao CsrfProtectionMiddleware do Application.php. O Go 1.25 traz
-	// http.CrossOriginProtection, que recusa POST de outro site pelos cabeçalhos
-	// Sec-Fetch-Site e Origin que o navegador envia, sem token no formulário.
-	// Pedidos sem esses cabeçalhos, como curl e clientes de API, passam.
-	// Dentro dele, authn.Middleware carrega o usuário da sessão, como o AuthenticationMiddleware.
-	return http.NewCrossOriginProtection().Handler(authn.Middleware(mux))
+	// O Cake exige token nos formulários e permite JSON na API. A proteção de
+	// origem também se aplica às requisições JSON.
+	csrf := web.CSRF{Key: sessionKey, Skip: func(r *http.Request) bool {
+		contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		return r.Method == http.MethodPost && r.URL.Path == "/articles" && contentType == "application/json"
+	}}
+	return http.NewCrossOriginProtection().Handler(csrf.Middleware(authn.Middleware(mux)))
 }
 
 // articleForm é a tela de formulário de artigos, usada na criação e na edição.

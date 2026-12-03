@@ -10,14 +10,14 @@ Cada entrega parte de um comportamento observável na aplicação. A verificaç�
 | --- | --- | --- |
 | `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [`web.Router`](../web/router.go) registra nomes e gera caminhos com parâmetros e query. | Escopos e prefixos, rotas de recursos, restrições de parâmetros, URL absoluta, host, extensão e geração por destino. |
 | `Cake\Controller` | [Actions tipadas](../web/json.go), controllers do CMS, paginação e Flash. | Ciclo de vida do controller, callbacks, registro de Components, cache condicional e ação genérica de páginas. |
-| `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários e redirecionamento](../web/form.go), [cookie assinado de identidade](../web/auth.go) e [Flash](../web/flash.go). | Sessão de dados genérica, upload, cliente HTTP com opções reutilizáveis, filas de middleware por escopo, CORS e rate limiting. |
+| `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários e redirecionamento](../web/form.go), [sessão tipada em cookie assinado](../web/session.go) e [Flash](../web/flash.go). | Sessões com armazenamento no servidor, upload, cliente HTTP com opções reutilizáveis, filas de middleware por escopo, CORS e rate limiting. |
 | `Cake\View` | [Templates com layout](../view/view.go), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | Elements, Cells, temas, blocos extensíveis, helpers de HTML/URL/ativos, Breadcrumbs, formatos e views XML. |
 | `Cake\Error` | [Respostas de erro](../web/json.go) e telas de erro no CMS. | Tratamento integrado de erros e panics com logging, renderizadores configuráveis e relatórios da aplicação. |
 | `Cake\Network` | `net`, `net/tls` e `net/http` oferecem as operações básicas de socket e transporte. | Demonstrar timeout, TLS e falhas de conexão em um cliente reutilizável. |
 | `Cake\Core` | [Composição explícita da aplicação](../examples/cms/routes.go) e parâmetros de ambiente. A estrutura do CMS segue as convenções de controller e model. | Configuração em camadas, registro e inicialização de plugins, serviços, eventos da aplicação e retry configurável. |
 | `Cake\Container` | Injeção por construtores e interfaces nos exemplos. | Registro de serviços, escopos de instância, fábricas e substituição de dependências em testes. |
 
-As proteções atuais incluem [middleware de origem](../examples/cms/routes.go) e hashing de senha em [`auth`](../auth/password.go). O catálogo de segurança também inclui tokens CSRF e de integridade de formulário, políticas de cabeçalhos, CSP, cookies e redirecionamento para HTTPS. Esses casos precisam de testes com requisições aceitas e recusadas. [Segurança no CakePHP](https://book.cakephp.org/5.x/security.html)
+As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [integridade do formulário de login](../web/form_protection.go) e hashing de senha em [`auth`](../auth/password.go). Políticas de cabeçalhos, CSP e redirecionamento para HTTPS continuam no inventário. [Segurança no CakePHP](https://book.cakephp.org/5.x/security.html)
 
 ## Dados e regras
 
@@ -28,12 +28,12 @@ As proteções atuais incluem [middleware de origem](../examples/cms/routes.go) 
 | `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go) e [Timestamp](../orm/timestamp.go). A livraria cobre relações opcionais e autorreferentes. Finders componíveis e regras de gravação têm exemplos no CMS. | Tipos compostos, hidratação configurável, gravação de árvores de associações, alternativas de carregamento, callbacks e outros Behaviors. |
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O CMS usa regras por operação. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores e validação aninhada. |
 | `Cake\Form` | [`web.Form`](../web/form.go) decodifica formulários, chama ações tipadas e volta a exibir erros. [`view.Form`](../view/form.go) renderiza controles e valores. | Formulários sem Table com esquema e validação declarativos, formulários aninhados, campos compostos e execução reutilizável. |
-| `Cake\Event` | Chamadas explícitas nos fluxos dos exemplos. | Registrador de listeners, prioridades, propagação, eventos de Table e eventos após commit. |
+| `Cake\Event` | [Callbacks de gravação e após commit](../orm/save_graph.go). | Registrador de listeners, prioridades, propagação e eventos gerais da aplicação. |
 | `Cake\Collection` | Slices, iteração e funções padrão do Go. | Equivalentes demonstrados para pipeline preguiçoso, agrupar, indexar, combinar e reduzir result sets. |
 | `Cake\Utility` | [Slugs](../text/slug.go), [inflexão do Bake](../bake/inflect.go) e pacotes padrão para arquivos, JSON e XML. | Casos de `Hash` e transformação de árvores, pluralização e convenções, texto, arquivos, XML e utilitários de segurança. |
 | `Cake\I18n` | Unicode, datas e fusos pelos pacotes do Go. Mensagens atuais são definidas nos exemplos e geradores. | Tradução com pluralização, formatação local de data/número/moeda e regras sensíveis à localidade. |
 
-O inventário de Behaviors inclui `CounterCache`, `Tree` e `Translate`, além de nomes de campo configuráveis e `touch()` para ampliar o Timestamp. Cada um precisa de casos de criação, edição e rollback quando envolver persistência. [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
+O CMS já demonstra `Timestamp` e `CounterCache`. O inventário inclui `Tree`, `Translate`, filtros de contagem e opções como nomes de campo configuráveis e `touch()` para ampliar o Timestamp. [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
 
 ## Operação e testes
 
@@ -52,13 +52,13 @@ O inventário de Behaviors inclui `CounterCache`, `Tree` e `Translate`, além de
 | Projeto | Situação no Vereda |
 | --- | --- |
 | Authentication | [Senha, login e middleware de identidade](../web/auth.go). Provedores, autenticação por outros identificadores e estratégias combináveis são casos futuros. |
-| Authorization | O CMS aplica regras de autoria no [controller](../examples/cms/controller/articles.go). Políticas reutilizáveis, escopos de consulta e mensagens por decisão estão em aberto. |
+| Authorization | O CMS aplica uma [política tipada](../web/policy.go) de autoria no controller. Escopos de consulta e mensagens por decisão estão em aberto. |
 | Bake | [Gera CRUD e associações](../bake/generate.go). Gerar estrutura de aplicação, comandos, configurações por projeto e opções adicionais de scaffolding são casos futuros. |
 | Chronos | `time` no Go cobre instantes, duração e fusos. A equivalência de manipulação de datas, recorrências e relógio de teste ainda precisa de casos. O CakePHP da referência fixa `cakephp/chronos` 3.5.2. |
 | Debug Kit | Diagnóstico hoje por testes, logs e coleta do benchmark. Uma inspeção local de requests, consultas, cache e tempos está em aberto. |
 | Elasticsearch | Integração de pesquisa, mapeamento de documentos e atualização de índices estão em aberto. |
-| Migrations | [Scripts por dialeto](../examples/cms/data) preparam os exemplos. Runner reutilizável com status, histórico, rollback e testes em banco real está em aberto. |
-| Phinx | A execução de migrations terá um contrato Go que cobre versão, mudança de esquema e reversão. |
+| Migrations | [Runner reutilizável](../migrate/runner.go) com aplicação, status, histórico e rollback, verificado nos três bancos. |
+| Phinx | O runner Go executa comandos do driver declarados pela aplicação. A API de construção de esquemas permanece no inventário. |
 | Queue | Jobs, retries, atraso e acompanhamento de execução estão em aberto. |
 
 O guia lista individualmente os [projetos oficiais e seus manuais](https://book.cakephp.org/5.x/index.html).
@@ -151,3 +151,11 @@ go -C examples/cms run ./cmd/migrate down -sqlite notas.sqlite
 ```
 
 O Bake gera rotas, controller, Table, entidade, formulários e um teste HTTP. A Table usa `FieldRules`, os verificadores de persistência e `SaveGraph`. Para exercitar o CRUD no teste gerado do CMS, aplique `migrations.Notes` ao banco SQLite de `demoDB` antes de configurar as rotas. Para SQL Server e MySQL, configure a conexão da base vazia e os privilégios de DDL para o comando de migração.
+
+## Sessão, políticas e formulários
+
+No CakePHP, Authentication resolve a identidade da sessão e Authorization consulta a política do artigo. No CMS em Go, `Auth` usa `Session[int64]` e resolve o usuário. Uma `web.Policy[User, Article]` usa essa identidade para decidir se o artigo pode ser editado ou excluído.
+
+`web.CSRF` verifica o token dos formulários e o cookie assinado. `web.FormProtection` verifica separadamente a ação, os campos esperados e os valores fixos configurados. O CMS usa a segunda proteção no login, em paralelo com o `FormProtectionComponent` da referência. Os helpers `csrfField` e `formToken` renderizam os campos ocultos. [Proteção de formulários no CakePHP](https://book.cakephp.org/5.x/controllers/components/form-protection.html)
+
+O comparador `--auth --formulario --crud` verifica redirecionamentos, login, logout, política de autoria e a recusa de tokens ausentes, inválidos e de campos adulterados. O [teste de integridade](../web/form_protection_test.go) cobre também alteração da ação e de valores fixos.

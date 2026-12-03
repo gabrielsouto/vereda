@@ -20,24 +20,15 @@ func TestTagsBaked(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	h := routes(db, orm.SQLite)
-	cookies := loginCookies(t, h) // definida pela aplicação: as rotas de escrita exigem login
+	public := routes(db, orm.SQLite)
+	h := authed(public, loginCookies(t, public))
 	do := func(method, target string, values url.Values) *httptest.ResponseRecorder {
-		var body *strings.Reader
-		if values != nil {
-			body = strings.NewReader(values.Encode())
-		} else {
-			body = strings.NewReader("")
-		}
-		req := httptest.NewRequest(method, target, body)
-		if values != nil {
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		}
-		for _, c := range cookies {
-			req.AddCookie(c)
+		if method == http.MethodPost {
+			w, _ := csrfPost(h, "/tags/add", target, values)
+			return w
 		}
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, req)
+		h.ServeHTTP(w, httptest.NewRequest(method, target, nil))
 		return w
 	}
 

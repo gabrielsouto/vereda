@@ -4,6 +4,8 @@
     <h3>Entrar</h3>
     {{with form .}}
     <form method="post" accept-charset="utf-8" action="{{$.Data.Action}}">
+        {{csrfField}}
+        {{formToken}}
         <fieldset>
             <legend>Informe seu e-mail e sua senha</legend>
             {{.Email "email" "E-mail"}}

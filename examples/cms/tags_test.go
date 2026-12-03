@@ -33,8 +33,7 @@ func getArticle(t *testing.T, h http.Handler, slug string) entity.Article {
 
 func TestTagsNaCriacao(t *testing.T) {
 	_, h := newForm(t)
-	req := httptest.NewRequest(http.MethodPost, "/articles", strings.NewReader(
-		`{"title":"Ideias para a feira","user_id":7,"tag_string":"Go, novas ideias, go, , feira"}`))
+	req := jsonPost(`{"title":"Ideias para a feira","user_id":7,"tag_string":"Go, novas ideias, go, , feira"}`)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != 201 {

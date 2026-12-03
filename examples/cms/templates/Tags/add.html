@@ -11,6 +11,7 @@
         <div class="tags form content">
             {{with form .}}
             <form method="post" accept-charset="utf-8" action="/tags/add">
+                {{csrfField}}
                 <fieldset>
                     <legend>Adicionar Tag</legend>
                     {{.Text "title" "Título" 191}}

@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime, timezone
+from html import unescape
 from html.parser import HTMLParser
 from http.cookiejar import CookieJar
 import json
@@ -227,19 +228,24 @@ class Navegador:
         with resposta:
             return resposta.status, resposta.headers, resposta.read().decode("utf-8")
 
-    def formulario(self, caminho="/articles/add"):
-        """GET na tela; devolve os itens do formulário e o token CSRF, se houver."""
+    def tela_formulario(self, caminho):
         status, _, corpo = self.pedir(caminho)
         if status != 200:
             raise SystemExit(f"GET {caminho} na porta {self.porta}: HTTP {status}")
+        return corpo
+
+    def formulario(self, caminho="/articles/add"):
+        """GET na tela; devolve os itens do formulário e o token CSRF, se houver."""
+        corpo = self.tela_formulario(caminho)
         token = re.search(r'name="_csrfToken"[^>]*value="([^"]+)"', corpo)
         return itens(corpo), (token.group(1) if token else None)
 
     def enviar(self, campos, site="same-origin", caminho="/articles/add", tela=None):
-        """Abre a tela (para obter o token do Cake) e envia o formulário para caminho."""
-        _, token = self.formulario(tela or caminho)
-        if token and site == "same-origin":
-            campos = {**campos, "_csrfToken": token}
+        """Abre a tela, coleta os tokens e envia o formulário."""
+        corpo = self.tela_formulario(tela or caminho)
+        if site == "same-origin":
+            tokens = re.findall(r'name="(_csrfToken|_formToken|_Token\[[a-zA-Z]+\])"[^>]*value="([^"]*)"', corpo)
+            campos = {**{nome: unescape(valor) for nome, valor in tokens}, **campos}
         return self.pedir(caminho, campos, site)
 
 
@@ -279,7 +285,11 @@ def comparar_formulario(portas):
         status, _, _ = n.enviar({"title": "Envio de outro site", "user_id": "9"}, site="cross-site")
         if status != 403:
             raise SystemExit(f"Porta {n.porta}: POST de outro site recebeu HTTP {status}, esperava 403")
-    print("Go e CakePHP: POST vindo de outro site recusado com HTTP 403.")
+        for campos in ({"title": "Envio sem token"}, {"title": "Envio com token incorreto", "_csrfToken": "incorreto"}):
+            status, _, _ = n.pedir("/articles/add", campos)
+            if status != 403:
+                raise SystemExit(f"Porta {n.porta}: POST com token ausente ou incorreto recebeu HTTP {status}, esperava 403")
+    print("Go e CakePHP: origem cruzada, token ausente e token incorreto recebem HTTP 403.")
 
     criados = []
     try:
@@ -744,6 +754,13 @@ def comparar_auth(portas):
         raise SystemExit(f"Login inválido divergente:" + chr(10) + f"Go {erradas[0][0]} {a!r}" + chr(10) + f"CakePHP {erradas[1][0]} {b!r}")
     if any("errada" in r[2] for r in erradas):
         raise SystemExit("A senha digitada voltou para a página")
+
+    for n in anonimos:
+        for campos in ({"email": LIA}, {"email": LIA, "password": "errada", "campo_extra": "1"}):
+            status, _, _ = n.enviar(campos, caminho="/users/login")
+            if status != 400:
+                raise SystemExit(f"Porta {n.porta}: formulário de login alterado recebeu HTTP {status}")
+    print("Go e CakePHP: o formulário de login recusa campos removidos ou adicionais com HTTP 400.")
 
     for n in anonimos:
         status, cab, _ = n.enviar({"email": LIA, "password": SENHA}, caminho="/users/login?redirect=%2Farticles%2Fadd",

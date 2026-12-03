@@ -2,15 +2,11 @@ package web
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"errors"
 	"log"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +28,7 @@ type Auth[I any] struct {
 	Label    func(I) string                                 // texto do layout: o e-mail do usuário logado
 	LoginURL string                                         // para onde vai quem não está logado
 	MaxAge   time.Duration                                  // validade da sessão; 0 vale 8 horas
+	Secure   bool                                           // exige HTTPS para enviar o cookie
 }
 
 const sessionCookie = "vereda_session"
@@ -48,12 +45,15 @@ func Identity[I any](ctx context.Context) (I, bool) {
 // como o AuthenticationMiddleware.
 func (a Auth[I]) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if id, ok := a.read(r); ok {
+		if id, ok := a.session().read(r, true); ok {
 			identity, err := a.Load(r.Context(), id)
 			switch {
 			case err == nil:
 				ctx := context.WithValue(r.Context(), identityKey{}, identity)
-				r = r.WithContext(view.WithIdentity(ctx, a.Label(identity)))
+				if a.Label != nil {
+					ctx = view.WithIdentity(ctx, a.Label(identity))
+				}
+				r = r.WithContext(ctx)
 			case !errors.Is(err, sql.ErrNoRows):
 				// Banco fora do ar não é o mesmo que sessão vencida: responde 500.
 				log.Print(err)
@@ -85,43 +85,18 @@ func (a Auth[I]) Require(next http.Handler) http.Handler {
 
 // SignIn grava a sessão do usuário, como $this->Authentication->setIdentity().
 func (a Auth[I]) SignIn(w http.ResponseWriter, id int64) {
-	payload := strconv.FormatInt(id, 10) + "|" + strconv.FormatInt(time.Now().Unix(), 10)
-	value := base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + a.sign(payload)
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	if err := a.session().Write(w, id); err != nil {
+		log.Print(err)
+	}
 }
 
 // SignOut apaga a sessão, como $this->Authentication->logout().
 func (a Auth[I]) SignOut(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	a.session().Clear(w)
 }
 
-func (a Auth[I]) sign(payload string) string {
-	m := hmac.New(sha256.New, a.Key)
-	m.Write([]byte(payload))
-	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
-}
-
-func (a Auth[I]) read(r *http.Request) (int64, bool) {
-	c, err := r.Cookie(sessionCookie)
-	if err != nil || len(a.Key) == 0 {
-		return 0, false
-	}
-	encoded, signature, found := strings.Cut(c.Value, ".")
-	raw, err := base64.RawURLEncoding.DecodeString(encoded)
-	if !found || err != nil || !hmac.Equal([]byte(signature), []byte(a.sign(string(raw)))) {
-		return 0, false
-	}
-	idText, issuedText, _ := strings.Cut(string(raw), "|")
-	id, err1 := strconv.ParseInt(idText, 10, 64)
-	issued, err2 := strconv.ParseInt(issuedText, 10, 64)
-	maxAge := a.MaxAge
-	if maxAge == 0 {
-		maxAge = 8 * time.Hour
-	}
-	if err1 != nil || err2 != nil || time.Since(time.Unix(issued, 0)) > maxAge {
-		return 0, false
-	}
-	return id, true
+func (a Auth[I]) session() Session[int64] {
+	return Session[int64]{Name: sessionCookie, Key: a.Key, MaxAge: a.MaxAge, Secure: a.Secure}
 }
 
 // SafeRedirect aceita só caminhos locais em ?redirect=, como o getLoginRedirect()
