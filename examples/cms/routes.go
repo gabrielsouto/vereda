@@ -6,8 +6,10 @@ import (
 	"embed"
 	"html/template"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/gabrielsouto/vereda/examples/cms/controller"
@@ -35,6 +37,10 @@ var sessionKey = func() []byte {
 }()
 
 func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
+	return routesWithDiagnostics(db, dialect, os.Getenv("VEREDA_HTTP_DIAGNOSTICS") == "1", slog.Default())
+}
+
+func routesWithDiagnostics(db orm.Queryer, dialect orm.Dialect, diagnostics bool, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	named := web.NewRouter(mux)
 	views := mustViews(template.FuncMap{
@@ -162,8 +168,12 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	public := http.NewServeMux()
 	registerJournal(public)
 	registerHTTPPolicies(public, authn)
+	if diagnostics {
+		registerDiagnostics(public, views)
+	}
 	public.Handle("/", csrf.Middleware(authn.Middleware(mux)))
-	return http.NewCrossOriginProtection().Handler(public)
+	errors := web.ErrorHandler{Views: views, Logger: logger}
+	return cmsSecurity.Middleware(errors.Middleware(http.NewCrossOriginProtection().Handler(public)))
 }
 
 // articleForm é a tela de formulário de artigos, usada na criação e na edição.

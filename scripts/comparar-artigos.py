@@ -8,6 +8,7 @@ from html.parser import HTMLParser
 from http.cookiejar import CookieJar
 from hashlib import sha256
 import json
+from pathlib import Path
 import re
 import subprocess
 from threading import Barrier
@@ -410,6 +411,76 @@ def comparar_politicas_http(portas):
                 if (response.get("Access-Control-Allow-Origin") == allowed) != (scope == "intake"):
                     raise SystemExit(f"{name}: cabeçalho CORS vazou ou faltou em {scope}")
     print("Go e CakePHP: upload com limites, revogação da sessão e CORS e cotas por escopo conferidos.")
+
+
+def comparar_diagnosticos(portas, log_paths):
+    policy = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    expected_headers = {
+        "Content-Security-Policy": policy, "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
+    }
+    for name, port in portas:
+        ids = set()
+        errors = []
+        browser = Navegador(port)
+
+        def request(path, accept, method="GET", extra=None):
+            url = f"http://127.0.0.1:{port}/diagnostics/{path}"
+            req = Request(url, method=method, headers={"Accept": accept, **(extra or {})})
+            try:
+                response = browser.abrir(req, timeout=15)
+            except HTTPError as error:
+                response = error
+            with response:
+                request_id = response.headers.get("X-Request-ID")
+                if not request_id or not re.fullmatch(r"[A-Za-z0-9]{24,64}", request_id) or request_id in ids:
+                    raise SystemExit(f"{name}: identificador ausente ou repetido em {path}")
+                ids.add(request_id)
+                for key, value in expected_headers.items():
+                    actual = response.headers.get(key)
+                    if key == "X-Frame-Options" and actual:
+                        actual = actual.upper()
+                    if actual != value:
+                        raise SystemExit(f"{name}: {key} inesperado em {path}: {response.headers}")
+                return response.status, response.headers, response.read().decode("utf-8"), request_id
+
+        status, _, body, _ = request("ok", "text/html")
+        if status != 200 or "<h1>Diagnóstico HTTP</h1>" not in body:
+            raise SystemExit(f"{name}: diagnóstico normal: HTTP {status} {body[:500]}")
+        for path, code, message in [
+            ("domain", 409, "A revisão já foi encerrada."),
+            ("panic", 500, "Erro interno"),
+        ]:
+            for accept in ("application/json", "text/html"):
+                status, headers, body, request_id = request(path, accept)
+                if status != code or headers.get_content_type() != accept or headers.get("Cache-Control") != "private, no-store":
+                    raise SystemExit(f"{name}: {path} em {accept}: HTTP {status} {headers} {body[:500]}")
+                if "estado interno" in body or "detalhe privado" in body:
+                    raise SystemExit(f"{name}: a resposta {path} expôs detalhes internos")
+                if accept == "application/json":
+                    if json.loads(body) != {"error": message}:
+                        raise SystemExit(f"{name}: erro JSON divergente em {path}: {body}")
+                elif f"<h1>{message}</h1>" not in body or request_id not in body:
+                    raise SystemExit(f"{name}: página do erro {path} não exibiu mensagem e referência")
+                errors.append((request_id, code, path))
+        status, headers, _, request_id = request("domain", "application/json;q=0.5, text/html;q=1.0")
+        if status != 409 or headers.get_content_type() != "text/html":
+            raise SystemExit(f"{name}: o erro não respeitou a preferência por HTML")
+        errors.append((request_id, status, "domain"))
+        status, headers, _, _ = request("secure?q=1%2B2", "text/html", extra={"X-Forwarded-Proto": "https"})
+        if status != 308 or headers.get("Location") != "https://cms.example.org/diagnostics/secure?q=1%2B2" or headers.get("Strict-Transport-Security"):
+            raise SystemExit(f"{name}: redirecionamento HTTPS inesperado: HTTP {status} {headers}")
+        status, _, body, _ = request("secure", "application/json", "POST")
+        if status != 400 or json.loads(body) != {"error": "Use HTTPS"}:
+            raise SystemExit(f"{name}: POST em HTTP deveria ser recusado, retornou {status} {body[:500]}")
+
+        path = log_paths.get(name)
+        if path:
+            content = Path(path).read_text(encoding="utf-8", errors="replace")
+            for request_id, code, endpoint in errors:
+                if not any(request_id in line and f"status={code}" in line and f"/diagnostics/{endpoint}" in line for line in content.splitlines()):
+                    raise SystemExit(f"{name}: log não registrou {request_id} com status {code} na rota {endpoint}")
+    print("Go e CakePHP: CSP, cabeçalhos, HTTPS e erros HTML/JSON correlacionados conferidos.")
 
 
 class Tokens(HTMLParser):
@@ -1664,6 +1735,9 @@ parser.add_argument("--contato", action="store_true", help="Compara o formulári
 parser.add_argument("--reverse-routing", action="store_true", help="Compara URLs por nome e destino, host e extensão")
 parser.add_argument("--jornal", action="store_true", help="Compara callbacks do controller, páginas e resposta HTTP 304")
 parser.add_argument("--politicas-http", action="store_true", help="Compara upload, revogação de sessão, CORS e cotas")
+parser.add_argument("--diagnosticos-http", action="store_true", help="Compara cabeçalhos, HTTPS e renderização dos erros")
+parser.add_argument("--diagnosticos-log-go", help="Arquivo local do logger Go para conferir a correlação")
+parser.add_argument("--diagnosticos-log-cake", help="Arquivo local do logger CakePHP para conferir a correlação")
 parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
 parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver",
@@ -1785,6 +1859,8 @@ if args.jornal:
     comparar_jornal(portas)
 if args.politicas_http:
     comparar_politicas_http(portas)
+if args.diagnosticos_http:
+    comparar_diagnosticos(portas, {"Go": args.diagnosticos_log_go, "CakePHP": args.diagnosticos_log_cake})
 
 if args.html and not args.vazia:
     comparar_html(portas)

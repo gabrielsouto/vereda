@@ -48,7 +48,7 @@ func (a Auth[I]) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, ok, err := a.readSession(r)
 		if err != nil {
-			log.Print(err)
+			reportHTTPError(w, http.StatusInternalServerError, err)
 			http.Error(w, "Erro interno", http.StatusInternalServerError)
 			return
 		}
@@ -63,7 +63,7 @@ func (a Auth[I]) Middleware(next http.Handler) http.Handler {
 				r = r.WithContext(ctx)
 			case !errors.Is(err, sql.ErrNoRows):
 				// Banco fora do ar não é o mesmo que sessão vencida: responde 500.
-				log.Print(err)
+				reportHTTPError(w, http.StatusInternalServerError, err)
 				http.Error(w, "Erro interno", http.StatusInternalServerError)
 				return
 			}

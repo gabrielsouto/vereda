@@ -14,7 +14,7 @@ Use o [roteiro de 38 entregas](roteiro-vereda.md) para acompanhar a ordem, os cr
 | `Cake\Controller` | [Actions tipadas](../web/json.go), paginação, Flash e [componentes, callbacks, páginas genéricas e cache condicional](#componentes-e-revalidação-nas-páginas-do-jornal). | Ampliar os componentes conforme novos usos. |
 | `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários](../web/form.go), [Flash](../web/flash.go) e [upload, sessão no servidor, CORS e cotas por escopo](#uploads-sessões-e-políticas-por-escopo). | Cliente HTTP com opções reutilizáveis. |
 | `Cake\View` | [Templates com layout](../view/view.go), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | Elements, Cells, temas, blocos extensíveis, helpers de HTML/URL/ativos, Breadcrumbs, formatos e views XML. |
-| `Cake\Error` | [Respostas de erro](../web/json.go) e telas de erro no CMS. | Tratamento integrado de erros e panics com logging, renderizadores configuráveis e relatórios da aplicação. |
+| `Cake\Error` | [Erros de domínio e panics correlacionados](#csp-https-e-erros-correlacionados) com renderização HTML ou JSON e registro no logger da aplicação. | Expandir os renderizadores conforme novos usos. |
 | `Cake\Network` | `net`, `net/tls` e `net/http` oferecem as operações básicas de socket e transporte. | Demonstrar timeout, TLS e falhas de conexão em um cliente reutilizável. |
 | `Cake\Core` | [Composição explícita da aplicação](../examples/cms/routes.go) e parâmetros de ambiente. A estrutura do CMS segue as convenções de controller e model. | Configuração em camadas, registro e inicialização de plugins, serviços, eventos da aplicação e retry configurável. |
 | `Cake\Container` | [Registro tipado, aliases, fábricas, escopos e substituição](#localizador-de-tables-e-serviços-no-catálogo). | Integração com configuração, bootstrap e plugins. |
@@ -631,3 +631,28 @@ $this->request->getSession()->destroy();
 O middleware Go limita o corpo durante a leitura, confere quantidade e tamanho e remove os temporários ao sair, inclusive quando o arquivo excede a cota. O PHP recebe os arquivos já processados pelo servidor e aplica os limites da rota antes de lê-los. A sessão Go em memória vence 8 horas após o login e o identificador muda a cada autenticação. A referência usa a sessão nativa do PHP. As cotas do Go ficam em memória por processo e as da referência usam um arquivo bloqueado por base e escopo. Um preflight permitido recebe 204 sem consumir cota e pedidos excedentes recebem 429 com `Retry-After`. [Upload Go](../web/uploads.go) · [Sessão Go](../web/server_session.go) · [CORS Go](../web/cors.go) · [Cotas Go](../web/rate_limit.go) · [Rotas do CMS](../examples/cms/routes_http_policies.go) · [HTTP no CakePHP](https://book.cakephp.org/5.x/controllers/request-response.html) · [Sessões do CakePHP](https://book.cakephp.org/5.x/development/sessions.html)
 
 `python scripts/comparar-artigos.py --politicas-http --jornal --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e MySQL 8.4.13. A comparação conferiu o recibo, os limites de arquivo e corpo (413), o arquivo ausente (422), a revogação usando novamente o cookie antigo e os preflights e cotas de cada escopo. Os testes Go verificaram o temporário enquanto o handler lia o arquivo e sua remoção após sucesso ou recusa, além da expiração da sessão e da renovação da janela da cota. [Testes do framework](../web/http_policies_test.go) · [Teste do CMS](../examples/cms/http_policies_test.go) · [Comparador](../scripts/comparar-artigos.py)
+
+## CSP, HTTPS e erros correlacionados
+
+O CMS aplica `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin` e a política CSP declarada em `cmsSecurity`. `web.SecurityHeaders` também admite CSP em modo de relatório. O middleware `web.HTTPS` redireciona GET para o host canônico configurado, conserva caminho e query, e emite HSTS em TLS ou quando um proxy explicitamente confiável confirma HTTPS.
+
+```go
+errors := web.ErrorHandler{Views: views, Logger: slog.Default()}
+handler := security.Middleware(errors.Middleware(mux))
+return web.HTTPError{
+    Status: http.StatusConflict, Message: "A revisão já foi encerrada.",
+    Cause: errRevisionClosed,
+}
+```
+
+```php
+$security = (new SecurityHeadersMiddleware())->noSniff()
+    ->setXFrameOptions(SecurityHeadersMiddleware::DENY)->setReferrerPolicy('same-origin');
+$https = new HttpsEnforcerMiddleware([
+    'disableOnDebug' => false, 'statusCode' => 308, 'hsts' => ['maxAge' => 86400],
+]);
+```
+
+Para exercitar as políticas de laboratório, configure `VEREDA_HTTP_DIAGNOSTICS=1` nos dois processos. `/diagnostics/domain` retorna 409 com a mensagem pública. `/diagnostics/panic` retorna 500 com a mensagem genérica. O cabeçalho `Accept` seleciona HTML ou JSON e `X-Request-ID` permite encontrar o erro e seus detalhes no log. Um panic depois que a resposta começou é registrado e encerra a conexão em curso. `GET /diagnostics/secure?q=1%2B2` redireciona para o host fictício `cms.example.org`. [Cabeçalhos Go](../web/security_headers.go) · [Renderer e logger Go](../web/error_handler.go) · [Exemplo Go](../examples/cms/routes_diagnostics.go) · [Middleware CakePHP](../reference/cakephp/src/Middleware/CorrelatedErrorMiddleware.php) · [HTTPS no CakePHP](https://book.cakephp.org/5.x/security/https-enforcer.html) · [Erros no CakePHP](https://book.cakephp.org/5.x/development/errors.html)
+
+`python scripts/comparar-artigos.py --diagnosticos-http --diagnosticos-log-go <stderr-go> --diagnosticos-log-cake <logs/error.log> --jornal --detalhe --banco <dialeto> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e MySQL 8.4.13. O comparador verificou 409 e 500 em HTML e JSON, a preferência de `Accept`, a correlação nos arquivos de log e o redirecionamento 308 ao host canônico. A comparação rodou sobre HTTP local. Um teste Go estabeleceu uma conexão TLS real e verificou HSTS. Outros testes cobriram proxy confiável e panic depois do primeiro byte da resposta. [Testes de erros](../web/error_handler_test.go) · [Testes de HTTPS](../web/security_headers_test.go) · [Teste HTTP do CMS](../examples/cms/diagnostics_test.go) · [Comparador](../scripts/comparar-artigos.py)

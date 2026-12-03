@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"net/url"
 
@@ -103,37 +102,43 @@ func decodeJSON[In, Out any](action func(context.Context, In) (Out, error)) func
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any, err error) {
+	var invalid validation.Errors
+	if errors.As(err, &invalid) {
+		reportHTTPError(w, http.StatusUnprocessableEntity, err)
+		body, _ := json.Marshal(map[string]validation.Errors{"errors": invalid})
+		errorHeaders(w)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		w.Write(body)
+		return
+	}
 	var body []byte
 	if err == nil {
 		body, err = json.Marshal(value)
 	}
-	var invalid validation.Errors
-	if errors.As(err, &invalid) {
-		body, err = json.Marshal(map[string]validation.Errors{"errors": invalid})
-		status = http.StatusUnprocessableEntity
+	if err != nil {
+		page := describeError(err)
+		reportHTTPError(w, page.Status, err)
+		writeJSONFailure(w, page)
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	switch {
-	case err == nil:
-	case errors.Is(err, ErrNotFound):
-		status = http.StatusNotFound
-		body = []byte(`{"error":"Recurso não encontrado"}`)
-	case errors.Is(err, ErrBadRequest):
-		status = http.StatusBadRequest
-		body = []byte(`{"error":"JSON inválido"}`)
-	case errors.Is(err, ErrConflict):
-		status = http.StatusConflict
-		body = []byte(`{"error":"Conflito com os registros existentes"}`)
-	case errors.Is(err, ErrForbidden):
-		status = http.StatusForbidden
-		body = []byte(`{"error":"Acesso negado"}`)
-	default:
-		log.Print(err)
-		w.Header().Del("Location")
-		status = http.StatusInternalServerError
-		body = []byte(`{"error":"Erro interno"}`)
-	}
 	w.WriteHeader(status)
+	w.Write(body)
+}
+
+func errorHeaders(w http.ResponseWriter) {
+	for _, name := range []string{"Location", "Content-Length", "Content-Encoding", "Content-Range", "ETag", "Last-Modified"} {
+		w.Header().Del(name)
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+}
+
+func writeJSONFailure(w http.ResponseWriter, page errorPage) {
+	errorHeaders(w)
+	body, _ := json.Marshal(map[string]string{"error": page.Message})
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(page.Status)
 	w.Write(body)
 }
 
@@ -146,18 +151,32 @@ func HTML(w http.ResponseWriter, r *http.Request, v *view.View, template string,
 // writeHTML renderiza a página com as mensagens Flash pendentes da requisição
 // anterior e as desta resposta.
 func writeHTML(w http.ResponseWriter, r *http.Request, v *view.View, template string, value any, err error, flashes ...view.Flash) {
-	status := http.StatusOK
-	switch {
-	case err == nil:
-	case errors.Is(err, ErrNotFound):
-		status, template, value = http.StatusNotFound, "Error/not_found", nil
-	case errors.Is(err, ErrForbidden):
-		status, template, value = http.StatusForbidden, "Error/forbidden", nil
-	default:
-		log.Print(err)
-		status, template, value = http.StatusInternalServerError, "Error/error500", nil
+	if err != nil {
+		page := describeError(err)
+		reportHTTPError(w, page.Status, err)
+		writeHTMLFailure(w, r, v, page, flashes)
+		return
 	}
-	renderHTML(w, r, v, template, value, status, flashes...)
+	renderHTML(w, r, v, template, value, http.StatusOK, flashes...)
+}
+
+func writeHTMLFailure(w http.ResponseWriter, r *http.Request, v *view.View, page errorPage, flashes []view.Flash) {
+	errorHeaders(w)
+	page.RequestID = w.Header().Get("X-Request-ID")
+	template := "Error/http_error"
+	switch {
+	case page.Status == http.StatusNotFound && page.Message == "Recurso não encontrado":
+		template = "Error/not_found"
+	case page.Status == http.StatusForbidden && page.Message == "Acesso negado":
+		template = "Error/forbidden"
+	case page.Status >= 500:
+		template = "Error/error500"
+	}
+	if v == nil || !v.Has(template) {
+		http.Error(w, page.Message, page.Status)
+		return
+	}
+	renderHTML(w, r, v, template, page, page.Status, flashes...)
 }
 
 func renderHTML(w http.ResponseWriter, r *http.Request, v *view.View, template string, value any, status int, flashes ...view.Flash) {
@@ -165,7 +184,8 @@ func renderHTML(w http.ResponseWriter, r *http.Request, v *view.View, template s
 	// Renderiza antes de escrever, para uma falha do template virar 500 e não uma página pela metade.
 	var body bytes.Buffer
 	if err := v.Render(&body, r, template, value, flashes...); err != nil {
-		log.Print(err)
+		reportHTTPError(w, http.StatusInternalServerError, err)
+		errorHeaders(w)
 		http.Error(w, "Erro interno", http.StatusInternalServerError)
 		return
 	}

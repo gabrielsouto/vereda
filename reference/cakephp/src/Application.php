@@ -16,7 +16,9 @@ declare(strict_types=1);
  */
 namespace App;
 
+use App\Middleware\CorrelatedErrorMiddleware;
 use App\Middleware\HostHeaderMiddleware;
+use App\Middleware\RequestDiagnosticsMiddleware;
 use Authentication\AuthenticationService;
 use Authentication\AuthenticationServiceInterface;
 use Authentication\AuthenticationServiceProviderInterface;
@@ -29,11 +31,11 @@ use Authorization\Policy\OrmResolver;
 use Cake\Core\Configure;
 use Cake\Core\ContainerInterface;
 use Cake\Datasource\FactoryLocator;
-use Cake\Error\Middleware\ErrorHandlerMiddleware;
 use Cake\Event\EventManagerInterface;
 use Cake\Http\BaseApplication;
 use Cake\Http\Middleware\BodyParserMiddleware;
 use Cake\Http\Middleware\CsrfProtectionMiddleware;
+use Cake\Http\Middleware\SecurityHeadersMiddleware;
 use Cake\Http\MiddlewareQueue;
 use Cake\ORM\Locator\TableLocator;
 use Cake\Routing\Middleware\AssetMiddleware;
@@ -80,10 +82,14 @@ class Application extends BaseApplication implements
      */
     public function middleware(MiddlewareQueue $middlewareQueue): MiddlewareQueue
     {
+        $security = (new SecurityHeadersMiddleware())->noSniff()
+            ->setXFrameOptions(SecurityHeadersMiddleware::DENY)->setReferrerPolicy('same-origin');
         $middlewareQueue
+            ->add($security)
+            ->add(new RequestDiagnosticsMiddleware())
             // Catch any exceptions in the lower layers,
             // and make an error page/response
-            ->add(new ErrorHandlerMiddleware(Configure::read('Error'), $this))
+            ->add(new CorrelatedErrorMiddleware(Configure::read('Error'), $this))
 
             // Validate Host header to prevent Host Header Injection attacks.
             // In production, ensures App.fullBaseUrl is configured and validates

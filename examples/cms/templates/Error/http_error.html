@@ -1,0 +1,5 @@
+{{define "title"}}Não foi possível concluir a requisição{{end}}
+{{define "content"}}
+<h1>{{.Message}}</h1>
+{{if .RequestID}}<p>Referência da requisição <code>{{.RequestID}}</code></p>{{end}}
+{{end}}

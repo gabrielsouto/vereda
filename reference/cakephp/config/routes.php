@@ -3,11 +3,37 @@ declare(strict_types=1);
 
 use App\Middleware\IntakeCorsMiddleware;
 use App\Middleware\ServiceRateLimitMiddleware;
+use Cake\Http\Middleware\HttpsEnforcerMiddleware;
 use Cake\Routing\Route\DashedRoute;
 use Cake\Routing\RouteBuilder;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 
 return function (RouteBuilder $routes): void {
     $routes->setRouteClass(DashedRoute::class);
+    if (env('VEREDA_HTTP_DIAGNOSTICS') === '1') {
+        $routes->scope('/diagnostics', function (RouteBuilder $diagnostics): void {
+            $enforcer = new HttpsEnforcerMiddleware([
+                'disableOnDebug' => false,
+                'statusCode' => 308,
+                'hsts' => ['maxAge' => 86400],
+            ]);
+            $diagnostics->registerMiddleware('diagnosticsHttps', static function (
+                ServerRequestInterface $request,
+                RequestHandlerInterface $handler,
+            ) use ($enforcer): ResponseInterface {
+                $uri = $request->getUri()->withHost('cms.example.org')->withPort(null);
+
+                return $enforcer->process($request->withUri($uri, true), $handler);
+            });
+            $diagnostics->scope('/secure', function (RouteBuilder $secure): void {
+                $secure->applyMiddleware('diagnosticsHttps');
+                $secure->connect('', 'Diagnostics::secure')->setMethods(['GET', 'POST']);
+            });
+            $diagnostics->get('/{scenario}', 'Diagnostics::index')->setPass(['scenario']);
+        });
+    }
     $routes->scope('/service', function (RouteBuilder $service): void {
         $service->registerMiddleware('intakeCors', new IntakeCorsMiddleware());
         $service->registerMiddleware('intakeRate', new ServiceRateLimitMiddleware('intake', 2));

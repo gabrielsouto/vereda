@@ -2,4 +2,5 @@
 {{define "content"}}
 <h1>Erro interno</h1>
 <p>Não foi possível concluir a requisição.</p>
+{{with .}}{{if .RequestID}}<p>Referência da requisição <code>{{.RequestID}}</code></p>{{end}}{{end}}
 {{end}}
