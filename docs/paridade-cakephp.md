@@ -47,7 +47,7 @@ O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-e
 | `Cake\Mailer` | SMTP e composição de mensagens podem ser construídos com bibliotecas Go. | Mensagens multipart, templates, anexos, transportes e testes de envio. |
 | `Cake\Console` | `flag` no [comando do Bake](../examples/cms/cmd/bake/main.go). | Descoberta e registro de comandos, argumentos, execução encadeada, interação, ajuda e completion. |
 | `Cake\Command` | Bake e seed entram como comandos nas aplicações. | Inspeção de rotas, administração de cache e manutenção como schema cache, i18n e scaffolding de comandos. |
-| `Cake\TestSuite` | `testing`, `httptest`, [fixtures SQLite](../examples/cms/data/data.go) e [comparação HTTP](../scripts/comparar-artigos.py). | Helpers de integração e fixtures reutilizáveis, isolamento por transação e verificação de eventos, logs e e-mails. |
+| `Cake\TestSuite` | [Helpers HTTP, fixtures transacionais, captura de eventos, logs e e-mails](#suíte-de-integração-reutilizável) e [comparação HTTP](../scripts/comparar-artigos.py). | Testes de console acompanham a implementação do console. |
 
 ## Projetos oficiais do ecossistema
 
@@ -848,3 +848,39 @@ python scripts/comparar-artigos.py --plugin-catalogo --catalogo --utilitarios --
 Para comparar com o rótulo sobrescrito, exporte `VEREDA_CATALOG_LABEL` ao iniciar cada servidor e passe o mesmo valor em `--rotulo-plugin`.
 
 `comparar-artigos.py --plugin-catalogo --catalogo --utilitarios --html --detalhe` passou no SQL Server 2025 (17.0.5065.9) com o rótulo do CMS e no MySQL 8.4.13 com o rótulo do ambiente. A comparação fez duas requisições seguidas por servidor e verificou a ordem das fases, duas tentativas e os títulos. Testes Go verificaram configuração inválida, inicialização duplicada e concorrente, falha de bootstrap, interrupção, limite e cancelamento. No PHP, uma verificação direta conferiu a recusa de repetir o bootstrap e a propagação do erro com uma tentativa. `go test -count=1` e `go vet` passaram nos três módulos. [Plugin Go](../examples/cms/routes_plugin_catalog.go) · [Plugin CakePHP](../reference/cakephp/src/Plugin/CatalogPlugin.php) · [Testes de inicialização](../app/app_test.go)
+
+## Suíte de integração reutilizável
+
+`testsuite.WithFixtures` prepara dados dentro de uma transação e entrega à aplicação a conexão do caso. O rollback acontece ao sair, inclusive depois de falha de preparação, falha de inicialização ou prazo esgotado. O CMS usa a mesma fixture em dois casos independentes e confere que a pauta volta ao título inicial em cada teste e desaparece após o rollback.
+
+```go
+err := testsuite.WithFixtures(t.Context(), db, []testsuite.Fixture{suiteArticle},
+    func(ctx context.Context, conn orm.Queryer) error {
+        browser := testsuite.NewBrowser(t, routes(conn, orm.SQLite))
+        // Faça login e consulte a rota com os cookies que o servidor devolveu.
+        return nil
+    })
+```
+
+O navegador de teste mantém um conjunto de cookies próprio, preserva as respostas de redirecionamento para asserção e usa o prazo da requisição. `Watch` registra uma projeção dos eventos do bus. `Logs` fornece um logger `slog` com captura estruturada e `Mailbox[T]` recebe mensagens em memória. O teste de pós-commit usa outro banco SQLite descartável, sem a transação externa da fixture, e confirma que o listener consegue ler o registro já persistido. A referência CakePHP 5.4.5 usa `IntegrationTestTrait`, `TransactionStrategy`, `EventList`, `LogTestTrait` e `EmailTrait`. [Guia de testes do CakePHP](https://book.cakephp.org/5.x/development/testing.html)
+
+```powershell
+go test ./testsuite
+go -C examples/cms test -run '^TestSuite' .
+```
+
+Na cópia CakePHP preparada pelo README, use PHP com `pdo_sqlite`, PHPUnit 11.5 e as dependências de desenvolvimento do Composer. A partir da raiz do Vereda, aponte a suíte para o mesmo esquema e os mesmos dados fictícios do CMS Go.
+
+```powershell
+$cake = Join-Path $env:LOCALAPPDATA 'Vereda/cake-cms'
+$env:VEREDA_CMS_FIXTURES = (Resolve-Path examples/cms/data).Path
+composer --working-dir="$cake" install --no-scripts
+Copy-Item reference/cakephp/tests/* "$cake/tests" -Recurse -Force
+Push-Location $cake
+php vendor/bin/phpunit --no-configuration --bootstrap tests/bootstrap-suite.php tests/TestCase/Integration
+Pop-Location
+```
+
+[Helpers Go](../testsuite) · [Testes de integração Go](../examples/cms/integration_suite_test.go) · [Testes de integração CakePHP](../reference/cakephp/tests/TestCase/Integration)
+
+As suítes nativas passaram em SQLite. O PHPUnit 11.5.58 executou 3 testes e 26 asserções. A suíte Go conferiu também rollback após erro de fixture e de inicialização, prazo da transação e da requisição e isolamento de cookies. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. A regressão HTTP `comparar-artigos.py --eventos --acesso --plugin-catalogo --html --detalhe --base-teste <base>` passou no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13 com CakePHP 5.4.5. Essa execução conferiu sessão, login, publicação, rollback e pós-commit em bases fictícias.
