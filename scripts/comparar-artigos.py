@@ -2077,6 +2077,150 @@ def comparar_escrita(portas):
             print(f"Artigos de teste removidos: {', '.join(criados)}.")
 
 
+def sql_laboratorio(banco, sql, base=""):
+    """Executa SQL como administrador no contêiner do laboratório."""
+    if banco == "sqlserver":
+        comando = ["docker", "exec", "-i", "vereda-sqlserver-1", "sh", "-c",
+                   "export SQLCMDPASSWORD=$MSSQL_SA_PASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -h -1 -W"
+                   + (f" -d {base}" if base else "")]
+    else:
+        comando = ["docker", "exec", "-i", "vereda-mysql-1", "sh", "-c",
+                   "export MYSQL_PWD=$MYSQL_ROOT_PASSWORD; exec mysql -uroot -h127.0.0.1 -N -B " + base]
+    resultado = subprocess.run(comando, input=sql, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if resultado.returncode != 0:
+        raise SystemExit(f"SQL de laboratório falhou ({banco}): {resultado.stdout}\n{resultado.stderr}")
+    return resultado.stdout
+
+
+def comparar_migracoes(go_binary, cake_root, php, php_args, banco, base_teste):
+    """Aplica as mesmas versões com o runner Go e com o plugin Migrations do Cake,
+    cada um em uma base vazia nova, e compara o esquema lido pela introspecção Go."""
+    import os
+    cake_root = Path(cake_root).resolve()
+    sufixo = uuid4().hex[:12]
+    bases = {"Go": f"vereda_migracao_{sufixo}_go", "CakePHP": f"vereda_migracao_{sufixo}_cake"}
+    variaveis = ["CMS_SQLSERVER_DSN"] if banco == "sqlserver" else ["CMS_MYSQL_DSN", "CMS_MYSQL_URL"]
+    if any(base_teste not in os.environ.get(v, "") for v in variaveis):
+        raise SystemExit(f"As conexões de {banco} não apontam para {base_teste}; rode o script do banco antes.")
+
+    def ambiente(base):
+        env = {k: v for k, v in os.environ.items() if k not in ("CMS_SQLSERVER_DSN", "CMS_MYSQL_DSN", "CMS_MYSQL_URL")}
+        for v in variaveis:
+            env[v] = os.environ[v].replace(base_teste, base)
+        return env
+
+    for base in bases.values():
+        if banco == "sqlserver":
+            sql_laboratorio(banco, f"CREATE DATABASE {base};\nGO\nUSE {base};\nCREATE USER vereda_app FOR LOGIN vereda_app;\n"
+                                   "ALTER ROLE db_owner ADD MEMBER vereda_app;\nGO\n")
+        else:
+            sql_laboratorio(banco, f"CREATE DATABASE {base} CHARACTER SET utf8mb4;\nGRANT ALL ON {base}.* TO 'vereda_app'@'%';\n")
+
+    def executar(nome, *args, sucesso=True):
+        if nome == "Go":
+            comando, cwd = [str(Path(go_binary).resolve()), *args], None
+        else:
+            comando, cwd = [php, *php_args, "bin/cake.php", "migrations", *args], cake_root
+        resultado = subprocess.run(comando, cwd=cwd, env=ambiente(bases[nome]), capture_output=True,
+                                   text=True, encoding="utf-8", timeout=120)
+        if (resultado.returncode == 0) != sucesso:
+            raise SystemExit(f"{nome} {args!r}: saída {resultado.returncode}\n{resultado.stdout}\n{resultado.stderr}")
+        return resultado.stdout + resultado.stderr
+
+    def esquema(nome, tabela):
+        resultado = subprocess.run([str(Path(go_binary).resolve()), "inspect", tabela], env=ambiente(bases[nome]),
+                                   capture_output=True, text=True, encoding="utf-8", timeout=60)
+        if resultado.returncode != 0:
+            return None
+        tabela = json.loads(resultado.stdout)
+        if tabela["name"] == "notes":
+            # A versão 1 das notas usa UNIQUE na coluna, com nome escolhido pelo banco.
+            tabela["indexes"] = [{**i, "name": "*"} for i in tabela["indexes"]]
+        return tabela
+
+    def estado(nome):
+        if nome == "Go":
+            linhas = [linha.split("\t") for linha in executar("Go", "status").splitlines()]
+            return {int(v): s for v, s, _ in linhas}
+        saida = executar("CakePHP", "status", "--format", "json")
+        saida = saida[saida.index("["):saida.rindex("]") + 1]
+        return {int(m["id"]) % 10: "aplicada" if m["status"] == "up" else "pendente" for m in json.loads(saida)}
+
+    def conferir(rotulo, versoes):
+        tabelas = {}
+        for nome in bases:
+            obtido = {t: esquema(nome, t) for t in ("notes", "shelves", "volumes")}
+            if estado(nome) != versoes:
+                raise SystemExit(f"{nome} ({rotulo}): histórico {estado(nome)}, esperava {versoes}")
+            tabelas[nome] = obtido
+        if tabelas["Go"] != tabelas["CakePHP"]:
+            raise SystemExit(f"Esquemas divergentes ({rotulo}):\nGo: {json.dumps(tabelas['Go'], indent=1)}\n"
+                             f"CakePHP: {json.dumps(tabelas['CakePHP'], indent=1)}")
+        print(f"{banco}, {rotulo}: Go e CakePHP com o mesmo esquema e histórico {versoes}.")
+        return tabelas["Go"]
+
+    aplicadas = {v: "aplicada" for v in range(1, 5)}
+    try:
+        executar("Go", "up")
+        executar("CakePHP", "migrate")
+        completo = conferir("após migrar", aplicadas)
+        volumes = completo["volumes"]
+        tipos = {c["name"]: c["type"] for c in volumes["columns"]}
+        if tipos != {"id": "integer", "shelf_id": "integer", "title": "string", "price": "decimal",
+                     "available": "boolean", "acquired_on": "date", "summary": "text"} \
+                or [i["name"] for i in volumes["indexes"]] != ["volumes_price_idx", "volumes_shelf_idx", "volumes_shelf_title_unique"] \
+                or volumes["foreign_keys"][0]["on_delete"] != "CASCADE":
+            raise SystemExit(f"Introspecção inesperada de volumes: {volumes}")
+
+        executar("Go", "down")
+        executar("CakePHP", "rollback")
+        anterior = conferir("após reverter a versão 4", {**aplicadas, 4: "pendente"})
+        for _ in range(3):
+            executar("Go", "down")
+        executar("CakePHP", "rollback", "-t", "0")
+        vazio = conferir("após reverter tudo", {v: "pendente" for v in range(1, 5)})
+        if any(vazio.values()):
+            raise SystemExit(f"Tabelas restaram após o rollback completo: {vazio}")
+
+        # Reversão sabotada: o índice da versão 4 some por fora das ferramentas,
+        # então o passo que o remove falha depois de o resumo ter sido removido.
+        executar("Go", "up")
+        executar("CakePHP", "migrate")
+        for nome, base in bases.items():
+            if banco == "sqlserver":
+                sql_laboratorio(banco, "DROP INDEX volumes_price_idx ON volumes;\nGO\n", base)
+            else:
+                sql_laboratorio(banco, "DROP INDEX volumes_price_idx ON volumes;\n", base)
+        saida_go = executar("Go", "down", sucesso=False)
+        executar("CakePHP", "rollback", sucesso=False)
+        resumo = {nome: any(c["name"] == "summary" for c in esquema(nome, "volumes")["columns"]) for nome in bases}
+        historico = {nome: estado(nome)[4] for nome in bases}
+        print(f"{banco}, rollback sabotado: Go '{saida_go.strip().splitlines()[-1]}'; "
+              f"resumo presente {resumo}; versão 4 {historico}.")
+        if banco == "sqlserver":
+            if historico["Go"] != "aplicada" or not resumo["Go"]:
+                raise SystemExit("SQL Server: a transação deveria manter a versão 4 aplicada e a coluna summary.")
+            sql_laboratorio(banco, "CREATE INDEX volumes_price_idx ON volumes (price);\nGO\n", bases["Go"])
+            executar("Go", "down")
+        else:
+            if historico["Go"] != "interrompida" or resumo["Go"]:
+                raise SystemExit("MySQL: o DDL confirmado deveria deixar a versão 4 interrompida, sem summary.")
+            executar("Go", "up", sucesso=False)
+            executar("Go", "resolve", "4", "--pending")
+        if esquema("Go", "volumes") != anterior["volumes"] or estado("Go") != {**aplicadas, 4: "pendente"}:
+            raise SystemExit(f"{banco}: o Go não voltou à versão 3 depois da intervenção.")
+        executar("Go", "up")
+        if esquema("Go", "volumes") != completo["volumes"]:
+            raise SystemExit(f"{banco}: reaplicar a versão 4 não recompôs o esquema.")
+        print(f"{banco}: depois da intervenção, o Go voltou à versão 3 e reaplicou a 4 com o mesmo esquema.")
+    finally:
+        for base in bases.values():
+            if banco == "sqlserver":
+                sql_laboratorio(banco, f"ALTER DATABASE {base} SET SINGLE_USER WITH ROLLBACK IMMEDIATE;\nDROP DATABASE {base};\nGO\n")
+            else:
+                sql_laboratorio(banco, f"DROP DATABASE {base};\n")
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--go", type=int, default=8081)
 parser.add_argument("--cake", type=int, default=8765)
@@ -2121,6 +2265,8 @@ parser.add_argument("--console-cake", help="Pasta da aplicação de referência 
 parser.add_argument("--console-php", default="php", help="Executável PHP para o console CakePHP")
 parser.add_argument("--console-php-arg", action="append", default=[], help="Argumento adicional do PHP, antes do script")
 parser.add_argument("--composer", default="composer", help="Composer usado pelo bake plugin do CakePHP")
+parser.add_argument("--migracoes", action="store_true", help="Compara migrations, introspecção e rollback em bases vazias novas (sem HTTP)")
+parser.add_argument("--migracoes-go", help="Executável do comando migrate do CMS")
 parser.add_argument("--bake-app", action="store_true", help="Compara bake de projeto, comando, template local e regeneração (sem HTTP)")
 parser.add_argument("--rotulo-plugin", default="Catálogo do CMS", help="Rótulo esperado no plugin do catálogo")
 parser.add_argument("--politicas-http", action="store_true", help="Compara upload, revogação de sessão, CORS e cotas")
@@ -2153,6 +2299,13 @@ if not args.vazia:
         (30, "Notas de campo", 7, "lia@example.org"),
     ]:
         esperado.append({"id": artigo, "title": titulo, "user_id": autor, "user": {"id": autor, "email": email}})
+
+if args.migracoes:
+    if not args.migracoes_go or not args.console_cake or not args.base_teste:
+        parser.error("--migracoes exige --migracoes-go, --console-cake e --base-teste")
+    comparar_migracoes(args.migracoes_go, args.console_cake, args.console_php, args.console_php_arg, args.banco, args.base_teste)
+    if not (args.bake_app or args.console):
+        raise SystemExit(0)
 
 if args.bake_app:
     if not args.console_cake:

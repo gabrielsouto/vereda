@@ -25,7 +25,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
 | --- | --- | --- |
-| `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações, chaves geradas e [SELECT com projeção tipada, joins e expressões agrupadas](../orm/select.go). A livraria demonstra [filtros e agregações SQL](#expressões-sql-no-relatório-de-preços), [consultas compostas](#consultas-compostas-no-relatório-de-movimentos) e [tipos exatos, chaves compostas e lotes](#tipos-chaves-compostas-e-lotes-de-tarifas). SQLite, SQL Server e MySQL estão nos exemplos. | Locking e ampliação do esquema e das migrations por dialeto. |
+| `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações, chaves geradas e [SELECT com projeção tipada, joins e expressões agrupadas](../orm/select.go). A livraria demonstra [filtros e agregações SQL](#expressões-sql-no-relatório-de-preços), [consultas compostas](#consultas-compostas-no-relatório-de-movimentos) e [tipos exatos, chaves compostas e lotes](#tipos-chaves-compostas-e-lotes-de-tarifas). SQLite, SQL Server e MySQL estão nos exemplos. | Locking por dialeto. |
 | `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados, [paginação](../orm/paginate.go) e [localização de repositórios](#localizador-de-tables-e-serviços-no-catálogo). | Result sets com transformação e cache de consultas. |
 | `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go), [Timestamp e CounterCache configuráveis](#timestamp-e-countercache-nas-notas-editoriais). A livraria cobre relações opcionais e autorreferentes e [grafos de associações](#leitura-e-gravação-do-grafo-de-pedido). O CMS demonstra finders, regras de gravação e [Tree por escopo](#tree-avançado-no-cms). | Eventos e result sets. |
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). [Validação composta](#validação-composta-de-artigos) com conjuntos nomeados, condições, regras reutilizáveis e campos aninhados. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Ampliar o catálogo de regras e mensagens conforme novos usos. |
@@ -59,8 +59,8 @@ O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-e
 | Chronos | `time` e [`calendar`](../calendar/calendar.go) cobrem fusos, início da semana e recorrência mensal com relógio injetável. O CakePHP da referência fixa `cakephp/chronos` 3.5.2. |
 | Debug Kit | Diagnóstico hoje por testes, logs e coleta do benchmark. Uma inspeção local de requests, consultas, cache e tempos está em aberto. |
 | Elasticsearch | Integração de pesquisa, mapeamento de documentos e atualização de índices estão em aberto. |
-| Migrations | [Runner reutilizável](../migrate/runner.go) com aplicação, status, histórico e rollback, verificado nos três bancos. |
-| Phinx | O runner Go executa comandos do driver declarados pela aplicação. A API de construção de esquemas permanece no inventário. |
+| Migrations | [Runner reutilizável](../migrate/runner.go) com aplicação, status, histórico, rollback e encerramento de versão interrompida. [Construção de esquemas e introspecção](#construção-de-esquemas-e-evolução-de-migrations) comparadas com o plugin nos três bancos. |
+| Phinx | O [pacote `schema`](../schema/schema.go) declara tabelas, colunas, índices e chaves e gera o DDL de cada dialeto, como o `Table` do Phinx usado pelo plugin. O runner também aceita comandos SQL declarados diretamente. |
 | Queue | Jobs, retries, atraso e acompanhamento de execução estão em aberto. |
 
 O guia lista individualmente os [projetos oficiais e seus manuais](https://book.cakephp.org/5.x/index.html).
@@ -142,14 +142,13 @@ No CMS, `SaveGraph` inclui `Timestamp`, gravação de tags e atualização de `u
 
 O [runner do Vereda](../migrate/runner.go) aplica versões pendentes em ordem, mostra o histórico e reverte a última versão. SQLite e SQL Server usam uma transação para o esquema e o histórico. No MySQL, DDL pode confirmar implicitamente. O runner mantém o bloqueio durante a execução e marca no histórico qualquer versão interrompida para que o estado parcial seja inspecionado antes do próximo comando.
 
-O exemplo de notas cria uma tabela com título único e adiciona uma descrição opcional. No CakePHP, `bin/cake migrations migrate`, `status` e `rollback` usam as [migrações equivalentes](../reference/cakephp/config/Migrations). No Vereda, em uma cópia do CMS, rode os comandos abaixo com um novo arquivo SQLite:
+O exemplo de notas cria uma tabela com título único e adiciona uma descrição opcional. As versões 3 e 4 do CMS usam a [API de esquemas](#construção-de-esquemas-e-evolução-de-migrations). No CakePHP, `bin/cake migrations migrate`, `status` e `rollback` usam as [migrações equivalentes](../reference/cakephp/config/Migrations). No Vereda, em uma cópia do CMS, rode os comandos abaixo com um novo arquivo SQLite:
 
 ```powershell
-go -C examples/cms run ./cmd/migrate up -sqlite notas.sqlite
-go -C examples/cms run ./cmd/migrate status -sqlite notas.sqlite
+go -C examples/cms run ./cmd/migrate up --sqlite notas.sqlite
+go -C examples/cms run ./cmd/migrate status --sqlite notas.sqlite
 go -C examples/cms run ./cmd/bake all notes --sqlite notas.sqlite
-go -C examples/cms run ./cmd/migrate down -sqlite notas.sqlite
-go -C examples/cms run ./cmd/migrate down -sqlite notas.sqlite
+go -C examples/cms run ./cmd/migrate down --sqlite notas.sqlite
 ```
 
 O Bake gera rotas, controller, Table, entidade, formulários e um teste HTTP. A Table usa `FieldRules`, os verificadores de persistência e `SaveGraph`. Para exercitar o CRUD no teste gerado do CMS, aplique `migrations.Notes` ao banco SQLite de `demoDB` antes de configurar as rotas. Para SQL Server e MySQL, configure a conexão da base vazia e os privilégios de DDL para o comando de migração.
@@ -949,3 +948,37 @@ A referência usa Bake 3.8.1 numa cópia da aplicação CakePHP 5.4.5 com vendor
 ```
 
 `comparar-artigos.py --bake-app` passou com CakePHP 5.4.5. Em Go, conferiu a pasta ocupada recusada, `go mod tidy`, `go vet` e `go test` no módulo gerado, `hello`, `report`, template local restrito ao comando novo, edição preservada sem opção e com `--update` e sobrescrita com `--force`. No CakePHP, conferiu `php -l` nos arquivos do plugin, o registro em `config/plugins.php`, o comando executável, o template local e as respostas `n` e `--force`. O teste Go `TestProjetoComandoTemplateLocalERegeneracao` repete o fluxo e verifica também a regravação, com `--update`, do teste que não foi editado. A comparação não depende do banco. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Gerador de projeto](../bake/project.go) · [Gravação e manifesto](../bake/write.go) · [Comandos do bake](../bake/cli.go) · [Testes](../bake/project_test.go)
+
+## Construção de esquemas e evolução de migrations
+
+O pacote [`schema`](../schema/schema.go) declara a tabela em Go e gera o DDL de cada banco, como o `$this->table()` do plugin Migrations. `Column` usa tipos abstratos (`Integer`, `BigInteger`, `String`, `Text`, `Boolean`, `Decimal`, `Date`, `DateTime`), e a tradução fica num só lugar. `Text` vira `NVARCHAR(MAX)` no SQL Server e `TEXT` no MySQL, e `Boolean` vira `BIT` e `TINYINT(1)`. `schema.ID()` é o `id` inteiro gerado pelo banco, o padrão do Cake. Nomes de índices e chaves estrangeiras são obrigatórios, para que a migração e a introspecção falem dos mesmos objetos nos três bancos.
+
+```go
+v4, err := schema.Migration(4, "indexar preço e acrescentar resumo", dialect,
+    schema.AddIndex("volumes", schema.Index{Name: "volumes_price_idx", Columns: []string{"price"}}),
+    schema.AddColumn("volumes", schema.Column{Name: "summary", Type: schema.Text, Null: true}),
+)
+```
+
+Cada operação sabe se desfazer. `schema.Migration` monta o `Up` na ordem declarada e o `Down` com os inversos em ordem contrária, como o `change()` do Cake. `DropTable`, `DropColumn` e `DropIndex` recebem a definição completa para poderem recriar o objeto no `Down`. O resultado é um `migrate.Migration` comum, então o runner, o histórico e o bloqueio continuam os mesmos. O SQLite recusa já na montagem o que não sabe fazer: acrescentar coluna `NOT NULL` sem padrão e alterar chave estrangeira fora do `CreateTable`.
+
+`schema.Inspect` lê a tabela no catálogo de cada banco (`pragma_*` no SQLite, `sys.*` no SQL Server, `information_schema` no MySQL) e devolve um `Table` igual ao declarado, como o `TableSchema` que o Cake lê pela `Collection`. Índices e chaves estrangeiras vêm em ordem de nome e a chave primária fica fora dos índices. O comando do CMS publica esse resultado em JSON:
+
+```powershell
+go -C examples/cms run ./cmd/migrate inspect volumes --sqlite notas.sqlite
+go -C examples/cms run ./cmd/migrate resolve 4 --pending
+.\scripts\validar-cms.ps1 -Migracoes
+```
+
+O [comando de migrations](../examples/cms/cmd/migrate/main.go) passou a usar o pacote `console`, com `up`, `down`, `status`, `inspect` e `resolve`. As [versões 3 e 4 do CMS](../examples/cms/migrations/shelves.go) criam estantes e volumes com tipos variados, índice simples e composto único, chave estrangeira com `ON DELETE CASCADE` e, depois, um índice de preço e uma coluna de texto. A referência declara as mesmas versões em [`CreateShelvesAndVolumes`](../reference/cakephp/config/Migrations/20260101000003_CreateShelvesAndVolumes.php) e [`IndexPriceAndAddSummary`](../reference/cakephp/config/Migrations/20260101000004_IndexPriceAndAddSummary.php), com `'id' => false` e o `id` explícito para fixar o tipo da chave.
+
+Quando a reversão falha no meio, o resultado depende do banco. SQLite e SQL Server executam a versão numa transação: o passo que já tinha rodado é desfeito e a versão continua aplicada. No MySQL, cada DDL é confirmado na hora. O runner marca a versão antes de começar, e uma falha a deixa `interrompida`. Enquanto houver versão interrompida, `up` e `down` são recusados. Depois de conferir o esquema, `resolve <versão> --applied` ou `--pending` encerra a versão, papel do `migrations mark_migrated` do Cake. `resolve` recusa versão que não está interrompida.
+
+`comparar-artigos.py --migracoes` passou com CakePHP 5.4.5 e cakephp/migrations 5.2.6 no SQL Server 2025 (17.0.5065.9, conexões de `vereda_teste_c61b9eeb5b7b`) e no MySQL 8.4.13 (`vereda_teste_43ac6b0b3bf0`). Para cada banco, criou duas bases vazias novas, uma para o runner Go e outra para o `bin/cake migrations`. Leu `notes`, `shelves` e `volumes` com a introspecção Go e exigiu esquemas idênticos e o mesmo histórico após migrar, após reverter a versão 4 e após reverter tudo. Também conferiu os tipos, os três índices e o `CASCADE` de `volumes`. Na reversão sabotada, o índice de preço foi removido por fora antes do `down`, e as duas ferramentas falharam:
+
+| Banco | Vereda | CakePHP |
+| --- | --- | --- |
+| SQL Server | Versão 4 aplicada e `summary` presente: a transação desfez o primeiro passo. | Versão 4 aplicada e `summary` presente. |
+| MySQL | Versão 4 `interrompida` e `summary` removida. `up` é recusado até `resolve 4 --pending`; depois, `up` recompõe o esquema completo. | Versão 4 aplicada e `summary` presente, porque o plugin tenta remover o índice antes da coluna. O histórico não registra a tentativa. |
+
+Nos dois bancos, o Go voltou exatamente ao esquema da versão 3 depois da intervenção e reaplicou a versão 4 com o mesmo resultado do Cake. As bases de migração são removidas no fim da comparação. Os testes Go com SQLite em memória repetem a declaração, a introspecção e a reversão, a falha transacional no meio do `Down` e o encerramento de versão interrompida. Testes sem banco conferem o DDL dos três dialetos e as declarações inválidas. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Pacote schema](../schema) · [Introspecção](../schema/inspect.go) · [Testes de DDL](../schema/schema_test.go) · [Testes com SQLite](../examples/cms/migrations/shelves_test.go) · [Migrations no CakePHP](https://book.cakephp.org/migrations/5/en/index.html)

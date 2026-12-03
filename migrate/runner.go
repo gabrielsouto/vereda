@@ -70,6 +70,35 @@ func (r Runner) Rollback(ctx context.Context) error {
 	return r.change(ctx, true)
 }
 
+// Resolve encerra uma versão interrompida no MySQL depois que o esquema foi
+// conferido, como o "migrations mark_migrated" do CakePHP: applied registra a
+// versão como aplicada; false a retira do histórico. Só a versão marcada como
+// interrompida pode ser resolvida.
+func (r Runner) Resolve(ctx context.Context, version int64, applied bool) error {
+	return r.run(ctx, func(db executor) error {
+		state, err := r.status(ctx, db)
+		if err != nil {
+			return err
+		}
+		for _, v := range state {
+			if v.Number != version {
+				continue
+			}
+			if !v.Dirty {
+				return fmt.Errorf("migrate: a versão %d não está interrompida", version)
+			}
+			where := " WHERE version_id = " + strconv.FormatInt(version, 10)
+			statement := "DELETE FROM " + ledger + where
+			if applied {
+				statement = "UPDATE " + ledger + " SET dirty = 0" + where
+			}
+			_, err := db.ExecContext(ctx, statement)
+			return err
+		}
+		return fmt.Errorf("migrate: versão %d não declarada", version)
+	})
+}
+
 func (r Runner) change(ctx context.Context, reverse bool) error {
 	return r.run(ctx, func(db executor) error {
 		state, err := r.status(ctx, db)

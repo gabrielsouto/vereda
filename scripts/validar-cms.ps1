@@ -4,6 +4,7 @@
 # servidores em portas livres e roda o comparador com os sinalizadores pedidos.
 #
 #   .\scripts\validar-cms.ps1 -Console
+#   .\scripts\validar-cms.ps1 -Migracoes
 #   .\scripts\validar-cms.ps1 -Comparar '--formatos','--html' -Bancos mysql
 #
 # O texto deste arquivo fica em ASCII porque o Windows PowerShell 5.1 le
@@ -17,6 +18,8 @@ param(
     [switch] $Console,
     # Compara o bake de projeto e comando, no primeiro banco (sem HTTP).
     [switch] $BakeApp,
+    # Compara migrations e introspeccao em bases vazias novas (sem HTTP).
+    [switch] $Migracoes,
     # Composer usado pelo bake plugin do CakePHP.
     [string] $Composer = 'D:/php/php8510/composer.phar',
     # Copia do esqueleto CakePHP 5.4.5 com vendor instalado.
@@ -47,6 +50,8 @@ $null = New-Item -ItemType Directory -Path $logs -Force
 # Sincroniza a referencia: o repositorio e a fonte; a copia so tem vendor e tmp.
 Copy-Item reference/cakephp/src/* (Join-Path $Cake 'src') -Recurse -Force
 Copy-Item reference/cakephp/config/*.php (Join-Path $Cake 'config') -Force
+$null = New-Item -ItemType Directory -Path (Join-Path $Cake 'config/Migrations') -Force
+Copy-Item reference/cakephp/config/Migrations/*.php (Join-Path $Cake 'config/Migrations') -Force
 Copy-Item reference/cakephp/templates/* (Join-Path $Cake 'templates') -Recurse -Force
 $null = New-Item -ItemType Directory -Path (Join-Path $Cake 'plugins') -Force
 Copy-Item reference/cakephp/plugins/* (Join-Path $Cake 'plugins') -Recurse -Force
@@ -58,6 +63,9 @@ $consoleGo = Join-Path $lab 'cms-console-validar.exe'
 go -C examples/cms build -o $servidor .
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 go -C examples/cms build -o $consoleGo ./cmd/cms
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$migrateGo = Join-Path $lab 'cms-migrate-validar.exe'
+go -C examples/cms build -o $migrateGo ./cmd/migrate
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 function Get-FreePort {
@@ -82,6 +90,11 @@ foreach ($banco in $Bancos) {
     if ($BakeApp -and $banco -eq $Bancos[0]) {
         $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
         python -u scripts/comparar-artigos.py --bake-app --console-cake $Cake --console-php $Php --composer $Composer @phpArgs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    if ($Migracoes) {
+        $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
+        python -u scripts/comparar-artigos.py --migracoes --migracoes-go $migrateGo --console-cake $Cake --console-php $Php --banco $banco --base-teste $base @phpArgs
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     if ($Console) {
