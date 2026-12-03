@@ -2129,6 +2129,107 @@ def comparar_cache(portas, go_binary, cake_root, php, php_args, pastas, duracao)
               f"resultado preservado no rollback e expiração em {duracao}s.")
 
 
+def comparar_mailer(go_binary, cake_root, php, php_args, smtp_lab):
+    """Os dois consoles enviam o resumo do catálogo ao mesmo servidor SMTP de
+    laboratório. As mensagens recebidas devem ter o mesmo envelope, os mesmos
+    cabeçalhos, texto, HTML e anexo; o destinatário recusado deve voltar como
+    erro do comando, sem entrega."""
+    import email
+    import html as html_mod
+    import os
+    import tempfile
+    from email import policy
+    pasta = Path(tempfile.mkdtemp(prefix="vereda-smtplab-"))
+    lab = subprocess.Popen([str(Path(smtp_lab).resolve()), "--addr", "127.0.0.1:0", "--dir", str(pasta), "--reject", "recusar"],
+                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    try:
+        pronto = lab.stdout.readline().strip()
+        if not pronto.startswith("listening "):
+            raise SystemExit(f"servidor SMTP de laboratório: {pronto!r}")
+        ambiente = {**os.environ, "CMS_SMTP_ADDR": pronto.split()[1]}
+        comandos = {
+            "Go": ([str(Path(go_binary).resolve())], None),
+            "CakePHP": ([php, *php_args, "bin/cake.php"], Path(cake_root).resolve()),
+        }
+
+        def rodar(nome, *args):
+            comando, cwd = comandos[nome]
+            return subprocess.run([*comando, "mail", "digest", *args], cwd=cwd, capture_output=True, text=True,
+                                  encoding="utf-8", timeout=60, env=ambiente)
+
+        def entregas():
+            return sorted(pasta.glob("*.eml"))
+
+        def estrutura(parte):
+            if parte.is_multipart():
+                return [parte.get_content_type(), [estrutura(p) for p in parte.iter_parts()]]
+            return parte.get_content_type()
+
+        def linhas(texto):
+            return [linha.rstrip() for linha in texto.replace("\r\n", "\n").strip().split("\n")]
+
+        def html_normal(texto):
+            return html_mod.unescape(re.sub(r">\s+<", "><", re.sub(r"\s+", " ", texto)).strip())
+
+        recebidas = {}
+        for nome in comandos:
+            antes = len(entregas())
+            resultado = rodar(nome, "lia@example.org", "--name", "Lia Souza", "--cc", "rui@example.org",
+                              "--bcc", "arquivo@example.org")
+            saida = [l for l in resultado.stdout.splitlines() if l.strip()]
+            if resultado.returncode != 0 or saida[-1:] != ["sent 3 recipient(s)"]:
+                raise SystemExit(f"{nome} mail digest: saída {resultado.returncode}\n{resultado.stdout}\n{resultado.stderr}")
+            novas = entregas()[antes:]
+            if len(novas) != 1:
+                raise SystemExit(f"{nome}: esperava uma entrega, recebi {len(novas)}")
+            bruto = novas[0].read_bytes()
+            envelope = json.loads(novas[0].with_suffix(".json").read_text(encoding="utf-8"))
+            mensagem = email.message_from_bytes(bruto, policy=policy.default)
+            texto = mensagem.get_body(("plain",))
+            corpo_html = mensagem.get_body(("html",))
+            anexos = [(a.get_filename(), a.get_content_type(), a.get_payload(decode=True)) for a in mensagem.iter_attachments()]
+            recebidas[nome] = {
+                "envelope": (envelope["from"], envelope["to"]),
+                "From": str(mensagem["From"]),
+                "To": str(mensagem["To"]),
+                "Cc": str(mensagem["Cc"]),
+                "Reply-To": str(mensagem["Reply-To"]),
+                "Subject": str(mensagem["Subject"]),
+                "X-Vereda-Digest": str(mensagem["X-Vereda-Digest"]),
+                "Bcc ausente": b"arquivo@example.org" not in bruto.split(b"\r\n\r\n", 1)[0],
+                "Message-ID e Date": bool(mensagem["Message-ID"]) and bool(mensagem["Date"]),
+                "estrutura": estrutura(mensagem),
+                "texto": linhas(texto.get_content()) if texto else None,
+                "html": html_normal(corpo_html.get_content()) if corpo_html else None,
+                "anexos": anexos,
+            }
+        go, cake = recebidas["Go"], recebidas["CakePHP"]
+        for chave in go:
+            if go[chave] != cake[chave]:
+                raise SystemExit(f"mailer: {chave} divergiu\nGo: {go[chave]!r}\nCakePHP: {cake[chave]!r}")
+        artigos = len(go["anexos"][0][2].decode("utf-8").strip().split("\n")) - 1 if go["anexos"] else -1
+        if (go["envelope"] != ("cms@example.org", ["lia@example.org", "rui@example.org", "arquivo@example.org"])
+                or not go["Bcc ausente"] or go["Subject"] != f"Resumo do catálogo: {artigos} artigo(s)"
+                or len(go["anexos"]) != 1 or go["anexos"][0][:2] != ("catalogo.tsv", "text/tab-separated-values")
+                or go["texto"][0] != "Olá, Lia Souza." or go["texto"][-1] != "Vereda CMS"):
+            raise SystemExit(f"mailer: mensagem inesperada {go!r}")
+        print(f"Go e CakePHP: resumo com {artigos} artigo(s) entregue ao SMTP de laboratório com o mesmo envelope "
+              f"(To, Cc e Bcc), cabeçalhos, estrutura {go['estrutura']}, texto, HTML e anexo.")
+
+        for nome in comandos:
+            antes = len(entregas())
+            resultado = rodar(nome, "recusar@example.org")
+            if resultado.returncode == 0 or "550" not in resultado.stderr + resultado.stdout or len(entregas()) != antes:
+                raise SystemExit(f"{nome}: a recusa 550 deveria voltar ao comando\n{resultado.stdout}\n{resultado.stderr}")
+            print(f"{nome}: destinatário recusado com 550, comando terminou com código {resultado.returncode} e nada foi entregue.")
+    finally:
+        lab.stdin.close()
+        try:
+            lab.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            lab.kill()
+
+
 def comparar_locks(go_binary, cake_root, php, php_args):
     """Dois processos de console disputam o mesmo lock na tabela vereda_locks
     da base de teste, primeiro só com Go, depois só com CakePHP e por fim
@@ -2476,6 +2577,8 @@ parser.add_argument("--cache", action="store_true", help="Compara miss, hit, gru
 parser.add_argument("--cache-go-dir", help="Pasta do cache em arquivos do servidor Go")
 parser.add_argument("--cache-cake-dir", help="Pasta do cache em arquivos do servidor CakePHP")
 parser.add_argument("--cache-duracao", type=int, default=3, help="Duração do cache, em segundos, dada aos dois servidores")
+parser.add_argument("--mailer", action="store_true", help="Compara o resumo do catálogo entregue a um SMTP de laboratório (sem HTTP)")
+parser.add_argument("--smtp-lab", help="Executável do servidor SMTP de laboratório (examples/cms/cmd/smtplab)")
 parser.add_argument("--locks", action="store_true", help="Compara locks nomeados entre processos de console (sem HTTP)")
 parser.add_argument("--logs", action="store_true", help="Compara request_id, níveis, canais e máscara de credenciais nos arquivos de log")
 parser.add_argument("--log-go-dir", help="Pasta CMS_LOG_DIR do servidor Go")
@@ -2520,6 +2623,13 @@ if args.migracoes:
         parser.error("--migracoes exige --migracoes-go, --console-cake e --base-teste")
     comparar_migracoes(args.migracoes_go, args.console_cake, args.console_php, args.console_php_arg, args.banco, args.base_teste)
     if not (args.bake_app or args.console):
+        raise SystemExit(0)
+
+if args.mailer:
+    if not args.console_go or not args.console_cake or not args.smtp_lab:
+        parser.error("--mailer exige --console-go, --console-cake e --smtp-lab")
+    comparar_mailer(args.console_go, args.console_cake, args.console_php, args.console_php_arg, args.smtp_lab)
+    if not (args.locks or args.bake_app or args.console):
         raise SystemExit(0)
 
 if args.locks:

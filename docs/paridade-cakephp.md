@@ -44,7 +44,7 @@ O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-e
 | `Cake\Cache` | [Configurações nomeadas](../cache/cache.go) com prefixo, duração e grupos, backends [em memória e em arquivos](../cache/store.go), `Remember` e [cache de consultas do ORM](#cache-do-catálogo-entre-processos). | Backends Redis e Memcached. |
 | `Cake\Lock` | [Locks nomeados](../lock/lock.go) com token, prazo, espera com limite, renovação e liberação só pelo titular, em memória e [numa tabela da base](../lock/engines.go). [Comparação entre processos](#locks-nomeados-entre-processos). | Backends Redis e Memcached. |
 | `Cake\Log` | [Destinos por nível e canal](../logging/logging.go) sobre `log/slog`, request_id da requisição, [log de SQL](../orm/log.go), [arquivos](../logging/file.go) e máscara de credenciais. [Comparação de logs correlacionados](#logs-correlacionados-por-requisição). | Rotação de arquivos e destinos syslog ou console colorido. |
-| `Cake\Mailer` | SMTP e composição de mensagens podem ser construídos com bibliotecas Go. | Mensagens multipart, templates, anexos, transportes e testes de envio. |
+| `Cake\Mailer` | [Mensagens multipart](../mailer/message.go) com texto, HTML, anexos e imagens embutidas, [templates com layout](../mailer/mailer.go), perfis e [transportes SMTP, memória e debug](../mailer/transport.go), mais um [servidor SMTP de laboratório](../mailer/smtptest/server.go). [Comparação de entrega](#e-mail-com-templates-anexos-e-smtp-de-laboratório). | Autenticação além de PLAIN, DKIM e fila de envio (etapa 35). |
 | `Cake\Console` | [Registro de comandos e subcomandos, argumentos, opções, ajuda, completion, perguntas e encadeamento](#console-e-comandos-do-catálogo) com IO injetável e códigos de saída. O Bake usa o mesmo pacote. | |
 | `Cake\Command` | Bake e seed entram como comandos nas aplicações. | Inspeção de rotas, administração de cache e manutenção como schema cache, i18n e scaffolding de comandos. |
 | `Cake\TestSuite` | [Helpers HTTP, fixtures transacionais, captura de eventos, logs e e-mails](#suíte-de-integração-reutilizável), [comparação HTTP](../scripts/comparar-artigos.py) e testes de console com `Program.Execute` sobre buffers. | |
@@ -1067,3 +1067,39 @@ go -C examples/cms run .
 `comparar-artigos.py --logs` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9, `vereda_teste_92afcd560071`) e no MySQL 8.4.13 (`vereda_teste_6022017cd2d0`). Para cada aplicação, uma requisição a `/diagnostics/logging` com um token aleatório na query string recebeu 503 com `{"error":"Erro interno"}` e um `X-Request-ID`. O comparador leu só as linhas novas de cada arquivo. O mesmo identificador apareceu uma vez por linha na requisição (info, status 503, `token=xxxxx`), no erro (nível error), na consulta `LIKE` (debug, no arquivo de SQL) e no evento de auditoria (`q=pauta`, `token=xxxxx`, `results=1`). O arquivo de erros não recebeu nada abaixo de warning, o de depuração não recebeu registros com canal, e o token não apareceu em nenhum arquivo. Na mesma execução, `--diagnosticos-http` continuou passando com os logs ligados. Há duas diferenças de formato. O Go escreve linhas `chave=valor` do `slog.TextHandler` com horário local, enquanto o Cake escreve `data nível: mensagem` em UTC. O Go também registra a duração da requisição.
 
 Os testes do pacote cobrem a distribuição por nível e canal, o identificador forjado pelo cliente, atributos herdados de `With` e grupos, a máscara em atributos, erros, URLs e textos, o destino em arquivo e `Enabled`. O teste do CMS repete o cenário com SQLite e confere uma linha com o mesmo identificador em cada arquivo. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Pacote logging](../logging) · [Testes](../logging/logging_test.go) · [Teste do CMS](../examples/cms/logging_test.go)
+
+## E-mail com templates, anexos e SMTP de laboratório
+
+O pacote [`mailer`](../mailer/message.go) segue o `Cake\Mailer` do CakePHP 5.4. `Message` corresponde ao `Cake\Mailer\Message`: remetente, `ReplyTo`, `To`, `Cc`, `Bcc`, assunto, cabeçalhos adicionais, texto, HTML e anexos. `Bytes` monta a mensagem MIME. Com texto e HTML, as partes ficam em `multipart/alternative`. Os anexos levam a mensagem para `multipart/mixed`, e um anexo com `ContentID` fica embutido em `multipart/related`, ao lado do HTML. O assunto e os nomes com acentos são codificados, e o `Bcc` só entra no envelope. `Validate` recusa quebras de linha em cabeçalhos e endereços, cabeçalhos que a própria mensagem define e endereços inválidos. Essa é a proteção contra injeção de cabeçalhos que o Cake faz ao montar a mensagem.
+
+`Mailer` é o perfil, como a configuração `Email` do Cake: transporte, remetente, respostas, cabeçalhos padrão e templates. `Templates` lê a mesma estrutura de pastas do Cake, `email/text/<nome>.txt` e `email/html/<nome>.html`, com layouts em `layout/email/...`, e o layout insere a mensagem com `{{template "content" .}}`. O texto usa `text/template` e o HTML usa `html/template`, que escapa os valores como o `h()` do Cake. `Send` completa `Date` e `Message-ID` e entrega pelo transporte.
+
+```go
+profile := &mailer.Mailer{
+    Transport: mailer.SMTP{Addr: "smtp.example.org:587", Username: "cms", Password: senha, RequireTLS: true},
+    From:      mailer.Addr("cms@example.org", "Vereda CMS"),
+    Templates: &mailer.Templates{FS: templates},
+    Layout:    "digest",
+}
+msg := profile.New()
+msg.To = []mailer.Address{mailer.Addr("lia@example.org", "Lia Souza")}
+msg.Subject = "Resumo do catálogo"
+profile.Render(msg, "digest", dados)
+msg.Attach("catalogo.tsv", "text/tab-separated-values", lista)
+err := profile.Send(ctx, msg) // *mailer.RecipientError quando o servidor recusa um destinatário
+```
+
+Há três transportes. `SMTP` corresponde ao `SmtpTransport`: usa STARTTLS quando o servidor oferece, exige TLS com `RequireTLS`, autentica com AUTH PLAIN e respeita o contexto e o prazo. `Memory` guarda as mensagens para testes, como o transporte do `EmailTrait`, e falha com `Err` quando o teste quer simular erro. `Debug` escreve a mensagem sem entregá-la, como o `DebugTransport`. `mailer.Parse` lê a mensagem entregue de volta, com endereços, assunto, partes e anexos decodificados. O pacote [`smtptest`](../mailer/smtptest/server.go) traz um servidor SMTP de laboratório que guarda o envelope e a mensagem, desfaz o dot-stuffing e recusa com 550 os destinatários escolhidos.
+
+No CMS, o comando [`mail digest`](../examples/cms/cmd/cms/mail.go) envia o resumo do catálogo montado por [`mail.Digest`](../examples/cms/mail/digest.go). Com `CMS_SMTP_ADDR`, a entrega vai por SMTP. Sem ela, a mensagem sai na tela pelo transporte de debug. A referência tem o [`CatalogMailer`](../reference/cakephp/src/Mailer/CatalogMailer.php), os [templates](../reference/cakephp/templates/email/text/digest.php) e [layouts](../reference/cakephp/templates/layout/email/html/digest.php) de mesmo nome, o [`MailDigestCommand`](../reference/cakephp/src/Command/MailDigestCommand.php) e o `EmailTransport` escolhido em [`app_local.php`](../reference/cakephp/config/app_local.php). O laboratório roda com [`cmd/smtplab`](../examples/cms/cmd/smtplab/main.go), que grava cada entrega num `.eml` e no envelope em `.json`. [Mailer no CakePHP 5](https://book.cakephp.org/5/en/core-libraries/email.html)
+
+```powershell
+go -C examples/cms run ./cmd/smtplab --dir entregas
+$env:CMS_SMTP_ADDR = '127.0.0.1:<porta>'
+go -C examples/cms run ./cmd/cms mail digest lia@example.org --name 'Lia Souza' --cc rui@example.org
+.\scripts\validar-cms.ps1 -Mailer
+```
+
+`comparar-artigos.py --mailer` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9, `vereda_teste_fdb0969a46db`) e no MySQL 8.4.13 (`vereda_teste_450f27ca2621`). Os dois consoles enviaram o resumo ao mesmo servidor de laboratório, com `To`, `Cc` e `Bcc`. O envelope teve os três destinatários na mesma ordem, e nenhum cabeçalho expôs o `Bcc`. Remetente, `Reply-To`, `To`, `Cc`, assunto decodificado, `X-Vereda-Digest`, `Message-ID` e `Date` conferiram. A estrutura foi `multipart/mixed` com `multipart/alternative` (texto e HTML) e o anexo `catalogo.tsv`. O texto conferiu linha a linha, o HTML conferiu com os espaços normalizados, e o anexo teve os mesmos bytes, com os três artigos da base. Um destinatário recusado com 550 terminou os dois comandos com código 1, e nada foi entregue. Na mesma execução do MySQL, `--console` passou. Há uma diferença de codificação. O Go envia texto e HTML em quoted-printable e o assunto em Q, enquanto o Cake usa 8bit e Base64 no assunto. Os dois formatos são válidos, e a comparação decodifica as partes.
+
+Os testes Go cobrem a composição com layout e escape, a ida e volta por `Parse` com anexo comum e embutido, a mensagem só de texto e só de HTML, as recusas de `Validate`, a falha do transporte de teste, o transporte de debug e a entrega pelo `smtptest` com dot-stuffing, recusa 550 como `RecipientError`, contexto cancelado e `RequireTLS`. No CMS, `mail digest` entrega ao `smtptest` com SQLite, e a recusa volta como erro do comando. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Pacote mailer](../mailer) · [Testes](../mailer/mailer_test.go) · [Teste do CMS](../examples/cms/cmd/cms/mail_test.go)

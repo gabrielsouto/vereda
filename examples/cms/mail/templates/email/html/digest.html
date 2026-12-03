@@ -1,0 +1,6 @@
+<p>Olá, {{.Name}}.</p>
+<p>O catálogo tem {{len .Articles}} artigo(s):</p>
+<ul>
+{{range .Articles}}<li>#{{.ID}} {{.Title}}</li>
+{{end}}</ul>
+<p>A lista completa segue em anexo.</p>

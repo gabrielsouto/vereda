@@ -22,6 +22,8 @@ param(
     [switch] $Migracoes,
     # Compara locks nomeados entre processos de console (sem HTTP).
     [switch] $Locks,
+    # Compara o envio do resumo por SMTP de laboratorio (sem HTTP).
+    [switch] $Mailer,
     # Composer usado pelo bake plugin do CakePHP.
     [string] $Composer = 'D:/php/php8510/composer.phar',
     # Copia do esqueleto CakePHP 5.4.5 com vendor instalado.
@@ -66,6 +68,9 @@ go -C examples/cms build -o $servidor .
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 go -C examples/cms build -o $consoleGo ./cmd/cms
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$smtpLab = Join-Path $lab 'cms-smtplab-validar.exe'
+go -C examples/cms build -o $smtpLab ./cmd/smtplab
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $migrateGo = Join-Path $lab 'cms-migrate-validar.exe'
 go -C examples/cms build -o $migrateGo ./cmd/migrate
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -97,6 +102,11 @@ foreach ($banco in $Bancos) {
     if ($Migracoes) {
         $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
         python -u scripts/comparar-artigos.py --migracoes --migracoes-go $migrateGo --console-cake $Cake --console-php $Php --banco $banco --base-teste $base @phpArgs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    if ($Mailer) {
+        $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
+        python -u scripts/comparar-artigos.py --mailer --smtp-lab $smtpLab --console-go $consoleGo --console-cake $Cake --console-php $Php @phpArgs
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     if ($Locks) {

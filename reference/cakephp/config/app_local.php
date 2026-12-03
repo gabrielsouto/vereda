@@ -6,6 +6,8 @@ use Cake\Cache\Engine\ArrayEngine;
 use Cake\Cache\Engine\FileEngine;
 use Cake\Database\Driver\Mysql;
 use Cake\Database\Driver\Sqlserver;
+use Cake\Mailer\Transport\DebugTransport;
+use Cake\Mailer\Transport\SmtpTransport;
 
 // Configuração exclusiva para os contêineres de desenvolvimento do Vereda.
 // CMS_MYSQL_URL (scripts/mysql-local.ps1) escolhe o MySQL; sem ela, vale
@@ -71,7 +73,26 @@ if ($logDir) {
     ]];
 }
 
+// Com CMS_SMTP_ADDR (host:porta), o e-mail sai por SMTP, como mail.Profile no
+// Go; sem ela, o DebugTransport só monta a mensagem.
+$smtp = getenv('CMS_SMTP_ADDR');
+$transport = ['className' => DebugTransport::class];
+if ($smtp) {
+    [$smtpHost, $smtpPort] = explode(':', $smtp, 2);
+    $transport = [
+        'className' => SmtpTransport::class,
+        'host' => $smtpHost,
+        'port' => (int)$smtpPort,
+        'timeout' => 10,
+        'client' => 'cms.localhost',
+        'tls' => false,
+        'username' => null,
+        'password' => null,
+    ];
+}
+
 return $log + [
+    'EmailTransport' => ['default' => $transport],
     'debug' => false,
     'Security' => ['salt' => getenv('SECURITY_SALT')],
     'Datasources' => ['default' => $datasource],

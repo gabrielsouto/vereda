@@ -62,6 +62,9 @@ func newProgram() (*console.Program, error) {
 	if err := registerLock(app); err != nil {
 		return nil, err
 	}
+	if err := registerMail(app); err != nil {
+		return nil, err
+	}
 	return app, nil
 }
 
