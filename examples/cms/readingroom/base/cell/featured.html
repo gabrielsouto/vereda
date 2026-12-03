@@ -1,0 +1,4 @@
+<section id="featured-article">
+  {{template "element/featured-label" .}}
+  {{if .Found}}<p class="article-title">{{.Title}}</p>{{else}}<p class="article-title">Sem artigo em destaque</p>{{end}}
+</section>

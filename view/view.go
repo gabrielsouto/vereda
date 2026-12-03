@@ -12,15 +12,27 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 )
 
 const layout = "layout/default.html"
 
 type View struct {
-	pages map[string]*template.Template
+	pages  map[string]*template.Template
+	themes map[string]map[string]*template.Template
+	cells  map[string]Cell
+}
+
+// Config reúne os helpers, Cells e sistemas de arquivos dos temas registrados.
+// Cada tema usa os mesmos caminhos relativos dos templates da aplicação.
+type Config struct {
+	Helpers template.FuncMap
+	Cells   map[string]Cell
+	Themes  map[string]fs.FS
 }
 
 // New lê o layout e todos os templates de fsys. Cada template é combinado ao
@@ -31,22 +43,101 @@ func New(fsys fs.FS) (*View, error) {
 
 // NewWithHelpers acrescenta funções da aplicação aos helpers padrão de View.
 func NewWithHelpers(fsys fs.FS, funcs template.FuncMap) (*View, error) {
-	v := &View{pages: map[string]*template.Template{}}
-	err := fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || name == layout || path.Ext(name) != ".html" {
-			return err
-		}
-		t, err := template.New(path.Base(layout)).Funcs(funcs).Funcs(helperStubs).ParseFS(fsys, layout, name)
-		if err != nil {
-			return fmt.Errorf("view: %s: %w", name, err)
-		}
-		v.pages[strings.TrimSuffix(name, ".html")] = t
-		return nil
-	})
+	return NewConfigured(fsys, Config{Helpers: funcs})
+}
+
+// NewConfigured compila os templates base e cada tema antes de servir requisições.
+func NewConfigured(fsys fs.FS, config Config) (*View, error) {
+	base, err := readTemplates(fsys)
 	if err != nil {
 		return nil, err
 	}
+	funcs := make(template.FuncMap)
+	for name, call := range config.Helpers {
+		funcs[name] = call
+	}
+	funcs["cell"] = func(string) (any, error) { return nil, nil } // Substituída ao renderizar.
+	pages, err := compilePages(base, funcs)
+	if err != nil {
+		return nil, err
+	}
+	v := &View{pages: pages, themes: make(map[string]map[string]*template.Template), cells: make(map[string]Cell)}
+	for name, load := range config.Cells {
+		if load == nil {
+			return nil, fmt.Errorf("view: Cell %q sem carregador", name)
+		}
+		v.cells[name] = load
+	}
+	for name, dir := range config.Themes {
+		if name == "" || dir == nil {
+			return nil, fmt.Errorf("view: tema inválido %q", name)
+		}
+		overrides, err := readTemplates(dir)
+		if err != nil {
+			return nil, fmt.Errorf("view: tema %q: %w", name, err)
+		}
+		for file, source := range base {
+			if _, exists := overrides[file]; !exists {
+				overrides[file] = source
+			}
+		}
+		v.themes[name], err = compilePages(overrides, funcs)
+		if err != nil {
+			return nil, fmt.Errorf("view: tema %q: %w", name, err)
+		}
+	}
 	return v, nil
+}
+
+func readTemplates(fsys fs.FS) (map[string]string, error) {
+	files := make(map[string]string)
+	err := fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || path.Ext(name) != ".html" {
+			return err
+		}
+		source, err := fs.ReadFile(fsys, name)
+		if err != nil {
+			return err
+		}
+		files[name] = string(source)
+		return nil
+	})
+	return files, err
+}
+
+func compilePages(files map[string]string, funcs template.FuncMap) (map[string]*template.Template, error) {
+	pages := make(map[string]*template.Template)
+	base := template.New(path.Base(layout)).Funcs(funcs).Funcs(helperStubs)
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if !strings.HasPrefix(name, "element/") && !strings.HasPrefix(name, "cell/") && name != layout {
+			continue
+		}
+		part := base
+		if name != layout {
+			part = base.New(strings.TrimSuffix(name, ".html"))
+		}
+		if _, err := part.Parse(files[name]); err != nil {
+			return nil, fmt.Errorf("view: %s: %w", name, err)
+		}
+	}
+	for _, file := range slices.Sorted(maps.Keys(files)) {
+		if strings.HasPrefix(file, "layout/") || strings.HasPrefix(file, "element/") || strings.HasPrefix(file, "cell/") {
+			continue
+		}
+		if _, ok := files[layout]; !ok {
+			return nil, fmt.Errorf("view: layout %s não encontrado", layout)
+		}
+		t, err := base.Clone()
+		if err != nil {
+			return nil, err
+		}
+		name := strings.TrimSuffix(file, ".html")
+		if _, err := t.New(name).Parse(files[file]); err != nil {
+			return nil, fmt.Errorf("view: %s: %w", file, err)
+		}
+		pages[name] = t
+	}
+	return pages, nil
 }
 
 // Has informa se existe o template, por exemplo "Articles/index".
@@ -59,7 +150,20 @@ func (v *View) Has(name string) bool {
 // atual, como os helpers do Cake leem o request da View, e as mensagens Flash
 // que o layout deve mostrar.
 func (v *View) Render(w io.Writer, r *http.Request, name string, data any, flashes ...Flash) error {
-	page, ok := v.pages[name]
+	return v.RenderTheme(w, r, "", name, data, flashes...)
+}
+
+// RenderTheme seleciona um tema para esta renderização. O nome vazio usa a base.
+func (v *View) RenderTheme(w io.Writer, r *http.Request, theme, name string, data any, flashes ...Flash) error {
+	pages := v.pages
+	if theme != "" {
+		var ok bool
+		pages, ok = v.themes[theme]
+		if !ok {
+			return fmt.Errorf("view: tema %q não encontrado", theme)
+		}
+	}
+	page, ok := pages[name]
 	if !ok {
 		return fmt.Errorf("view: template %q não encontrado", name)
 	}
@@ -68,5 +172,12 @@ func (v *View) Render(w io.Writer, r *http.Request, name string, data any, flash
 		return err
 	}
 	t.Funcs(helpers(r, flashes))
+	t.Funcs(template.FuncMap{"cell": func(name string) (any, error) {
+		load, ok := v.cells[name]
+		if !ok {
+			return nil, fmt.Errorf("view: Cell %q não encontrada", name)
+		}
+		return load(r)
+	}})
 	return t.ExecuteTemplate(w, path.Base(layout), data)
 }

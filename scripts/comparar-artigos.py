@@ -286,6 +286,33 @@ def comparar_reverse_routing(portas):
     print("Go e CakePHP: URLs por nome e destino voltam às ações, com base, hosts, extensões, ID e query conferidos.")
 
 
+def comparar_sala(portas, artigos):
+    destaque = next((article["title"] for article in artigos if article["id"] == 10), "Sem artigo em destaque")
+    for nome, porta in portas:
+        for slug, titulo, variante, rotulo, bloco, heading in (
+            ("caderno", "Caderno", "caderno", "Pauta do caderno", "Artigo para revisão",
+             "Notas &lt;em&gt;em revisão&lt;/em&gt;"),
+            ("inicio", "Início", "base", "Em destaque", "Seleção da redação", "Leitura &amp; pesquisa"),
+        ):
+            with urlopen(f"http://127.0.0.1:{porta}/reading-room/{slug}", timeout=15) as response:
+                if response.status != 200 or response.headers.get_content_type() != "text/html":
+                    raise SystemExit(f"{nome}: resposta inesperada para a sala de leitura")
+                body = response.read().decode("utf-8")
+            fragments = (
+                f"<title>{titulo} · Sala de leitura</title>",
+                'id="reading-room"',
+                f"<h1>{heading}</h1>",
+                'id="reading-sidebar"',
+                f"<h2>{bloco}</h2>",
+                'id="featured-article"',
+                f'<span class="featured-label" data-variant="{variante}">{rotulo}</span>',
+            )
+            titles = re.findall(r'<p class="article-title">([^<]*)</p>', body)
+            if any(body.count(fragment) != 1 for fragment in fragments) or [unescape(text) for text in titles] != [destaque]:
+                raise SystemExit(f"{nome}: layout, bloco, Cell, tema ou escape divergente em {slug}: {body}")
+    print("Go e CakePHP: Cell reutilizada, elemento temático isolado, blocos e escape conferidos.")
+
+
 def comparar_jornal(portas):
     paths = [
         ("/journal/sobre", "display", "Sobre o jornal", '"jornal-sobre-v1"'),
@@ -1830,6 +1857,7 @@ parser.add_argument("--validacao-composta", action="store_true", help="Compara r
 parser.add_argument("--contato", action="store_true", help="Compara o formulário sem Table em HTML e JSON")
 parser.add_argument("--reverse-routing", action="store_true", help="Compara URLs por nome e destino, host e extensão")
 parser.add_argument("--jornal", action="store_true", help="Compara callbacks do controller, páginas e resposta HTTP 304")
+parser.add_argument("--sala-leitura", action="store_true", help="Compara Elements, Cells, blocos e temas")
 parser.add_argument("--politicas-http", action="store_true", help="Compara upload, revogação de sessão, CORS e cotas")
 parser.add_argument("--diagnosticos-http", action="store_true", help="Compara cabeçalhos, HTTPS e renderização dos erros")
 parser.add_argument("--resumo-editorial", action="store_true", help="Compara mensagens, moeda, fuso e calendário do resumo editorial")
@@ -1956,6 +1984,8 @@ if args.reverse_routing:
     comparar_reverse_routing(portas)
 if args.jornal:
     comparar_jornal(portas)
+if args.sala_leitura:
+    comparar_sala(portas, esperado)
 if args.politicas_http:
     comparar_politicas_http(portas)
 if args.diagnosticos_http:

@@ -11,6 +11,7 @@ import (
 // Atualize os validadores quando mudar o conteúdo ou a aparência da página.
 type Page struct {
 	Template   string
+	Theme      string
 	Data       any
 	Validators CacheValidators
 }
@@ -30,7 +31,7 @@ func Pages(v *view.View, param string, pages map[string]Page) ControllerAction {
 		page.Validators.Apply(headers)
 		return func(current *ControllerRequest) error {
 			var body bytes.Buffer
-			if err := v.Render(&body, current.Request, page.Template, page.Data); err != nil {
+			if err := v.RenderTheme(&body, current.Request, page.Theme, page.Template, page.Data); err != nil {
 				return err
 			}
 			current.Response.Body = body.Bytes()

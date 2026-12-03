@@ -28,6 +28,7 @@ use Authorization\AuthorizationServiceInterface;
 use Authorization\AuthorizationServiceProviderInterface;
 use Authorization\Middleware\AuthorizationMiddleware;
 use Authorization\Policy\OrmResolver;
+use Cake\Core\BasePlugin;
 use Cake\Core\Configure;
 use Cake\Core\ContainerInterface;
 use Cake\Datasource\FactoryLocator;
@@ -66,6 +67,10 @@ class Application extends BaseApplication implements
     {
         // Call parent to load bootstrap from files.
         parent::bootstrap();
+        $this->addPlugin(new BasePlugin([
+            'name' => 'Caderno',
+            'path' => ROOT . DS . 'plugins' . DS . 'Caderno' . DS,
+        ]));
 
         // By default, does not allow fallback classes.
         FactoryLocator::add(

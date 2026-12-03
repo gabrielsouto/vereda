@@ -13,7 +13,7 @@ Use o [roteiro de 38 entregas](roteiro-vereda.md) para acompanhar a ordem, os cr
 | `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [Geração por nome ou destino](#urls-das-edições-por-nome-e-destino) inclui base, host, extensão e restrições. [Escopos e prefixos](../web/scope.go) agrupam caminhos, nomes e middlewares. [Recursos REST](../web/resources.go) agrupam ações e recursos aninhados. | Ampliar as convenções de rota conforme novos usos. |
 | `Cake\Controller` | [Actions tipadas](../web/json.go), paginação, Flash e [componentes, callbacks, páginas genéricas e cache condicional](#componentes-e-revalidação-nas-páginas-do-jornal). | Ampliar os componentes conforme novos usos. |
 | `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários](../web/form.go), [Flash](../web/flash.go), [upload, sessão, CORS e cotas](#uploads-sessões-e-políticas-por-escopo) e [cliente HTTP configurável](#cliente-http-contra-um-servidor-local). | Ampliar os adaptadores conforme novos usos na aplicação. |
-| `Cake\View` | [Templates com layout](../view/view.go), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | Elements, Cells, temas, blocos extensíveis, helpers de HTML/URL/ativos, Breadcrumbs, formatos e views XML. |
+| `Cake\View` | [Templates com layout](../view/view.go), [Elements, Cells, blocos e temas](#elements-cells-blocos-e-temas), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | Helpers de HTML/URL/ativos, Breadcrumbs, formatos e views XML. |
 | `Cake\Error` | [Erros de domínio e panics correlacionados](#csp-https-e-erros-correlacionados) com renderização HTML ou JSON e registro no logger da aplicação. | Expandir os renderizadores conforme novos usos. |
 | `Cake\Network` | `net`, `net/tls` e `net/http` oferecem as operações básicas de socket e transporte. | Demonstrar timeout, TLS e falhas de conexão em um cliente reutilizável. |
 | `Cake\Core` | [Composição explícita da aplicação](../examples/cms/routes.go) e parâmetros de ambiente. A estrutura do CMS segue as convenções de controller e model. | Configuração em camadas, registro e inicialização de plugins, serviços, eventos da aplicação e retry configurável. |
@@ -746,3 +746,29 @@ curl.exe -u "lia@example.org:vereda-lab" http://127.0.0.1:8080/api/access/articl
 [Estratégias Go](../web/auth_strategy.go) · [Política Go](../examples/cms/policy/article.go) · [Escopo CakePHP](../reference/cakephp/src/Policy/ArticlesTablePolicy.php) · [AuthorizationComponent](https://book.cakephp.org/authorization/3/component.html)
 
 `comparar-artigos.py --acesso --rotas --detalhe` passou com CakePHP 5.4.5 em bases fictícias no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. A comparação conferiu sessão, Basic, precedência com cookie, desafio 401, autoria na listagem e no detalhe, artigo ausente e painel administrativo. Os testes em Go confirmaram o predicado de autoria no SQL, o tratamento de erros e a recusa de Basic por HTTP fora do loopback. `go test -count=1` e `go vet` passaram nos três módulos. [Testes do middleware](../web/auth_strategy_test.go) · [Teste HTTP do CMS](../examples/cms/access_test.go)
+
+## Elements, Cells, blocos e temas
+
+`GET /reading-room/inicio` e `GET /reading-room/caderno` exibem a mesma Cell de artigo em destaque. Um carregador tipado consulta o artigo fictício 10 usando o contexto da requisição. A Cell tem seu próprio template e chama um Element para o rótulo.
+
+```gotemplate
+{{template "cell/featured" (cell "featured")}}
+{{template "element/featured-label" .}}
+```
+
+```php
+<?= $this->cell('Featured')->render() ?>
+<?= $this->element('featured_label') ?>
+```
+
+O layout declara um título lateral padrão com `{{block "sidebar-title" .}}`. Caderno redefine esse bloco e seleciona um tema por página. O tema substitui o arquivo `element/featured-label.html` que tem o mesmo caminho relativo na base. Os demais templates vêm da base. O Go usa o escape contextual de `html/template`. A referência CakePHP 5.4.5 usa `assign()` e `fetch()` para blocos, `setTheme()` para o plugin Caderno e `h()` nos dados de texto.
+
+```powershell
+curl.exe http://127.0.0.1:8080/reading-room/inicio
+curl.exe http://127.0.0.1:8080/reading-room/caderno
+python scripts/comparar-artigos.py --sala-leitura --jornal --html --go 8080 --cake 8765
+```
+
+[Código da aplicação em Go](../examples/cms/routes_reading_room.go) · [Cell em CakePHP](../reference/cakephp/src/View/Cell/FeaturedCell.php) · [Guia de Views](https://book.cakephp.org/5.x/views.html) · [Guia de Cells](https://book.cakephp.org/5.x/views/cells.html)
+
+`comparar-artigos.py --sala-leitura --jornal --html` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. A comparação visitou primeiro o Caderno e depois o Início, verificou o conteúdo do banco, o layout, o bloco lateral, os dois rótulos e o escape. O teste HTTP em SQLite alterou o título no banco para verificar o escape dos dados da Cell. Os testes do renderizador cobriram temas simultâneos, escape em atributo e propagação de erro. `go test -count=1` e `go vet` passaram no Vereda, no CMS e na livraria. [Testes do renderizador](../view/view_test.go) · [Teste HTTP do CMS](../examples/cms/reading_room_test.go)

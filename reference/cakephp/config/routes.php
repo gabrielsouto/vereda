@@ -78,6 +78,8 @@ return function (RouteBuilder $routes): void {
     $routes->scope('/', function (RouteBuilder $builder): void {
         $builder->connect('/journal/{page}', 'Journal::display')->setMethods(['GET', 'HEAD'])->setPass(['page']);
         $builder->connect('/journal-preview/{page}', 'Journal::preview')->setMethods(['GET', 'HEAD'])->setPass(['page']);
+        $builder->connect('/reading-room/inicio', 'ReadingRoom::index')->setMethods(['GET', 'HEAD']);
+        $builder->connect('/reading-room/caderno', 'ReadingRoom::notebook')->setMethods(['GET', 'HEAD']);
         $builder->get('/edition-links', 'Editions::links');
         $builder->scope('/portal', ['_namePrefix' => 'editions:'], function (RouteBuilder $editions): void {
             $pattern = ['id' => '[1-9][0-9]{0,17}'];
