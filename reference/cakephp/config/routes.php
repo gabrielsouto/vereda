@@ -104,6 +104,7 @@ return function (RouteBuilder $routes): void {
         $builder->get('/article-catalog', 'ArticleCatalog::index');
         $builder->get('/article-collections', 'ArticleCollections::index');
         $builder->get('/editorial-summary', 'EditorialSummary::index');
+        $builder->get('/network-check/{scenario}', 'NetworkCheck::index')->setPass(['scenario']);
         $builder->post('/article-validation/create', 'ArticleValidation::create');
         $builder->post('/article-validation/edit/{slug}', 'ArticleValidation::edit')->setPass(['slug']);
         $builder->post('/article-validation/import', 'ArticleValidation::import');

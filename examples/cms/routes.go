@@ -92,6 +92,7 @@ func routesWithDiagnostics(db orm.Queryer, dialect orm.Dialect, diagnostics bool
 	registerResources(named, articles)
 	registerEditions(mux, articles)
 	registerEditorialSummary(mux, articles)
+	registerConfiguredHTTPClient(mux)
 	translations := controller.TranslationsController{Articles: articles.Articles}
 	mux.HandleFunc("GET /article-translations/{slug}", web.JSON(translations.Read))
 	mux.Handle("POST /article-translations", protect(web.JSONCommand(translations.Save)))

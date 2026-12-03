@@ -12,7 +12,7 @@ Use o [roteiro de 38 entregas](roteiro-vereda.md) para acompanhar a ordem, os cr
 | --- | --- | --- |
 | `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [Geração por nome ou destino](#urls-das-edições-por-nome-e-destino) inclui base, host, extensão e restrições. [Escopos e prefixos](../web/scope.go) agrupam caminhos, nomes e middlewares. [Recursos REST](../web/resources.go) agrupam ações e recursos aninhados. | Ampliar as convenções de rota conforme novos usos. |
 | `Cake\Controller` | [Actions tipadas](../web/json.go), paginação, Flash e [componentes, callbacks, páginas genéricas e cache condicional](#componentes-e-revalidação-nas-páginas-do-jornal). | Ampliar os componentes conforme novos usos. |
-| `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários](../web/form.go), [Flash](../web/flash.go) e [upload, sessão no servidor, CORS e cotas por escopo](#uploads-sessões-e-políticas-por-escopo). | Cliente HTTP com opções reutilizáveis. |
+| `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários](../web/form.go), [Flash](../web/flash.go), [upload, sessão, CORS e cotas](#uploads-sessões-e-políticas-por-escopo) e [cliente HTTP configurável](#cliente-http-contra-um-servidor-local). | Ampliar os adaptadores conforme novos usos na aplicação. |
 | `Cake\View` | [Templates com layout](../view/view.go), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | Elements, Cells, temas, blocos extensíveis, helpers de HTML/URL/ativos, Breadcrumbs, formatos e views XML. |
 | `Cake\Error` | [Erros de domínio e panics correlacionados](#csp-https-e-erros-correlacionados) com renderização HTML ou JSON e registro no logger da aplicação. | Expandir os renderizadores conforme novos usos. |
 | `Cake\Network` | `net`, `net/tls` e `net/http` oferecem as operações básicas de socket e transporte. | Demonstrar timeout, TLS e falhas de conexão em um cliente reutilizável. |
@@ -675,3 +675,45 @@ $articles = __dn('editorial', '%d article', '%d articles', $count, $count);
 O mesmo orçamento fictício em BRL aparece como `R$ 1.234,56` ou `R$ 1,234.56`. O CMS Go declara o layout de data e fuso para cada idioma e usa os dados de localização de `golang.org/x/text` para plural, números e moeda. A referência usa `Cake\I18n\Number` e `DateTime`. O relógio de demonstração está fixo em `2025-03-01T02:30:00Z`. Esse instante ainda é 28 de fevereiro em São Paulo e Nova York. O início da semana cai na segunda ou no domingo conforme o perfil do exemplo. A revisão mensal do dia 31 ocorre no último dia dos meses mais curtos, mantendo o horário local de 9h. [Catálogo Go](../i18n/catalog.go) · [Calendário Go](../calendar/calendar.go) · [Controller CakePHP](../reference/cakephp/src/Controller/EditorialSummaryController.php) · [I18n no CakePHP](https://book.cakephp.org/5.x/core-libraries/internationalization-and-localization.html)
 
 `python scripts/comparar-artigos.py --resumo-editorial --detalhe --banco <dialeto> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e MySQL 8.4.13, com catálogo limpo na referência. A comparação conferiu singular, plural, zero, idioma de fallback, número, moeda e datas. O teste Go percorreu fevereiro bissexto, a troca de horário de verão e meses com 30 ou 31 dias. Uma ocorrência no horário local inexistente foi pulada. [Testes do catálogo](../i18n/catalog_test.go) · [Testes de calendário](../calendar/calendar_test.go) · [Teste HTTP do CMS](../examples/cms/i18n_test.go)
+
+## Cliente HTTP contra um servidor local
+
+O Vereda compõe o cliente da biblioteca padrão com transporte, prazo, cabeçalhos e redirecionamento configuráveis. Para configurar TLS, passe um `http.Transport` com a política e as raízes de confiança da aplicação. `Client.Do` devolve a resposta e o total de tentativas. O chamador fecha o último corpo recebido. O timeout do cliente vale por tentativa e o contexto da requisição limita a operação inteira, inclusive a espera entre tentativas. Um corpo só pode ser reenviado se a requisição disponibilizar `GetBody`.
+
+```go
+client := httpclient.New(httpclient.Options{
+    Timeout: time.Second,
+    Headers: http.Header{"X-Editorial-Source": {"vereda-lab"}},
+    Retry: httpclient.Retry{
+        MaxAttempts: 3,
+        ShouldRetry: func(method string, status int, err error) bool {
+            return method == http.MethodGet && err == nil && status == http.StatusServiceUnavailable
+        },
+    },
+})
+result, err := client.Do(request)
+```
+
+```php
+$client = new Client(['timeout' => 1, 'redirect' => false, 'ssl_verify_peer' => true]);
+$response = $client->get($url, [], ['headers' => ['X-Editorial-Source' => 'vereda-lab']]);
+```
+
+No CMS, `GET /network-check/{scenario}` usa as origens de loopback fornecidas ao iniciar as aplicações. A referência repete o GET com 503 no código da aplicação. O cenário de cancelamento da comparação coloca o sinal antes do primeiro envio. Os testes Go também cancelam uma requisição em andamento e a espera do retry.
+
+```powershell
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=IP:127.0.0.1' -keyout fixture-key.pem -out fixture-cert.pem
+python scripts/http-fixture.py --port 18120 --tls-port 18121 --cert fixture-cert.pem --key fixture-key.pem
+```
+
+Em cada terminal dos apps, configure as origens antes de iniciar o servidor. O certificado de teste é autossinado e o cenário `certificate` deve registrar a rejeição.
+
+```powershell
+$env:VEREDA_HTTP_FIXTURE = 'http://127.0.0.1:18120'
+$env:VEREDA_TLS_FIXTURE = 'https://127.0.0.1:18121'
+python scripts/comparar-artigos.py --cliente-http --detalhe --go 8080 --cake 8765
+```
+
+[Cliente Go](../httpclient/client.go) · [Fixture HTTP/TLS](../scripts/http-fixture.py) · [Referência em CakePHP](../reference/cakephp/src/Controller/NetworkCheckController.php) · [Cliente HTTP do CakePHP](https://book.cakephp.org/5.x/core-libraries/httpclient.html)
+
+A comparação `--cliente-http --detalhe` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Conferiu o cabeçalho recebido pelo servidor local, 503 seguido de sucesso em duas tentativas, 404 em uma tentativa, redirect desabilitado, timeout, rejeição de certificado e cancelamento antes do envio. Os testes Go cobriram também o limite de tentativas, corpos reproduzíveis, TLS com uma raiz confiável e cancelamento durante a requisição e o intervalo de retry. [Testes do cliente](../httpclient/client_test.go) · [Teste do CMS](../examples/cms/http_client_test.go)

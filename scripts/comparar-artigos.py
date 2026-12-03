@@ -509,6 +509,26 @@ def comparar_resumo_editorial(portas, artigos):
     print("Go e CakePHP: domínio, plural, fallback, números, BRL, datas e recorrência conferidos em dois idiomas.")
 
 
+def comparar_cliente_http(portas):
+    for name, port in portas:
+        for scenario, status, attempts, outcome in [
+            ("ok", 200, 1, "response"),
+            ("retry", 200, 2, "response"),
+            ("unavailable", 404, 1, "response"),
+            ("redirect", 302, 1, "response"),
+            ("timeout", 0, 1, "timeout"),
+            ("cancel", 0, 0, "canceled"),
+            ("certificate", 0, 1, "certificate"),
+        ]:
+            expected = {"status": status, "attempts": attempts, "outcome": outcome}
+            if status == 200:
+                expected["header"] = "vereda-lab"
+            actual = consultar(port, f"/network-check/{scenario}")
+            if actual != expected:
+                raise SystemExit(f"{name}: cliente HTTP em {scenario}: {actual!r}, esperava {expected!r}")
+    print("Go e CakePHP: sucesso, 404, redirect, certificado, timeout, cancelamento prévio e tentativas conferidos.")
+
+
 class Tokens(HTMLParser):
     """Reduz o HTML a tags, atributos e texto, sem espaços de indentação e com entidades decodificadas.
     Assim o &#39; do Go e o &#039; do PHP, ou a quebra de linha entre <li>, não contam como diferença."""
@@ -1763,6 +1783,7 @@ parser.add_argument("--jornal", action="store_true", help="Compara callbacks do 
 parser.add_argument("--politicas-http", action="store_true", help="Compara upload, revogação de sessão, CORS e cotas")
 parser.add_argument("--diagnosticos-http", action="store_true", help="Compara cabeçalhos, HTTPS e renderização dos erros")
 parser.add_argument("--resumo-editorial", action="store_true", help="Compara mensagens, moeda, fuso e calendário do resumo editorial")
+parser.add_argument("--cliente-http", action="store_true", help="Compara clientes HTTP contra o servidor local de teste")
 parser.add_argument("--diagnosticos-log-go", help="Arquivo local do logger Go para conferir a correlação")
 parser.add_argument("--diagnosticos-log-cake", help="Arquivo local do logger CakePHP para conferir a correlação")
 parser.add_argument("--escrita", action="store_true",
@@ -1890,6 +1911,8 @@ if args.diagnosticos_http:
     comparar_diagnosticos(portas, {"Go": args.diagnosticos_log_go, "CakePHP": args.diagnosticos_log_cake})
 if args.resumo_editorial:
     comparar_resumo_editorial(portas, esperado)
+if args.cliente_http:
+    comparar_cliente_http(portas)
 
 if args.html and not args.vazia:
     comparar_html(portas)
