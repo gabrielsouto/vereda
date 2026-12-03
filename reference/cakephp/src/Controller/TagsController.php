@@ -16,7 +16,25 @@ class TagsController extends AppController
     public function beforeFilter(\Cake\Event\EventInterface $event): void
     {
         parent::beforeFilter($event);
-        $this->Authentication->allowUnauthenticated(['index', 'view']);
+        $this->Authentication->allowUnauthenticated(['index', 'view', 'resourceView']);
+    }
+
+    public function resourceView(string $id): void
+    {
+        $articleId = $this->request->getParam('article_id');
+        $builder = $this->viewBuilder()->setClassName(\Cake\View\JsonView::class);
+        $tag = ctype_digit((string)$articleId)
+            ? $this->Tags->find()->select(['Tags.id', 'Tags.title'])
+                ->where(['Tags.id' => (int)$id])
+                ->matching('Articles', fn ($query) => $query->where(['Articles.id' => (int)$articleId]))->first()
+            : null;
+        if ($tag === null) {
+            $this->setResponse($this->getResponse()->withStatus(404));
+            $this->set('tag', ['error' => 'Recurso não encontrado']);
+        } else {
+            $this->set('tag', ['id' => (int)$tag->id, 'title' => $tag->title]);
+        }
+        $builder->setOption('serialize', 'tag');
     }
 
     /**

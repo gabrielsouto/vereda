@@ -721,6 +721,37 @@ def caminho_de(cabecalhos):
     return u.path + ("?" + u.query if u.query else "")
 
 
+def comparar_recursos(portas, vazia):
+    for nome, porta in portas:
+        base = "/api/articles"
+        lista, cabecalhos = chamar(porta, base)
+        links = ", ".join(cabecalhos.get_all("Link", []))
+        esperados = '</api/articles>; rel="self"'
+        if not vazia:
+            esperados += ', </api/articles/10>; rel="item"'
+        if lista != consultar(porta) or links != esperados:
+            raise SystemExit(f"{nome}: índice ou links REST divergentes: {links}")
+        if vazia:
+            continue
+        destino = re.search(r'<([^>]+)>; rel="item"', links).group(1)
+        if consultar(porta, destino) != consultar(porta, "/articles/primeira-pauta"):
+            raise SystemExit(f"{nome}: o link por nome não resolveu o detalhe REST.")
+        if consultar(porta, f"{base}/10/tags/2") != {"id": 2, "title": "go"}:
+            raise SystemExit(f"{nome}: o recurso aninhado perdeu os identificadores.")
+        if consultar(porta, f"{base}/20/tags/2", 404) != {"error": "Recurso não encontrado"}:
+            raise SystemExit(f"{nome}: buscou a tag em outro artigo.")
+        for path, method, expected in ((f"{base}/10", "OPTIONS", 405), (f"{base}/10/tags", "GET", 404)):
+            req = Request(f"http://127.0.0.1:{porta}{path}", method=method)
+            try:
+                response = urlopen(req, timeout=15)
+            except HTTPError as error:
+                response = error
+            with response:
+                if response.status != expected:
+                    raise SystemExit(f"{nome}: {method} {path} devolveu {response.status}, esperava {expected}.")
+    print("Go e CakePHP: rotas REST por nome, recurso aninhado e ações indisponíveis conferidos.")
+
+
 def comparar_tree(portas):
     base = "/categories"
     if sqlcmd_sa("SELECT COUNT(*) FROM categories;", leitura=True) != ["0"]:
@@ -976,6 +1007,7 @@ parser.add_argument("--auth", action="store_true",
 parser.add_argument("--rotas", action="store_true",
                     help="Compara o prefixo /admin e o escopo de artigos com login")
 parser.add_argument("--tree", action="store_true", help="Compara árvore de categorias e rollback em base nova")
+parser.add_argument("--recursos", action="store_true", help="Compara rotas REST nomeadas e aninhadas")
 parser.add_argument("--tags", action="store_true",
                     help="Compara tags: listas por tag, tag_string na criação e na edição; restaura os dados ao final")
 parser.add_argument("--bake", action="store_true",
@@ -1099,6 +1131,9 @@ if args.rotas:
 
 if args.tree:
     comparar_tree(portas)
+
+if args.recursos:
+    comparar_recursos(portas, args.vazia)
 
 if args.tags:
     comparar_tags(portas)

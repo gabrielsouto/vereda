@@ -6,6 +6,22 @@ use Cake\Routing\RouteBuilder;
 
 return function (RouteBuilder $routes): void {
     $routes->setRouteClass(DashedRoute::class);
+    $routes->scope('/api', ['_namePrefix' => 'api:'], function (RouteBuilder $api): void {
+        $api->resources('Articles', [
+            'only' => ['index'], 'actions' => ['index' => 'resourceIndex'],
+            'connectOptions' => ['_name' => 'articles:index'],
+        ]);
+        $api->resources('Articles', [
+            'only' => ['view'], 'actions' => ['view' => 'resourceView'],
+            'connectOptions' => ['_name' => 'articles:view'],
+        ], function (RouteBuilder $article): void {
+            $article->resources('Tags', [
+                'only' => ['view'], 'actions' => ['view' => 'resourceView'],
+                'connectOptions' => ['_name' => 'articles:tags:view'],
+            ]);
+        });
+        $api->connect('/articles/{id}', ['controller' => 'Articles', 'action' => 'resourceOptions', '_method' => 'OPTIONS']);
+    });
     $routes->prefix('Admin', ['_namePrefix' => 'admin:'], function (RouteBuilder $admin): void {
         $admin->get('/', 'Articles::home', 'home');
         $admin->scope('/articles', ['_namePrefix' => 'articles:'], function (RouteBuilder $articles): void {

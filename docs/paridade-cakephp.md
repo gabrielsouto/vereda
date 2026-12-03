@@ -10,7 +10,7 @@ Use o [roteiro de 38 entregas](roteiro-vereda.md) para acompanhar a ordem, os cr
 
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
 | --- | --- | --- |
-| `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [`web.Router`](../web/router.go) gera URLs com nome. [Escopos aninhados e prefixos](../web/scope.go) agrupam caminhos, nomes e middlewares. | Rotas de recursos, restrições de parâmetros, URL absoluta, host, extensão e geração por destino. |
+| `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [`web.Router`](../web/router.go) gera URLs com nome. [Escopos e prefixos](../web/scope.go) agrupam caminhos, nomes e middlewares. [Recursos REST](../web/resources.go) agrupam ações e recursos aninhados. | Restrições de parâmetros, URL absoluta, host, extensão e geração por destino. |
 | `Cake\Controller` | [Actions tipadas](../web/json.go), controllers do CMS, paginação e Flash. | Ciclo de vida do controller, callbacks, registro de Components, cache condicional e ação genérica de páginas. |
 | `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários e redirecionamento](../web/form.go), [sessão tipada em cookie assinado](../web/session.go) e [Flash](../web/flash.go). | Sessões com armazenamento no servidor, upload, cliente HTTP com opções reutilizáveis, filas de middleware por escopo, CORS e rate limiting. |
 | `Cake\View` | [Templates com layout](../view/view.go), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | Elements, Cells, temas, blocos extensíveis, helpers de HTML/URL/ativos, Breadcrumbs, formatos e views XML. |
@@ -233,3 +233,23 @@ descendentes, err := tree.Descendants(ctx, id)
 Go e CakePHP adquirem a mesma linha de bloqueio antes de alterar categorias. O Vereda recalcula os intervalos a partir da ordem dos irmãos e grava somente os limites que mudaram. A transação inclui a alteração do pai e as escritas de posição. [Implementação no Vereda](../orm/tree.go) · [Controller Go](../examples/cms/controller/categories.go)
 
 Prepare uma base nova com `-BancoTeste`, inicie os dois servidores contra essa base e execute `python scripts/comparar-artigos.py --tree --base-teste $base` nas portas configuradas. Acrescente `--banco mysql` para MySQL. O comparador cria e remove categorias fictícias em cada versão, verifica a ordem, os caminhos, os descendentes e força um erro de banco durante o movimento. Depois compara no SQL os pais e os limites de cada nó. [Teste SQLite](../examples/cms/tree_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)
+
+## Rotas de recursos no CMS
+
+`GET /api/articles` lista artigos e devolve links HTTP para o índice e o primeiro item da página. Esses links usam os nomes `api:articles:index` e `api:articles:view`. O detalhe `GET /api/articles/10/tags/2` devolve a tag 2 do artigo 10. O recurso de tags oferece somente detalhe dentro desse escopo.
+
+```go
+api := router.Scope("/api", "api:")
+articles := api.Resources("articles", "id", web.ResourceActions{Index: index, View: view})
+articles.Member("article_id").Resources("tags", "id", web.ResourceActions{View: tagView})
+```
+
+```php
+$api->resources('Articles', ['only' => ['index', 'view']], function (RouteBuilder $article): void {
+    $article->resources('Tags', ['only' => ['view']]);
+});
+```
+
+O nome de um recurso inclui o escopo e a ação. No CakePHP da referência, `connectOptions` configura os nomes explícitos usados para gerar os mesmos links. O Go registra apenas os handlers fornecidos e delega ao `ServeMux` a resposta para métodos indisponíveis. A referência declara a resposta `OPTIONS` do detalhe que o comparador exercita. [Configuração Go](../examples/cms/routes_resources.go) · [Configuração CakePHP](../reference/cakephp/config/routes.php) · [Rotas de recursos no CakePHP](https://book.cakephp.org/5.x/development/routing.html#resource-routing)
+
+O comparador `--recursos` confere a lista, abre o detalhe pelo link gerado, consulta a tag com dois IDs e verifica 404 para o índice aninhado omitido e 405 para o método indisponível. [Teste com SQLite](../examples/cms/resources_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)

@@ -6,6 +6,7 @@ namespace App\Controller;
 use Cake\Event\EventInterface;
 use Cake\Http\Exception\NotFoundException;
 use Cake\Http\Response;
+use Cake\Routing\Router;
 use Cake\View\JsonView;
 
 class ArticlesController extends AppController
@@ -28,7 +29,7 @@ class ArticlesController extends AppController
     {
         parent::beforeFilter($event);
         // A leitura é aberta; criar, editar e excluir exigem login.
-        $this->Authentication->allowUnauthenticated(['index', 'view', 'tags']);
+        $this->Authentication->allowUnauthenticated(['index', 'view', 'tags', 'resourceIndex', 'resourceView', 'resourceOptions']);
     }
 
     /**
@@ -81,6 +82,42 @@ class ArticlesController extends AppController
             ->all();
         $this->set(compact('articles', 'tags'));
         $this->viewBuilder()->setOption('serialize', ['articles', 'tags']);
+    }
+
+    public function resourceIndex(): void
+    {
+        $this->viewBuilder()->setClassName(JsonView::class);
+        $this->index();
+        $articles = $this->viewBuilder()->getVars()['articles'] ?? null;
+        if ($articles !== null) {
+            $list = Router::url(['_name' => 'api:articles:index', '?' => $this->request->getQueryParams()]);
+            $links = ["<$list>; rel=\"self\""];
+            foreach ($articles as $article) {
+                $item = Router::url(['_name' => 'api:articles:view', 'id' => $article->id]);
+                $links[] = "<$item>; rel=\"item\"";
+                break;
+            }
+            $this->setResponse($this->getResponse()->withHeader('Link', $links));
+        }
+    }
+
+    public function resourceView(string $id): void
+    {
+        $this->viewBuilder()->setClassName(JsonView::class);
+        $article = $this->Articles->find()->where(['Articles.id' => (int)$id])
+            ->contain(['Users', 'Tags'])->select(self::FIELDS)->first();
+        if ($article === null) {
+            $this->notFound();
+
+            return;
+        }
+        $this->set('article', $article);
+        $this->viewBuilder()->setOption('serialize', 'article');
+    }
+
+    public function resourceOptions(): Response
+    {
+        return $this->getResponse()->withStatus(405)->withHeader('Allow', 'GET, HEAD');
     }
 
     public function view(string $slug): void

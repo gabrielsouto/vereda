@@ -71,6 +71,7 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	})))
 	mux.Handle("POST /categories/move", protect(web.JSONCommand(categories.Move)))
 	articles := controller.ArticlesController{Articles: table.NewArticles(db, dialect)}
+	registerResources(named, articles)
 	accounts := controller.UsersController{Users: users, Auth: authn, Views: views}
 
 	login := web.FormProtection{Key: sessionKey, Required: []string{"email", "password"}}.
