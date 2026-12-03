@@ -4,6 +4,8 @@ A referência de comportamento é **CakePHP 5.4.5**, fixado no [Composer da livr
 
 Cada entrega parte de um comportamento observável na aplicação. A verificação compara código de uso, resposta HTTP e estado do banco quando houver gravação. O inventário inicial é por componente. Os detalhes de cada API entram conforme viram casos de comparação.
 
+Use o [roteiro de 38 entregas](roteiro-vereda.md) para acompanhar a ordem, os critérios de aceite e o estado dos itens em aberto.
+
 ## Aplicação web
 
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |

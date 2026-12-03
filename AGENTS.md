@@ -18,6 +18,9 @@ caso, com uma aplicação de referência em CakePHP 5.4.5 (`reference/cakephp`).
   Use `scripts/comparar-livraria.py` para conferir as rotas públicas e acrescente
   `--escrita` apenas com uma base fictícia preparada com `livraria-local.ps1 -Escrita`.
 - Comente o código e escreva o README em português.
+- Para continuar a paridade, consulte `docs/roteiro-vereda.md`. Retome o item
+  em andamento ou o primeiro pendente cujas dependências estejam concluídas.
+  Registre a evidência na linha do item ao concluir.
 
 ## Comandos
 

@@ -6,7 +6,7 @@ Primeira fatia de um framework web em Go inspirado nas convenções do CakePHP. 
 
 O [CMS](#rodar-a-primeira-rota) acompanha o tutorial do CakePHP. A [livraria](examples/livraria/README.md) oferece os cadastros das nove tabelas e compara suas relações com CakePHP 5.4.5. O [benchmark](benchmark/README.md) registra as medições de listagem, consulta e gravação.
 
-O [inventário de paridade](docs/paridade-cakephp.md) acompanha os componentes do CakePHP e os casos verificados no Vereda.
+O [inventário de paridade](docs/paridade-cakephp.md) acompanha os componentes do CakePHP e os casos verificados no Vereda. O [roteiro de 38 entregas](docs/roteiro-vereda.md) fixa a ordem, o escopo, as dependências e os testes de aceite de cada item restante.
 
 Para importar o ORM de outro projeto Go, rode `go get github.com/gabrielsouto/vereda/orm@latest`. Os módulos dos exemplos usam `replace` para apontar para o framework do mesmo clone. [Notas da v0.2.0](release-notes/v0.2.0.md)
 
