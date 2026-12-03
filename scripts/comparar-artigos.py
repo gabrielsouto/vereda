@@ -213,10 +213,10 @@ class Navegador:
             raise SystemExit(f"Login de {email} na porta {self.porta}: HTTP {status}")
         return cab
 
-    def pedir(self, caminho, campos=None, site="same-origin"):
+    def pedir(self, caminho, campos=None, site="same-origin", accept=NAVEGADOR):
         dados = None if campos is None else urlencode(campos, doseq=True).encode()
         pedido = Request(f"http://127.0.0.1:{self.porta}{caminho}", data=dados)
-        pedido.add_header("Accept", NAVEGADOR)
+        pedido.add_header("Accept", accept)
         if dados is not None:
             pedido.add_header("Sec-Fetch-Site", site)
             origem = f"http://127.0.0.1:{self.porta}" if site == "same-origin" else "http://outro-site.example"
@@ -721,6 +721,59 @@ def caminho_de(cabecalhos):
     return u.path + ("?" + u.query if u.query else "")
 
 
+def comparar_rotas(portas):
+    """Compara o escopo /admin/articles e verifica os links gerados por nome."""
+    base = "/admin/articles"
+    slug = "primeira-pauta"
+
+    def links(corpo):
+        parser = Tokens()
+        parser.feed(corpo)
+        return [dict(token[2]).get("href") for token in parser.saida if token[:2] == ("abre", "a")]
+
+    def resposta_json(navegador, caminho):
+        status, cabecalhos, corpo = navegador.pedir(caminho, accept="application/json")
+        if status != 200 or cabecalhos.get_content_type() != "application/json":
+            raise SystemExit(f"Porta {navegador.porta}, {caminho}: esperado HTTP 200 JSON, recebido {status} {corpo[:200]!r}")
+        return json.loads(corpo)
+
+    for nome, porta in portas:
+        anonimo = Navegador(porta)
+        for caminho in ("/admin", base, f"{base}/{slug}"):
+            status, cabecalhos, _ = anonimo.pedir(caminho)
+            if status != 302 or caminho_de(cabecalhos) != f"/users/login?redirect={quote(caminho, safe='')}":
+                raise SystemExit(f"{nome}: a rota {caminho} não exigiu login com retorno ao escopo")
+        publicar = consultar(porta)["articles"]
+        if len(publicar) != 3:
+            raise SystemExit(f"{nome}: a listagem pública foi afetada pelo escopo")
+
+        for email, ids in ((LIA, [10, 30]), (RUI, [20])):
+            leitor = Navegador(porta, email)
+            status, cabecalhos, _ = leitor.pedir("/admin")
+            if status != 302 or caminho_de(cabecalhos) != base:
+                raise SystemExit(f"{nome}: /admin não levou ao índice nomeado")
+            esperado = {"articles": [artigo for artigo in publicar if artigo["id"] in ids]}
+            if resposta_json(leitor, base) != esperado:
+                raise SystemExit(f"{nome}: a lista administrativa divergiu para {email}")
+
+        lia = Navegador(porta, LIA)
+        status, _, corpo = lia.pedir("/articles")
+        if status != 200 or base not in links(corpo):
+            raise SystemExit(f"{nome}: o índice público não deu acesso ao painel")
+        status, _, corpo = lia.pedir(base)
+        links_admin = [href for href in links(corpo) if href and href.startswith(base + "/")]
+        if status != 200 or links_admin != [f"{base}/{slug}", f"{base}/notas-de-campo"]:
+            raise SystemExit(f"{nome}: HTTP {status}, links do escopo incorretos: {links_admin!r}")
+        alvo = links_admin[0]
+        status, _, corpo = lia.pedir(alvo)
+        if status != 200 or base not in links(corpo) or resposta_json(lia, alvo) != consultar(porta, f"/articles/{slug}"):
+            raise SystemExit(f"{nome}: o link gerado não chegou à action administrativa")
+        for caminho, status in ((f"{base}/mapa-da-feira", 403), (f"{base}/inexistente", 404)):
+            if lia.pedir(caminho)[0] != status:
+                raise SystemExit(f"{nome}: HTTP {status} esperado em {caminho}")
+    print("Go e CakePHP: prefixo /admin, escopo /articles, links nomeados, login e autoria conferidos.")
+
+
 def comparar_auth(portas):
     """Login, logout e redirecionamentos do plugin Authentication e do web.Auth."""
     anonimos = [Navegador(porta) for _, porta in portas]
@@ -847,6 +900,8 @@ parser.add_argument("--formulario", action="store_true",
                     help="Compara o formulário HTML de criação: erros, CSRF, redirect e Flash; remove os artigos criados")
 parser.add_argument("--auth", action="store_true",
                     help="Compara login, logout e o redirecionamento das rotas protegidas")
+parser.add_argument("--rotas", action="store_true",
+                    help="Compara o prefixo /admin e o escopo de artigos com login")
 parser.add_argument("--tags", action="store_true",
                     help="Compara tags: listas por tag, tag_string na criação e na edição; restaura os dados ao final")
 parser.add_argument("--bake", action="store_true",
@@ -861,7 +916,7 @@ parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserve
                     help="Banco dos servidores comparados, usado para restaurar os dados ao final")
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
-grava_dados = args.formulario or args.tags or args.bake or args.crud or args.escrita or args.auth or args.timestamp
+grava_dados = args.formulario or args.tags or args.bake or args.crud or args.escrita or args.auth or args.timestamp or args.rotas
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
     parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
 if grava_dados and (not args.base_teste or args.vazia):
@@ -964,6 +1019,9 @@ if args.formulario:
 
 if args.auth:
     comparar_auth(portas)
+
+if args.rotas:
+    comparar_rotas(portas)
 
 if args.tags:
     comparar_tags(portas)

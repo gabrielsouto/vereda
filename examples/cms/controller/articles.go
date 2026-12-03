@@ -9,6 +9,7 @@ import (
 
 	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
 	"github.com/gabrielsouto/vereda/examples/cms/model/table"
+	"github.com/gabrielsouto/vereda/examples/cms/policy"
 	"github.com/gabrielsouto/vereda/orm"
 	"github.com/gabrielsouto/vereda/web"
 )
@@ -111,14 +112,10 @@ func (c ArticlesController) owned(ctx context.Context, slug string) (entity.Arti
 	if err != nil {
 		return article, err
 	}
-	if err := articleOwner.Authorize(ctx, article); err != nil {
+	if err := policy.AuthorizeOwner(ctx, article); err != nil {
 		return article, err
 	}
 	return article, nil
-}
-
-var articleOwner web.Policy[entity.User, entity.Article] = func(_ context.Context, user entity.User, article entity.Article) bool {
-	return user.ID == article.UserID
 }
 
 // SaveAdd liga o formulário de criação à action Add da API.

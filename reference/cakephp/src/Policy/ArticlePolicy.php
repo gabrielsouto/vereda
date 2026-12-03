@@ -11,6 +11,11 @@ use Authorization\IdentityInterface;
  */
 class ArticlePolicy
 {
+    public function canViewInAdmin(IdentityInterface $user, Article $article): bool
+    {
+        return $this->isAuthor($user, $article);
+    }
+
     public function canEdit(IdentityInterface $user, Article $article): bool
     {
         return $this->isAuthor($user, $article);

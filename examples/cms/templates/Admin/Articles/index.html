@@ -1,0 +1,11 @@
+{{define "title"}}Meus artigos{{end}}
+{{define "content"}}
+<h1>Meus artigos</h1>
+<ul>
+    {{range .Articles}}
+    <li><a href="{{adminArticlesURL "view" .Slug}}">{{.Title}}</a></li>
+    {{else}}
+    <li>Você ainda não tem artigos.</li>
+    {{end}}
+</ul>
+{{end}}

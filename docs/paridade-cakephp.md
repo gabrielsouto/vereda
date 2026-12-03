@@ -8,7 +8,7 @@ Cada entrega parte de um comportamento observável na aplicação. A verificaç�
 
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
 | --- | --- | --- |
-| `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [`web.Router`](../web/router.go) registra nomes e gera caminhos com parâmetros e query. | Escopos e prefixos, rotas de recursos, restrições de parâmetros, URL absoluta, host, extensão e geração por destino. |
+| `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [`web.Router`](../web/router.go) gera URLs com nome. [Escopos aninhados e prefixos](../web/scope.go) agrupam caminhos, nomes e middlewares. | Rotas de recursos, restrições de parâmetros, URL absoluta, host, extensão e geração por destino. |
 | `Cake\Controller` | [Actions tipadas](../web/json.go), controllers do CMS, paginação e Flash. | Ciclo de vida do controller, callbacks, registro de Components, cache condicional e ação genérica de páginas. |
 | `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários e redirecionamento](../web/form.go), [sessão tipada em cookie assinado](../web/session.go) e [Flash](../web/flash.go). | Sessões com armazenamento no servidor, upload, cliente HTTP com opções reutilizáveis, filas de middleware por escopo, CORS e rate limiting. |
 | `Cake\View` | [Templates com layout](../view/view.go), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | Elements, Cells, temas, blocos extensíveis, helpers de HTML/URL/ativos, Breadcrumbs, formatos e views XML. |
@@ -23,7 +23,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
 | --- | --- | --- |
-| `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações e chaves geradas. SQLite, SQL Server e MySQL estão nos exemplos. | Builder de expressões e joins explícitos, agregações, unions, subconsultas, locking, conversão de tipos e operações em lote. |
+| `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações, chaves geradas e [SELECT com projeção tipada, joins, filtros agrupados e contagem](../orm/select.go). SQLite, SQL Server e MySQL estão nos exemplos. | Expressões e agregações adicionais, unions, subconsultas no builder, locking, conversão de tipos e operações em lote. |
 | `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados e [paginação](../orm/paginate.go). | Localização de repositórios configuráveis, result sets com transformação, regras reutilizáveis e cache de consultas. |
 | `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go) e [Timestamp](../orm/timestamp.go). A livraria cobre relações opcionais e autorreferentes. Finders componíveis e regras de gravação têm exemplos no CMS. | Tipos compostos, hidratação configurável, gravação de árvores de associações, alternativas de carregamento, callbacks e outros Behaviors. |
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O CMS usa regras por operação. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores e validação aninhada. |
@@ -159,3 +159,58 @@ No CakePHP, Authentication resolve a identidade da sessão e Authorization consu
 `web.CSRF` verifica o token dos formulários e o cookie assinado. `web.FormProtection` verifica separadamente a ação, os campos esperados e os valores fixos configurados. O CMS usa a segunda proteção no login, em paralelo com o `FormProtectionComponent` da referência. Os helpers `csrfField` e `formToken` renderizam os campos ocultos. [Proteção de formulários no CakePHP](https://book.cakephp.org/5.x/controllers/components/form-protection.html)
 
 O comparador `--auth --formulario --crud` verifica redirecionamentos, login, logout, política de autoria e a recusa de tokens ausentes, inválidos e de campos adulterados. O [teste de integridade](../web/form_protection_test.go) cobre também alteração da ação e de valores fixos.
+
+## Query Builder no relatório por editora
+
+`GET /relatorios/livros-por-editora?ano=2002` devolve a contagem de livros de cada editora em ordem de ID. O filtro por ano fica no `ON` do `LEFT JOIN`. Assim, editoras sem livros naquele ano continuam no resultado, e `COUNT(livro.id)` devolve zero para elas. Omitir `ano` retorna o total de todos os anos. Um valor inválido recebe HTTP 422.
+
+**CakePHP**
+
+```php
+$query = $this->find();
+$query->select(['Editoras.id', 'Editoras.nome', 'total_livros' => $query->func()->count('Livros.id')])
+    ->leftJoinWith('Livros', fn (SelectQuery $livros) => $livros->where(['Livros.ano_publicacao' => $ano]))
+    ->groupBy(['Editoras.id', 'Editoras.nome'])
+    ->orderByAsc('Editoras.id');
+```
+
+**Vereda**
+
+```go
+id, nome, livro := orm.Col("editora.id"), orm.Col("editora.nome"), orm.Col("livro.id")
+on := orm.And(
+    orm.Eq(orm.Col("livro.editora_id"), id),
+    orm.Eq(orm.Col("livro.ano_publicacao"), orm.Value(ano)),
+)
+return orm.Select(db, "editora", func(row *ResumoEditora) []any {
+    return []any{&row.ID, &row.Nome, &row.TotalLivros}
+}, id, nome, orm.Count(livro).As("total_livros")).
+    LeftJoin("livro", on).GroupBy(id, nome).OrderBy(id, false).All(ctx)
+```
+
+Em Go, `Col` valida o identificador e `Value` cria um parâmetro do driver. A projeção lê o resultado em `ResumoEditora`. O teste HTTP em SQLite confere os totais e uma consulta por requisição bem-sucedida. O comparador `--relatorios` valida o JSON com e sem ano, ano sem resultados e entradas inválidas. [Table em Go](../examples/livraria/model/table/editoras.go) · [Table em CakePHP](../reference/livraria/src/Model/Table/EditorasTable.php) · [Query Builder no CakePHP](https://book.cakephp.org/5.x/orm/query-builder.html#using-sql-functions)
+
+## Escopos e prefixos no CMS
+
+O índice público oferece o link **Meus artigos** ao usuário logado. `/admin` redireciona ao índice `/admin/articles`. O painel lista os artigos do usuário. O detalhe administrativo devolve HTTP 403 ao acessar um artigo de outro autor. As actions ficam em `controller/admin` no Go e em `Controller/Admin` no CakePHP.
+
+**CakePHP**
+
+```php
+$routes->prefix('Admin', ['_namePrefix' => 'admin:'], function (RouteBuilder $admin): void {
+    $admin->scope('/articles', ['_namePrefix' => 'articles:'], function (RouteBuilder $articles): void {
+        $articles->get('/{slug}', 'Articles::view', 'view')->setPass(['slug']);
+    });
+});
+```
+
+**Vereda**
+
+```go
+admin := router.Prefix("Admin").With(auth.Require)
+articles := admin.Scope("/articles", "articles:")
+articles.Handle("view", "GET /{slug}", detail)
+target, err := articles.URL("view", map[string]string{"slug": slug}, nil)
+```
+
+`Prefix("Admin")` acrescenta `/admin` ao caminho e `admin:` ao nome. O escopo aninhado forma `admin:articles:view` e herda o middleware de login. O layout da referência usa `prefix => false` nos links de login e logout, que apontam para o controller público. O comparador `--rotas --base-teste $base` verifica os redirecionamentos, segue os links nomeados das páginas e compara a lista e o detalhe em JSON. [Rotas no Go](../examples/cms/routes.go) · [Rotas no CakePHP](../reference/cakephp/config/routes.php) · [Prefixos no CakePHP](https://book.cakephp.org/5.x/development/routing.html#prefix-routing)

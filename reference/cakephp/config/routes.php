@@ -6,6 +6,13 @@ use Cake\Routing\RouteBuilder;
 
 return function (RouteBuilder $routes): void {
     $routes->setRouteClass(DashedRoute::class);
+    $routes->prefix('Admin', ['_namePrefix' => 'admin:'], function (RouteBuilder $admin): void {
+        $admin->get('/', 'Articles::home', 'home');
+        $admin->scope('/articles', ['_namePrefix' => 'articles:'], function (RouteBuilder $articles): void {
+            $articles->get('/', 'Articles::index', 'index');
+            $articles->get('/{slug}', 'Articles::view', 'view')->setPass(['slug']);
+        });
+    });
     $routes->scope('/', function (RouteBuilder $builder): void {
         $builder->get('/articles', 'Articles::index');
         $builder->post('/articles', 'Articles::add');

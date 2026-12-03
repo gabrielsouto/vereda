@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/gabrielsouto/vereda/examples/cms/controller"
+	"github.com/gabrielsouto/vereda/examples/cms/controller/admin"
 	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
 	"github.com/gabrielsouto/vereda/examples/cms/model/table"
 	"github.com/gabrielsouto/vereda/orm"
@@ -38,6 +39,13 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	views := mustViews(template.FuncMap{
 		"articleURL": func(action, slug string) (string, error) {
 			return named.URL("articles:"+action, map[string]string{"slug": slug}, nil)
+		},
+		"adminArticlesURL": func(action string, slugs ...string) (string, error) {
+			var params map[string]string
+			if len(slugs) > 0 {
+				params = map[string]string{"slug": slugs[0]}
+			}
+			return named.URL("admin:articles:"+action, params, nil)
 		},
 	})
 	users := table.NewUsers(db, dialect)
@@ -81,6 +89,19 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	named.Handle("articles:edit", "GET /articles/edit/{slug}", protect(edit))
 	mux.Handle("POST /articles/edit/{slug}", protect(edit))
 	named.Handle("articles:delete", "POST /articles/delete/{slug}", protect(web.Post(views, "slug", "/articles", articles.Delete)))
+
+	adminRoutes := named.Prefix("Admin").With(protect)
+	adminArticles := adminRoutes.Scope("/articles", "articles:")
+	editor := admin.ArticlesController{Articles: articles.Articles}
+	adminArticles.Handle("index", "GET /", web.Render(views, "Admin/Articles/index", web.Query(editor.Index)))
+	adminArticles.Handle("view", "GET /{slug}", web.Render(views, "Admin/Articles/view", web.Param("slug", editor.View)))
+	adminIndex, err := adminArticles.URL("index", nil, nil)
+	if err != nil {
+		panic(err)
+	}
+	adminRoutes.Handle("home", "GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, adminIndex, http.StatusFound)
+	}))
 
 	for _, register := range bakedRoutes {
 		register(mux, views, db, dialect, protect)

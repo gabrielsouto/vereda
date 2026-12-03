@@ -2,6 +2,9 @@
 {{define "content"}}
 <h1>Artigos</h1>
 <p><a href="/articles/add">Novo artigo</a></p>
+{{if identity}}
+<p><a href="{{adminArticlesURL "index"}}">Meus artigos</a></p>
+{{end}}
 <table>
     <thead>
         <tr><th>Título</th><th>Autor</th><th>Ações</th></tr>

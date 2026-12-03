@@ -7,6 +7,9 @@ $this->assign('title', 'Artigos');
 ?>
 <h1>Artigos</h1>
 <p><?= $this->Html->link('Novo artigo', ['action' => 'add']) ?></p>
+<?php if ($this->Identity->isLoggedIn()): ?>
+<p><?= $this->Html->link('Meus artigos', ['_name' => 'admin:articles:index']) ?></p>
+<?php endif; ?>
 <table>
     <thead>
         <tr><th>Título</th><th>Autor</th><th>Ações</th></tr>

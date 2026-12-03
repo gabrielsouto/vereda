@@ -566,6 +566,8 @@ python scripts/comparar-artigos.py --detalhe --html
 
 O comparador confere HTTP 200, tipo JSON e a lista esperada, incluindo ordem, IDs numéricos, títulos, e-mails e paginação nas duas respostas. Em seguida, pede dez combinações de `page` e `limit`, inclusive valores inválidos e páginas além da última, e exige o mesmo status e o mesmo JSON nas duas aplicações. Com `--detalhe`, ele também abre `/articles/{slug}` para os três artigos e exige `404` com `{"error":"Recurso não encontrado"}` para um slug inexistente. Para o cenário vazio, prepare cada servidor com `.\scripts\sqlserver-local.ps1 -ListaVazia` antes de iniciá-lo e use `python scripts/comparar-artigos.py --vazia --detalhe`. Essa opção usa `vereda_cms_empty`, um segundo banco com o mesmo esquema. O comparador aceita `--go` e `--cake` para testar portas alternativas.
 
+Para conferir o painel **Meus artigos**, entre no CMS e abra `/admin`. O comparador `--rotas --base-teste $base` verifica o prefixo, os links por nome e as rotas protegidas usando a base fictícia da próxima seção. [Escopos e prefixos no CMS](docs/paridade-cakephp.md#escopos-e-prefixos-no-cms)
+
 ### Comparação com escrita
 
 Crie uma base descartável com o esquema e os dados fictícios. Use um nome novo por rodada se um teste anterior foi interrompido.
