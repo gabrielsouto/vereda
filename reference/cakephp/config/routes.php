@@ -44,6 +44,7 @@ return function (RouteBuilder $routes): void {
         $builder->get('/article-translations/{slug}', 'Translations::view')->setPass(['slug']);
         $builder->post('/article-translations', 'Translations::save');
         $builder->post('/article-events', 'ArticleEvents::run');
+        $builder->get('/article-catalog', 'ArticleCatalog::index');
         $builder->get('/editorial-notes/{id}', 'EditorialNotes::view')->setPass(['id']);
         $builder->post('/editorial-notes', 'EditorialNotes::add');
         $builder->post('/editorial-notes/edit', 'EditorialNotes::edit');

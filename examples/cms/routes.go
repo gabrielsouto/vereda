@@ -58,6 +58,15 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	protect := authn.Require
 	categoryWrites := registerCategoryRoutes(mux, db, dialect, protect)
 	articles := controller.ArticlesController{Articles: table.NewArticles(db, dialect)}
+	registry, err := catalogRegistry(&articles.Articles)
+	if err != nil {
+		panic(err)
+	}
+	dependencies, err := registry.Build(context.Background())
+	if err != nil {
+		panic(err)
+	}
+	registerCatalogRoute(mux, dependencies)
 	articleEvents := controller.ArticleEventsController{Articles: articles.Articles}
 	mux.Handle("POST /article-events", protect(web.JSONCommand(articleEvents.Run)))
 	registerResources(named, articles)

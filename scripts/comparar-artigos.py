@@ -54,6 +54,19 @@ def consultar(porta, caminho="/articles", status=200):
     return chamar(porta, caminho, status)[0]
 
 
+def comparar_catalogo(portas, artigos):
+    def titulos(rows):
+        return [{"id": row["id"], "title": row["title"].strip()} for row in rows]
+
+    expected = {"articles": titulos(artigos), "lia_articles": titulos(row for row in artigos if row["user_id"] == 7)}
+    for name, port in portas:
+        for _ in range(2):
+            actual = consultar(port, "/article-catalog")
+            if actual != expected:
+                raise SystemExit(f"{name}: catálogo divergente {actual!r}, esperado {expected!r}")
+    print("Go e CakePHP: aliases de artigos devolveram catálogos independentes em requisições sucessivas.")
+
+
 class Tokens(HTMLParser):
     """Reduz o HTML a tags, atributos e texto, sem espaços de indentação e com entidades decodificadas.
     Assim o &#39; do Go e o &#039; do PHP, ou a quebra de linha entre <li>, não contam como diferença."""
@@ -1298,6 +1311,7 @@ parser.add_argument("--timestamp", action="store_true",
                     help="Compara created/modified na gravação e no rollback, em base descartável")
 parser.add_argument("--editorial", action="store_true", help="Compara Timestamp e CounterCache configuráveis em base descartável")
 parser.add_argument("--eventos", action="store_true", help="Compara listeners e o evento após o commit de artigos com tags")
+parser.add_argument("--catalogo", action="store_true", help="Compara catálogos com dois aliases de Table e serviço injetado")
 parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
 parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver",
@@ -1404,6 +1418,9 @@ if args.editorial:
 
 if args.eventos:
     comparar_eventos(portas)
+
+if args.catalogo:
+    comparar_catalogo(portas, esperado)
 
 if args.html and not args.vazia:
     comparar_html(portas)

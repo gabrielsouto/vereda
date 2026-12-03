@@ -17,7 +17,7 @@ Use o [roteiro de 38 entregas](roteiro-vereda.md) para acompanhar a ordem, os cr
 | `Cake\Error` | [Respostas de erro](../web/json.go) e telas de erro no CMS. | Tratamento integrado de erros e panics com logging, renderizadores configuráveis e relatórios da aplicação. |
 | `Cake\Network` | `net`, `net/tls` e `net/http` oferecem as operações básicas de socket e transporte. | Demonstrar timeout, TLS e falhas de conexão em um cliente reutilizável. |
 | `Cake\Core` | [Composição explícita da aplicação](../examples/cms/routes.go) e parâmetros de ambiente. A estrutura do CMS segue as convenções de controller e model. | Configuração em camadas, registro e inicialização de plugins, serviços, eventos da aplicação e retry configurável. |
-| `Cake\Container` | Injeção por construtores e interfaces nos exemplos. | Registro de serviços, escopos de instância, fábricas e substituição de dependências em testes. |
+| `Cake\Container` | [Registro tipado, aliases, fábricas, escopos e substituição](#localizador-de-tables-e-serviços-no-catálogo). | Integração com configuração, bootstrap e plugins. |
 
 As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [integridade do formulário de login](../web/form_protection.go) e hashing de senha em [`auth`](../auth/password.go). Políticas de cabeçalhos, CSP e redirecionamento para HTTPS continuam no inventário. [Segurança no CakePHP](https://book.cakephp.org/5.x/security.html)
 
@@ -26,7 +26,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
 | --- | --- | --- |
 | `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações, chaves geradas e [SELECT com projeção tipada, joins e expressões agrupadas](../orm/select.go). A livraria demonstra [filtros e agregações SQL](#expressões-sql-no-relatório-de-preços), [consultas compostas](#consultas-compostas-no-relatório-de-movimentos) e [tipos exatos, chaves compostas e lotes](#tipos-chaves-compostas-e-lotes-de-tarifas). SQLite, SQL Server e MySQL estão nos exemplos. | Locking e ampliação do esquema e das migrations por dialeto. |
-| `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados e [paginação](../orm/paginate.go). | Localização de repositórios configuráveis, result sets com transformação, regras reutilizáveis e cache de consultas. |
+| `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados, [paginação](../orm/paginate.go) e [localização de repositórios](#localizador-de-tables-e-serviços-no-catálogo). | Result sets com transformação e cache de consultas. |
 | `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go), [Timestamp e CounterCache configuráveis](#timestamp-e-countercache-nas-notas-editoriais). A livraria cobre relações opcionais e autorreferentes e [grafos de associações](#leitura-e-gravação-do-grafo-de-pedido). O CMS demonstra finders, regras de gravação e [Tree por escopo](#tree-avançado-no-cms). | Eventos e result sets. |
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O CMS usa regras por operação. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores e validação aninhada. |
 | `Cake\Form` | [`web.Form`](../web/form.go) decodifica formulários, chama ações tipadas e volta a exibir erros. [`view.Form`](../view/form.go) renderiza controles e valores. | Formulários sem Table com esquema e validação declarativos, formulários aninhados, campos compostos e execução reutilizável. |
@@ -460,3 +460,25 @@ $stopped = $events->dispatch(new Event('CMS.beforePublish', $this, $pedido))->is
 `TableEvents[T]` oferece registros tipados para consulta e gravação. O listener de `Model.beforeFind` pode ajustar a consulta, inclusive a da paginação. `SaveGraph` publica eventos antes e depois das regras, antes da gravação e depois dos vínculos. A notificação `Model.afterSaveCommit` ocorre após o commit, quando a conexão da transação já foi encerrada. Se esse listener devolver erro, `PostCommitError` acompanha o resultado gravado. [Eventos Go](../event/bus.go) · [Eventos da Table](../orm/table_events.go) · [Controller Go](../examples/cms/controller/article_events.go) · [Controller CakePHP](../reference/cakephp/src/Controller/ArticleEventsController.php) · [Eventos do CakePHP](https://book.cakephp.org/5.x/core-libraries/events.html)
 
 Em bases fictícias novas, `python scripts/comparar-artigos.py --eventos --timestamp --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. A comparação verificou a sequência de eventos, a remoção do listener, o bloqueio da operação, o vínculo com a tag e um único pós-commit. Um `CHECK` que rejeita a gravação do vínculo testou o rollback e a ausência do pós-commit. O teste SQLite também consultou o vínculo de dentro do listener pós-commit e verificou que um erro do listener retorna `PostCommitError` com a entidade gravada. [Teste do registro](../event/bus_test.go) · [Testes da Table](../examples/cms/article_events_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)
+
+## Localizador de Tables e serviços no catálogo
+
+`GET /article-catalog` devolve os títulos de todos os artigos e, na mesma resposta, o subconjunto de Lia. `Articles` e `LiaArticles` consultam a tabela física `articles`, com configuração própria por registro. No Go, `PublicArticles` também é um alias que aponta para a mesma instância de `Articles`. No CakePHP, `fetchTable()` resolve cada Table por seu alias.
+
+```go
+scope := dependencies.Scope(r.Context())
+articles, err := container.Resolve(scope, publicArticlesKey)
+```
+
+```php
+public function index(CatalogLabels $labels): void
+{
+    $articles = $this->fetchTable('Articles');
+    $liaArticles = $this->fetchTable('LiaArticles');
+    // A mesma instância de $labels formata os títulos das duas listas.
+}
+```
+
+O `Registry` registra instâncias e fábricas por chaves tipadas. `Build` valida os aliases e prepara uma configuração independente para a aplicação. A fábrica `Shared` usa o contexto da aplicação e é chamada uma vez nessa configuração. Uma fábrica `PerRequest` usa o contexto do `Scope` da requisição. O formatador mantém um cache de títulos naquele escopo. `Replace` troca a fábrica no registro antes de construir outra configuração, como no teste que injeta um formatador substituto na action. Resoluções da mesma dependência e escopo compartilham também um eventual erro de inicialização. [Localizador Go](../container/registry.go) · [Registro do CMS](../examples/cms/routes_catalog.go) · [Action CakePHP](../reference/cakephp/src/Controller/ArticleCatalogController.php) · [TableLocator do CakePHP](https://book.cakephp.org/5.x/orm/table-objects.html#using-the-tablelocator) · [Injeção de dependências no CakePHP](https://book.cakephp.org/5.x/development/dependency-injection.html)
+
+`go test -count=1 ./container` conferiu identidade entre aliases, substituição entre configurações, resolução concorrente, contextos e falhas. `go -C examples/cms test -run TestCatalogo -count=1 ./...` passou no SQLite e exercitou a mesma rota com um serviço substituto. `python scripts/comparar-artigos.py --catalogo --detalhe --banco <dialeto> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. [Testes do localizador](../container/registry_test.go) · [Teste HTTP](../examples/cms/article_catalog_test.go)
