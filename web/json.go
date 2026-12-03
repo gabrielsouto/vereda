@@ -146,7 +146,6 @@ func HTML(w http.ResponseWriter, r *http.Request, v *view.View, template string,
 // writeHTML renderiza a página com as mensagens Flash pendentes da requisição
 // anterior e as desta resposta.
 func writeHTML(w http.ResponseWriter, r *http.Request, v *view.View, template string, value any, err error, flashes ...view.Flash) {
-	flashes = append(takeFlash(w, r), flashes...)
 	status := http.StatusOK
 	switch {
 	case err == nil:
@@ -158,6 +157,11 @@ func writeHTML(w http.ResponseWriter, r *http.Request, v *view.View, template st
 		log.Print(err)
 		status, template, value = http.StatusInternalServerError, "Error/error500", nil
 	}
+	renderHTML(w, r, v, template, value, status, flashes...)
+}
+
+func renderHTML(w http.ResponseWriter, r *http.Request, v *view.View, template string, value any, status int, flashes ...view.Flash) {
+	flashes = append(takeFlash(w, r), flashes...)
 	// Renderiza antes de escrever, para uma falha do template virar 500 e não uma página pela metade.
 	var body bytes.Buffer
 	if err := v.Render(&body, r, template, value, flashes...); err != nil {

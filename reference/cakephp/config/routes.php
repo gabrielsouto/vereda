@@ -30,6 +30,7 @@ return function (RouteBuilder $routes): void {
         });
     });
     $routes->scope('/', function (RouteBuilder $builder): void {
+        $builder->connect('/contact', 'Contacts::index')->setMethods(['GET', 'HEAD', 'POST']);
         foreach (['main' => '/categories', 'archive' => '/archive/categories'] as $catalog => $path) {
             $target = ['controller' => 'Categories', 'catalog' => $catalog];
             $builder->get($path, $target + ['action' => 'index']);

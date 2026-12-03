@@ -1,0 +1,32 @@
+{{define "title"}}Contato{{end}}
+{{define "content"}}
+<h1>Contato</h1>
+{{with .Data}}
+<section id="contact-receipt" aria-label="Prévia do recibo">
+    <h2>Prévia do recibo</h2>
+    <dl>
+        <dt>Nome</dt><dd id="receipt-name">{{.Sender.Name}}</dd>
+        <dt>E-mail</dt><dd id="receipt-email">{{.Sender.Email}}</dd>
+        <dt>Caracteres da mensagem</dt><dd id="receipt-message-chars">{{.MessageChars}}</dd>
+    </dl>
+</section>
+{{end}}
+{{$form := form .}}
+<form method="post" accept-charset="utf-8" action="/contact">
+    {{csrfField}}
+    <fieldset>
+        <legend>Remetente</legend>
+        {{$form.Error "sender"}}
+        <label for="sender-name">Nome</label>
+        <input type="text" name="sender[name]" id="sender-name" required value="{{.Values.Get "sender[name]"}}">
+        {{$form.Error "sender.name"}}
+        <label for="sender-email">E-mail</label>
+        <input type="email" name="sender[email]" id="sender-email" required value="{{.Values.Get "sender[email]"}}">
+        {{$form.Error "sender.email"}}
+    </fieldset>
+    <label for="message">Mensagem</label>
+    <textarea name="message" id="message" required minlength="10" maxlength="500">{{.Values.Get "message"}}</textarea>
+    {{$form.Error "message"}}
+    <button type="submit">Gerar prévia do recibo</button>
+</form>
+{{end}}

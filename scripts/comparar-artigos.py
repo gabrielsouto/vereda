@@ -147,6 +147,92 @@ def comparar_validacao_composta(portas):
     print("Go e CakePHP: conjuntos de criação, edição e importação, regra condicional e erros por caminho conferidos.")
 
 
+class ContactPage(HTMLParser):
+    def __init__(self, html):
+        super().__init__()
+        self.fields, self.errors, self.receipt = {}, {}, {}
+        self.capture = None
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "input" and attrs.get("name") in ("sender[name]", "sender[email]"):
+            self.fields[attrs["name"]] = attrs.get("value", "")
+        elif tag == "textarea" and attrs.get("name") == "message":
+            self.capture = (tag, self.fields, "message", [])
+        elif tag == "dd" and attrs.get("id", "").startswith("receipt-"):
+            self.capture = (tag, self.receipt, attrs["id"], [])
+        elif tag == "div" and attrs.get("class") == "error-message":
+            key = attrs.get("id", "").replace(".", "-")
+            self.capture = (tag, self.errors, key, [])
+
+    def handle_data(self, data):
+        if self.capture:
+            self.capture[3].append(data)
+
+    def handle_endtag(self, tag):
+        if self.capture and self.capture[0] == tag:
+            _, target, key, text = self.capture
+            target[key] = "".join(text)
+            self.capture = None
+
+
+def comparar_contato(portas):
+    path = "/contact"
+    sender = {"name": 'Lia <Arquivo> & revisão', "email": "lia@example.org"}
+    message = "Olá, revisão semanal!"
+    receipt = {"sender": sender, "message_chars": len(message)}
+    invalid = {
+        "sender.email": {"email": "Informe um e-mail válido"},
+        "message": {"minLength": "A mensagem precisa de pelo menos 10 caracteres"},
+    }
+    for name, port in portas:
+        browser = Navegador(port)
+        get = ContactPage(browser.tela_formulario(path))
+        if get.fields != {"sender[name]": "", "sender[email]": "", "message": ""} or get.errors or get.receipt:
+            raise SystemExit(f"{name}: tela inicial de contato inesperada {vars(get)!r}")
+        fields = {"sender[name]": sender["name"], "sender[email]": "email inválido", "message": "Curta"}
+        status, _, body = browser.enviar(fields, caminho=path)
+        page = ContactPage(body)
+        html_errors = {key.replace(".", "-") + "-error": next(iter(messages.values())) for key, messages in invalid.items()}
+        if status != 422 or page.fields != fields or page.errors != html_errors or page.receipt:
+            raise SystemExit(f"{name}: contato inválido em HTML: HTTP {status} {vars(page)!r}")
+        status, _, body = browser.enviar({"sender": "Lia", "message[]": "Texto"}, caminho=path)
+        page = ContactPage(body)
+        if status != 422 or page.errors != {"sender-error": "Informe um objeto", "message-error": "Informe um texto"} or page.receipt:
+            raise SystemExit(f"{name}: tipos inválidos no contato HTML: HTTP {status} {vars(page)!r}")
+        fields.update({"sender[email]": sender["email"], "message": message})
+        status, _, body = browser.enviar(fields, caminho=path)
+        page = ContactPage(body)
+        want = {"receipt-name": sender["name"], "receipt-email": sender["email"], "receipt-message-chars": str(receipt["message_chars"])}
+        if status != 200 or page.receipt != want or page.errors:
+            raise SystemExit(f"{name}: recibo HTML: HTTP {status} {vars(page)!r}")
+
+        for payload, code, expected in [
+            ({"sender": sender, "message": message}, 200, receipt),
+            ({"sender": {**sender, "email": "email inválido"}, "message": "Curta"}, 422, {"errors": invalid}),
+            ({"sender": {}, "message": message}, 422, {"errors": {
+                "sender.name": {"_required": "Campo obrigatório"}, "sender.email": {"_required": "Campo obrigatório"},
+            }}),
+            ({"sender": [], "message": message}, 422, {"errors": {"sender": {"object": "Informe um objeto"}}}),
+        ]:
+            request = Request(
+                f"http://127.0.0.1:{port}{path}", data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers={"Content-Type": "application/json", "Accept": "application/json"},
+            )
+            try:
+                response = urlopen(request, timeout=15)
+            except HTTPError as error:
+                response = error
+            with response:
+                if response.status != code or response.headers.get_content_type() != "application/json":
+                    raise SystemExit(f"{name}: formulário JSON retornou HTTP {response.status} {response.read()[:500]!r}")
+                actual = json.load(response)
+                if actual != expected:
+                    raise SystemExit(f"{name}: contato JSON divergente com {payload!r}: {actual!r}, esperava {expected!r}")
+    print("Go e CakePHP: contato em HTML e JSON devolveu os mesmos erros, valores reapresentados e recibo.")
+
+
 class Tokens(HTMLParser):
     """Reduz o HTML a tags, atributos e texto, sem espaços de indentação e com entidades decodificadas.
     Assim o &#39; do Go e o &#039; do PHP, ou a quebra de linha entre <li>, não contam como diferença."""
@@ -1394,13 +1480,14 @@ parser.add_argument("--eventos", action="store_true", help="Compara listeners e 
 parser.add_argument("--catalogo", action="store_true", help="Compara catálogos com dois aliases de Table e serviço injetado")
 parser.add_argument("--colecoes", action="store_true", help="Compara projeção, grupos, índices, combinações e redução dos artigos")
 parser.add_argument("--validacao-composta", action="store_true", help="Compara regras nomeadas, condicionais e aninhadas em dados fictícios")
+parser.add_argument("--contato", action="store_true", help="Compara o formulário sem Table em HTML e JSON")
 parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
 parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver",
                     help="Banco dos servidores comparados, usado para restaurar os dados ao final")
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
-grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita, args.validacao_composta,
+grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita, args.validacao_composta, args.contato,
                   args.auth, args.timestamp, args.editorial, args.eventos, args.rotas, args.tree, args.tree_advanced, args.translate))
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
     parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
@@ -1507,6 +1594,8 @@ if args.colecoes:
     comparar_colecoes(portas, esperado)
 if args.validacao_composta:
     comparar_validacao_composta(portas)
+if args.contato:
+    comparar_contato(portas)
 
 if args.html and not args.vazia:
     comparar_html(portas)

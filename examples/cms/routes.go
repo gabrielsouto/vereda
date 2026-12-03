@@ -12,6 +12,7 @@ import (
 
 	"github.com/gabrielsouto/vereda/examples/cms/controller"
 	"github.com/gabrielsouto/vereda/examples/cms/controller/admin"
+	"github.com/gabrielsouto/vereda/examples/cms/form"
 	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
 	"github.com/gabrielsouto/vereda/examples/cms/model/table"
 	"github.com/gabrielsouto/vereda/orm"
@@ -57,6 +58,9 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 		LoginURL: "/users/login",
 	}
 	protect := authn.Require
+	contact := form.Contact(views)
+	mux.Handle("GET /contact", contact)
+	mux.Handle("POST /contact", contact)
 	categoryWrites := registerCategoryRoutes(mux, db, dialect, protect)
 	articles := controller.ArticlesController{Articles: table.NewArticles(db, dialect)}
 	registry, err := catalogRegistry(&articles.Articles)
@@ -151,7 +155,7 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 		if r.Method != http.MethodPost || contentType != "application/json" {
 			return false
 		}
-		return r.URL.Path == "/articles" || r.URL.Path == "/article-translations" || r.URL.Path == "/article-events" ||
+		return r.URL.Path == "/articles" || r.URL.Path == "/article-translations" || r.URL.Path == "/article-events" || r.URL.Path == "/contact" ||
 			strings.HasPrefix(r.URL.Path, "/article-validation/") || categoryWrites[r.URL.Path] || editorialWrites[r.URL.Path] != nil
 	}}
 	return http.NewCrossOriginProtection().Handler(csrf.Middleware(authn.Middleware(mux)))

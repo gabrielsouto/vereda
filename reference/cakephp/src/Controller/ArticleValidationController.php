@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Form\FieldErrors;
 use Cake\View\JsonView;
 use stdClass;
 
@@ -60,26 +61,11 @@ final class ArticleValidationController extends AppController
             $errors['entries'][$index] = $rules;
         }
         if ($errors) {
-            $this->json(['errors' => $this->fieldPaths($errors)], 422);
+            $this->json(['errors' => FieldErrors::paths($errors)], 422);
 
             return;
         }
         $this->json(['scenario' => $scenario, 'valid' => true]);
-    }
-
-    private function fieldPaths(array $tree, string $prefix = ''): array
-    {
-        $result = [];
-        foreach ($tree as $name => $rules) {
-            $path = $prefix . $name;
-            if (is_array(reset($rules))) {
-                $result += $this->fieldPaths($rules, $path . '.');
-            } else {
-                $result[$path] = $rules;
-            }
-        }
-
-        return $result;
     }
 
     private function json(array $result, int $status = 200): void

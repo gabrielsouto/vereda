@@ -29,7 +29,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados, [paginação](../orm/paginate.go) e [localização de repositórios](#localizador-de-tables-e-serviços-no-catálogo). | Result sets com transformação e cache de consultas. |
 | `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go), [Timestamp e CounterCache configuráveis](#timestamp-e-countercache-nas-notas-editoriais). A livraria cobre relações opcionais e autorreferentes e [grafos de associações](#leitura-e-gravação-do-grafo-de-pedido). O CMS demonstra finders, regras de gravação e [Tree por escopo](#tree-avançado-no-cms). | Eventos e result sets. |
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). [Validação composta](#validação-composta-de-artigos) com conjuntos nomeados, condições, regras reutilizáveis e campos aninhados. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Ampliar o catálogo de regras e mensagens conforme novos usos. |
-| `Cake\Form` | [`web.Form`](../web/form.go) decodifica formulários, chama ações tipadas e volta a exibir erros. [`view.Form`](../view/form.go) renderiza controles e valores. | Formulários sem Table com esquema e validação declarativos, formulários aninhados, campos compostos e execução reutilizável. |
+| `Cake\Form` | [Formulário sem Table](#formulário-de-contato-sem-table) com esquema tipado, objetos aninhados e ação compartilhada por HTML e JSON. [`web.Form`](../web/form.go) atende formulários ligados a registros. | Cobrir outros controles e tipos de entrada conforme novos usos. |
 | `Cake\Event` | [Listeners tipados, prioridade, propagação e eventos da aplicação e da Table](#eventos-na-publicação-de-artigos). | Eventos de outros ciclos de vida, previstos nas entregas que os utilizam. |
 | `Cake\Collection` | `collection` opera sobre iteradores tipados, inclusive os de `Query.Iter` e `SelectQuery.Iter`. [Coleções no CMS](#coleções-de-artigos) | Expandir operações conforme surgirem casos de uso. |
 | `Cake\Utility` | [Slugs](../text/slug.go), [inflexão do Bake](../bake/inflect.go) e pacotes padrão para arquivos, JSON e XML. | Casos de `Hash` e transformação de árvores, pluralização e convenções, texto, arquivos, XML e utilitários de segurança. |
@@ -529,3 +529,32 @@ $errors = $articles->getValidator('previewEdit')->validate(
 Na Table do Vereda, `validation.Validators` escolhe um conjunto nomeado, `When` condiciona uma regra aos dados completos e `NestedMany` aplica um validador por item. A mesma regra de código recebe o método `MatchString` da expressão regular em `source` e em `source_id`. A Table do CakePHP usa o método `sourceCode` do provedor `table` nos dois campos e carrega as regras dos itens com `addNestedMany()`. Nas duas APIs, um erro da fonte pode chegar junto com `entries.0.title` e `entries.0.source_id` na mesma resposta 422. [Validação Go](../validation/validator.go) · [Table Go](../examples/cms/model/table/article_validation.go) · [Table CakePHP](../reference/cakephp/src/Model/Table/ArticlesTable.php) · [Validadores no CakePHP](https://book.cakephp.org/5.x/orm/validation.html) · [Validação condicional e aninhada no CakePHP](https://book.cakephp.org/5.x/core-libraries/validation.html)
 
 `python scripts/comparar-artigos.py --validacao-composta --colecoes --formulario --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. As três prévias devolveram os mesmos resultados. O teste de importação reuniu erros de tipo de item, código, título e presença, preservando os índices e os erros da raiz. A comparação conferiu os artigos antes e depois das prévias e exercitou também o formulário existente de criação. [Teste Go](../examples/cms/article_validation_test.go) · [Comparador](../scripts/comparar-artigos.py)
+
+## Formulário de contato sem Table
+
+Abra `GET /contact` no navegador ou envie JSON para a mesma rota. O formulário declara um remetente com nome e e-mail e uma mensagem entre 10 e 500 caracteres. Um envio válido gera uma prévia do recibo com o remetente e a contagem de caracteres. A ação de demonstração só calcula o recibo em memória.
+
+```json
+{"sender":{"name":"Lia","email":"lia@example.org"},"message":"Uma ótima revisão"}
+```
+
+```json
+{"sender":{"name":"Lia","email":"lia@example.org"},"message_chars":17}
+```
+
+```go
+contact := form.Contact(views)
+mux.Handle("GET /contact", contact)
+mux.Handle("POST /contact", contact)
+```
+
+```php
+$contact = new ContactForm();
+if ($contact->execute($data)) {
+    $receipt = $contact->receipt();
+}
+```
+
+`FormSchema` associa controles HTML como `sender[email]` aos campos da struct, enquanto as tags JSON descrevem o payload aninhado. As duas entradas chegam à mesma `FormAction`, que valida antes de chamar `Process` e devolve o resultado tipado. O CakePHP declara o esquema em `_buildSchema()`, as regras em `validationDefault()` e o recibo em `process()`. Respostas inválidas têm status 422. O HTML reapresenta o texto e as mensagens junto aos campos, e o JSON devolve os erros por caminho, como `sender.email`. [Formulário Go](../examples/cms/form/contact.go) · [Handler reutilizável](../web/standalone_form.go) · [Formulário CakePHP](../reference/cakephp/src/Form/ContactForm.php) · [Formulários sem modelo no CakePHP](https://book.cakephp.org/5.x/core-libraries/form.html)
+
+`python scripts/comparar-artigos.py --contato --validacao-composta --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Foram comparados o formulário inicial, a reapresentação de valores e erros em HTML, tipos de campos inválidos, os erros do remetente aninhado em JSON e o recibo dos dois formatos. O teste Go contou as chamadas ao processamento e verificou zero em envios inválidos e uma por envio válido. [Teste HTTP](../examples/cms/contact_test.go) · [Comparador](../scripts/comparar-artigos.py)
