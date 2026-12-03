@@ -10,6 +10,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import secrets
 import socket
 import statistics
@@ -27,6 +28,10 @@ PORTS = {"Go": 18082, "CakePHP": 18766}
 WARM_SECONDS = 5
 ROUND_SECONDS = 15
 SQL_REQUESTS = 20
+ROUTES = {
+    "articles": "/articles",
+    "finders": "/articles?tag=go&author=lia%40example.org&limit=1",
+}
 
 
 def sql(batch, database="vereda_cms"):
@@ -42,10 +47,10 @@ def sql(batch, database="vereda_cms"):
     return [line.strip() for line in result.stdout.splitlines() if line.strip()]
 
 
-def request(name):
+def request(name, path):
     conn = http.client.HTTPConnection("127.0.0.1", PORTS[name], timeout=15)
     try:
-        conn.request("GET", "/articles", headers={"Connection": "close", "Accept": "application/json"})
+        conn.request("GET", path, headers={"Connection": "close", "Accept": "application/json"})
         res = conn.getresponse()
         body = res.read()
         if res.status != 200 or res.headers.get_content_type() != "application/json":
@@ -55,8 +60,8 @@ def request(name):
         conn.close()
 
 
-def check(name, expected):
-    if request(name) != expected[name]:
+def check(name, path, expected):
+    if request(name, path) != expected[name]:
         raise RuntimeError(f"{name}: corpo diferente da resposta validada")
 
 
@@ -121,8 +126,8 @@ def collect_sql(tag, apps, do_request, database="vereda_cms", concurrency=1):
         sql(f"DROP EVENT SESSION [{tag}] ON SERVER;", database)
 
 
-def count_sql(tag, apps, expected):
-    summary = collect_sql(tag, apps, lambda name: check(name, expected))
+def count_sql(tag, apps, path, expected, database):
+    summary = collect_sql(tag, apps, lambda name: check(name, path, expected), database)
     for name, events in summary.items():
         for marker in ("OFFSET", "COUNT("):
             count = sum(e["vezes"] for e in events
@@ -132,7 +137,7 @@ def count_sql(tag, apps, expected):
     return summary
 
 
-def measure(name, server, expected):
+def measure(name, server, path, expected):
     latencies = []
     memory = []
     start_time = time.perf_counter_ns()
@@ -140,7 +145,7 @@ def measure(name, server, expected):
     end = start_time
     while end - start_time < ROUND_SECONDS * 1e9:
         begin = time.perf_counter_ns()
-        body = request(name)
+        body = request(name, path)
         end = time.perf_counter_ns()
         if body != expected[name]:
             raise RuntimeError(f"{name}: JSON divergiu durante a medição")
@@ -162,12 +167,15 @@ def main():
     parser.add_argument("--cake", type=Path, required=True, help="Diretório do esqueleto CakePHP preparado")
     parser.add_argument("--php", required=True, help="Executável PHP com intl, mbstring e PDO_SQLSRV")
     parser.add_argument("--php-arg", action="append", default=[], help="Argumento adicional para o PHP")
+    parser.add_argument("--rota", choices=ROUTES, default="articles", help="Listagem padrão ou finders por tag e autor")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     dsn = os.environ["CMS_SQLSERVER_DSN"]
     url = urlparse(dsn)
-    if (url.hostname, url.port, parse_qs(url.query).get("database")) != ("127.0.0.1", 11433, ["vereda_cms"]):
-        raise ValueError("Prepare o banco local com scripts/sqlserver-local.ps1")
+    database = parse_qs(url.query).get("database", [""])[0]
+    if ((url.hostname, url.port) != ("127.0.0.1", 11433)
+            or not re.fullmatch(r"vereda_cms|vereda_teste_[0-9a-f]{12}", database)):
+        raise ValueError("Prepare o banco local com scripts/sqlserver-local.ps1 -BancoTeste")
     if (args.cake / "config/app_local.php").read_bytes() != (ROOT / "reference/cakephp/config/app_local.php").read_bytes():
         raise ValueError("Atualize config/app_local.php no esqueleto conforme o README")
     tag = "VeredaBench" + secrets.token_hex(5)
@@ -176,6 +184,17 @@ def main():
     verify_php = ('exit(extension_loaded("pdo_sqlsrv") && function_exists("opcache_get_status")'
                   ' && opcache_get_status(false)["opcache_enabled"] ? 0 : 1);')
     subprocess.run([*php, "-r", verify_php], check=True)
+    path = ROUTES[args.rota]
+    metadata = {
+        "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "go": subprocess.check_output(["go", "version"], text=True).strip(),
+        "php_pdo_sqlsrv": subprocess.check_output(
+            [*php, "-r", 'echo PHP_VERSION, " / ", phpversion("pdo_sqlsrv");'], text=True).strip(),
+        "cakephp": subprocess.check_output(
+            [*php, "-r", 'require "vendor/autoload.php"; echo Composer\\InstalledVersions::getPrettyVersion("cakephp/cakephp");'],
+            cwd=args.cake, text=True).strip(),
+        "sql_server": sql("SELECT CAST(SERVERPROPERTY('ProductVersion') AS varchar(40));", database)[0],
+    }
     started = datetime.now(timezone.utc).isoformat()
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         binary = Path(tmp) / "vereda-cms.exe"
@@ -186,21 +205,27 @@ def main():
             "CakePHP": start(stack, [*php, "-S", f"127.0.0.1:{PORTS['CakePHP']}", "-t", "webroot", "webroot/index.php"],
                         args.cake, dict(os.environ, SECURITY_SALT=secrets.token_hex(32), VEREDA_BENCH_APP=apps["CakePHP"]), "CakePHP"),
         }
-        subprocess.run([sys.executable, ROOT / "scripts/comparar-artigos.py", "--go", str(PORTS["Go"]),
-                        "--cake", str(PORTS["CakePHP"])], check=True)
-        expected = {name: request(name) for name in PORTS}
+        verify = [sys.executable, ROOT / "scripts/comparar-artigos.py", "--go", str(PORTS["Go"]),
+                  "--cake", str(PORTS["CakePHP"])]
+        if args.rota == "finders":
+            verify.append("--finders")
+        subprocess.run(verify, check=True)
+        expected = {name: request(name, path) for name in PORTS}
+        if json.loads(expected["Go"]) != json.loads(expected["CakePHP"]):
+            raise ValueError("As respostas da rota medida divergem")
         for name in PORTS:
             until = time.monotonic() + WARM_SECONDS
             while time.monotonic() < until:
-                check(name, expected)
-        queries = count_sql(tag, apps, expected)
+                check(name, path, expected)
+        queries = count_sql(tag, apps, path, expected, database)
         rounds = []
         for pair in range(4):
             for name in (list(PORTS) if pair % 2 == 0 else list(reversed(PORTS))):
-                row = measure(name, servers[name], expected)
+                row = measure(name, servers[name], path, expected)
                 rounds.append(dict(par=pair + 1, **row))
                 print(f"Par {pair + 1}: {row}", flush=True)
-    result = {"inicio_utc": started, "concorrencia": 1, "aquecimento_s_por_app": WARM_SECONDS,
+    result = {"inicio_utc": started, "rota": path, "banco": database, "ambiente": metadata,
+              "concorrencia": 1, "aquecimento_s_por_app": WARM_SECONDS,
               "segundos_por_rodada": ROUND_SECONDS, "pedidos_auditados_por_app": SQL_REQUESTS,
               "bytes_json": {n: len(b) for n, b in expected.items()}, "eventos_sql": queries, "rodadas": rounds}
     args.output.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

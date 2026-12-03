@@ -1,5 +1,28 @@
 # Benchmarks locais do Vereda
 
+## Repetição após as cinco entregas · 2 de dezembro de 2026
+
+Vereda no commit `167c4a6`, Go 1.27.4 e CakePHP 5.4.5 no mesmo SQL Server 2025 Enterprise Developer, build 17.0.5065.9. Todas as **99.119 respostas cronometradas** passaram na validação, incluindo **9.600 criações de pedidos** conferidas no banco. A tabela mostra a mediana de quatro rodadas por aplicação em cada cenário. Cada célula de desempenho traz **Go / CakePHP**.
+
+| Fluxo | Clientes | p95 (ms) | Vazão (req/s) | Memória (MiB) | SQL por requisição nas duas versões |
+| --- | ---: | ---: | ---: | ---: | --- |
+| CMS · `GET /articles` | 1 | 27,26 / 50,11 | 138,27 / 30,81 | 60,01 / 40,53 | 2 SELECT |
+| CMS · artigos por tag e autor | 1 | 25,70 / 51,30 | 147,55 / 29,24 | 37,53 / 33,55 | 2 SELECT |
+| Livraria · listagem de livros | 1 | 27,80 / 35,17 | 107,67 / 60,75 | 13,62 / 77,94 | 3 SELECT |
+| Livraria · listagem de livros | 4 | 20,91 / 42,59 | 349,29 / 168,12 | 13,68 / 131,82 | 3 SELECT |
+| Livraria · consulta de pedido | 1 | 23,73 / 32,49 | 158,83 / 77,32 | 12,87 / 58,11 | 2 SELECT |
+| Livraria · consulta de pedido | 4 | 9,75 / 28,22 | 604,18 / 247,35 | 13,47 / 105,09 | 2 SELECT |
+| Livraria · criação de pedido | 1 | 33,12 / 44,98 | 66,40 / 36,78 | 12,80 / 166,65 | 7 SELECT + 3 INSERT |
+| Livraria · criação de pedido | 4 | 32,74 / 68,24 | 187,47 / 94,67 | 11,84 / 231,50 | 7 SELECT + 3 INSERT |
+
+A listagem padrão do CMS devolveu 435 bytes. A rota nova `/articles?tag=go&author=lia%40example.org&limit=1` devolveu 257 bytes e exercitou a composição dos finders. As duas rotas usaram a mesma base com três artigos e dois autores. O teste da livraria usou bases novas com 20 mil livros, verificou a mesma resposta e conferiu o pedido e os dois itens gravados. Os cenários rodaram em sequência.
+
+No CMS, o Go entregou **4,49×** a vazão do CakePHP na listagem padrão e **5,05×** na filtrada, com RSS mediano mais alto em ambas. Na livraria, com quatro clientes, o Go entregou **2,08×** a vazão na listagem, **2,44×** na consulta de pedido e **1,98×** na criação. Os eventos auxiliares do driver ficaram fora da coluna de SQL. Na criação de pedidos, a auditoria registrou um evento auxiliar por requisição em Go e dez em CakePHP.
+
+O CMS mede o RSS do processo no Windows (PHP 8.2.23 com OPcache). A livraria mede o contêiner inteiro no Docker/WSL2 (PHP 8.2.36, cinco processos PHP, quatro CPUs por aplicação). A escrita usa `READ_COMMITTED_SNAPSHOT ON` na base fictícia compartilhada. Esses resultados comparam as duas aplicações nos cenários medidos. As rodadas históricas foram feitas em outros momentos e servem como referência.
+
+Dados por rodada e eventos SQL. [Artigos](resultado-pos-entregas-articles.json) · [Finders](resultado-pos-entregas-finders.json) · [Livros](resultado-pos-entregas-livraria.json) · [Pedidos](resultado-pos-entregas-pedidos.json)
+
 ## Consulta e criação de pedidos em SQL Server
 
 ### Resultado de 2 de dezembro de 2026
@@ -169,10 +192,13 @@ Antes de cronometrar, o [comparador](../scripts/comparar-artigos.py) valida o st
 Use o SQL Server e o esqueleto CakePHP preparados no [guia do projeto](../README.md). A partir da raiz, execute no PowerShell 7:
 
 ```powershell
-.\scripts\sqlserver-local.ps1
+$base = 'vereda_teste_' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+.\scripts\sqlserver-local.ps1 -BancoTeste $base
 $lab = Join-Path $env:LOCALAPPDATA 'Vereda'
 $cake = Join-Path $lab 'cake-cms'
-Copy-Item reference/cakephp/config/app_local.php "$cake/config/app_local.php"
+Copy-Item reference/cakephp/src/* "$cake/src" -Recurse -Force
+Copy-Item reference/cakephp/config/*.php "$cake/config" -Force
+Copy-Item reference/cakephp/templates/* "$cake/templates" -Recurse -Force
 python -m venv "$lab/bench-python"
 $python = "$lab/bench-python/Scripts/python.exe"
 & $python -m pip install psutil==7.1.3
@@ -185,3 +211,5 @@ $dll = "$lab/php-drivers512/Windows/php_pdo_sqlsrv_82_ts_x64.dll"
 ```
 
 Em outra instalação do PHP com as extensões já habilitadas no `php.ini`, passe o executável em `--php` e omita os argumentos de carregamento de extensões. O [script de medição](medir.py) compila o Go em um diretório temporário, inicia os dois processos em portas locais exclusivas (18082 e 18766) e os encerra ao terminar. O JSON da nova execução é gravado no caminho indicado por `--output`.
+
+Para repetir o cenário por tag e autor, rode o mesmo comando com `--rota finders` e outro caminho em `--output`. Execute os cenários em sequência.

@@ -1,0 +1,536 @@
+{
+  "inicio_utc": "2026-12-03T01:44:02.316888+00:00",
+  "rota": "/articles?tag=go&author=lia%40example.org&limit=1",
+  "banco": "vereda_teste_0a002af25466",
+  "ambiente": {
+    "commit": "167c4a6e3e83938914eed2d2c976392555fd10ce",
+    "go": "go version go1.27.4 windows/amd64",
+    "php_pdo_sqlsrv": "8.2.23 / 5.12.0+18005",
+    "cakephp": "5.4.5",
+    "sql_server": "17.0.5065.9"
+  },
+  "concorrencia": 1,
+  "aquecimento_s_por_app": 5,
+  "segundos_por_rodada": 15,
+  "pedidos_auditados_por_app": 20,
+  "bytes_json": {
+    "Go": 257,
+    "CakePHP": 257
+  },
+  "eventos_sql": {
+    "Go": [
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_reset_connection",
+        "vezes": 40
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_executesql N'SELECT articles.id, articles.title, articles.slug, articles.user_id, articles.created, articles.modified, users.id, users.email FROM articles INNER JOIN users ON articles.user_id = users.id WHERE articles.id IN (SELECT articles_tags.article_id FROM articles_tags INNER JOIN tags ON tags.id = articles_tags.tag_id WHERE tags.title IN (@w0)) AND articles.user_id IN (SELECT id FROM users WHERE email = @w1) ORDER BY articles.id ASC OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY',N'@w0 nvarchar(2),@w1 nvarchar(15),@limit bigint,@offset bigint',@w0=N'go',@w1=N'lia@example.org',@limit=1,@offset=0",
+        "vezes": 20
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_executesql N'SELECT COUNT(*) FROM articles INNER JOIN users ON articles.user_id = users.id WHERE articles.id IN (SELECT articles_tags.article_id FROM articles_tags INNER JOIN tags ON tags.id = articles_tags.tag_id WHERE tags.title IN (@w0)) AND articles.user_id IN (SELECT id FROM users WHERE email = @w1)',N'@w0 nvarchar(2),@w1 nvarchar(15)',@w0=N'go',@w1=N'lia@example.org'",
+        "vezes": 20
+      }
+    ],
+    "CakePHP": [
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_reset_connection",
+        "vezes": 20
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=336 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=337 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 337",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 336",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=338 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=339 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 339",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 338",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=340 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=341 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 341",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 340",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=342 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=343 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 343",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 342",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=344 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=345 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 345",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 344",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=346 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=347 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 347",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 346",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=348 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=349 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 349",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 348",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=350 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=351 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 351",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 350",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=352 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=353 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 353",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 352",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=354 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=355 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 355",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 354",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=356 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=357 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 357",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 356",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=358 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=359 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 359",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 358",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=360 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=361 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 361",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 360",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=362 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=363 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 363",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 362",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=364 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=365 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 365",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 364",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=366 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=367 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 367",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 366",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=368 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=369 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 369",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 368",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=370 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=371 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 371",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 370",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=372 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=373 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 373",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 372",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=374 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT Articles.id AS Articles__id, Articles.title AS Articles__title, Articles.slug AS Articles__slug, Articles.user_id AS Articles__user_id, Articles.created AS Articles__created, Articles.modified AS Articles__modified, Users.id AS Users__id, Users.email AS Users__email FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2)) ORDER BY Articles.id ASC OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "declare @p1 int set @p1=375 exec sp_prepexec @p1 output,N'@P1 nvarchar(4000),@P2 nvarchar(4000)',N'SELECT (COUNT(*)) AS count FROM articles Articles INNER JOIN users Users ON Users.id = Articles.user_id WHERE (Articles.id IN (SELECT ArticlesTags.article_id AS ArticlesTags__article_id FROM articles_tags ArticlesTags INNER JOIN tags Tags ON Tags.id = ArticlesTags.tag_id WHERE Tags.title IN (@P1)) AND Articles.user_id IN (SELECT Users.id AS Users__id FROM users Users WHERE Users.email = @P2))',N'go',N'lia@example.org' select @p1",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 375",
+        "vezes": 1
+      },
+      {
+        "evento": "rpc_completed",
+        "sql": "exec sp_unprepare 374",
+        "vezes": 1
+      }
+    ]
+  },
+  "rodadas": [
+    {
+      "par": 1,
+      "app": "Go",
+      "pedidos": 2231,
+      "segundos": 15.0033,
+      "p95_ms": 25.805,
+      "req_s": 148.701,
+      "rss_mediana_MiB": 70.188,
+      "rss_max_amostrado_MiB": 70.848,
+      "amostras_rss": 59
+    },
+    {
+      "par": 1,
+      "app": "CakePHP",
+      "pedidos": 418,
+      "segundos": 15.0095,
+      "p95_ms": 51.528,
+      "req_s": 27.849,
+      "rss_mediana_MiB": 43.355,
+      "rss_max_amostrado_MiB": 43.414,
+      "amostras_rss": 56
+    },
+    {
+      "par": 2,
+      "app": "CakePHP",
+      "pedidos": 439,
+      "segundos": 15.014,
+      "p95_ms": 51.597,
+      "req_s": 29.239,
+      "rss_mediana_MiB": 36.738,
+      "rss_max_amostrado_MiB": 42.094,
+      "amostras_rss": 56
+    },
+    {
+      "par": 2,
+      "app": "Go",
+      "pedidos": 2261,
+      "segundos": 15.0036,
+      "p95_ms": 25.065,
+      "req_s": 150.697,
+      "rss_mediana_MiB": 37.371,
+      "rss_max_amostrado_MiB": 37.996,
+      "amostras_rss": 59
+    },
+    {
+      "par": 3,
+      "app": "Go",
+      "pedidos": 2079,
+      "segundos": 15.0034,
+      "p95_ms": 26.805,
+      "req_s": 138.569,
+      "rss_mediana_MiB": 37.688,
+      "rss_max_amostrado_MiB": 38.375,
+      "amostras_rss": 59
+    },
+    {
+      "par": 3,
+      "app": "CakePHP",
+      "pedidos": 439,
+      "segundos": 15.0134,
+      "p95_ms": 51.063,
+      "req_s": 29.24,
+      "rss_mediana_MiB": 30.371,
+      "rss_max_amostrado_MiB": 36.344,
+      "amostras_rss": 56
+    },
+    {
+      "par": 4,
+      "app": "CakePHP",
+      "pedidos": 465,
+      "segundos": 15.0164,
+      "p95_ms": 50.26,
+      "req_s": 30.966,
+      "rss_mediana_MiB": 27.461,
+      "rss_max_amostrado_MiB": 27.465,
+      "amostras_rss": 56
+    },
+    {
+      "par": 4,
+      "app": "Go",
+      "pedidos": 2196,
+      "segundos": 15.0011,
+      "p95_ms": 25.604,
+      "req_s": 146.389,
+      "rss_mediana_MiB": 22.172,
+      "rss_max_amostrado_MiB": 22.73,
+      "amostras_rss": 59
+    }
+  ]
+}
