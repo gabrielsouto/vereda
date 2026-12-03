@@ -6,8 +6,6 @@ namespace App\Controller;
 use Cake\Datasource\Exception\RecordNotFoundException;
 use Cake\Http\Response;
 use Cake\Log\Log;
-use JsonException;
-use stdClass;
 use Throwable;
 
 final class TarifasController extends EdicaoController
@@ -77,18 +75,6 @@ final class TarifasController extends EdicaoController
             Log::error($e->getMessage());
 
             return $this->falha(500, 'Erro interno');
-        }
-    }
-
-    private function entrada(): ?stdClass
-    {
-        try {
-            $body = $this->request->getBody()->read(1048577);
-            $input = strlen($body) <= 1048576 ? json_decode($body, false, 512, JSON_THROW_ON_ERROR) : null;
-
-            return $input instanceof stdClass ? $input : null;
-        } catch (JsonException) {
-            return null;
         }
     }
 

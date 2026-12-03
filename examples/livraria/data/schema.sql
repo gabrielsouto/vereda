@@ -70,6 +70,15 @@ CREATE TABLE item_pedido (
     FOREIGN KEY (livro_id) REFERENCES livro(id)
 );
 CREATE INDEX ix_item_pedido_livro ON item_pedido(livro_id);
+CREATE TABLE nota_item (
+    id INT NOT NULL PRIMARY KEY,
+    item_id INT NOT NULL,
+    funcionario_id INT NOT NULL,
+    texto NVARCHAR(250) NOT NULL,
+    FOREIGN KEY (item_id) REFERENCES item_pedido(id) ON DELETE CASCADE,
+    FOREIGN KEY (funcionario_id) REFERENCES funcionario(id)
+);
+CREATE INDEX ix_nota_item ON nota_item(item_id);
 CREATE TABLE devolucao (
     id INT NOT NULL PRIMARY KEY,
     pedido_id INT NOT NULL,

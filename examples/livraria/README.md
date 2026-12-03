@@ -17,6 +17,7 @@ Sem configuração de banco, a aplicação abre um SQLite em memória com 40 liv
 curl.exe 'http://127.0.0.1:8090/livros?page=1&limit=4'
 curl.exe 'http://127.0.0.1:8090/funcionarios'
 curl.exe 'http://127.0.0.1:8090/pedidos/1'
+curl.exe 'http://127.0.0.1:8090/pedidos/1/grafo?estrategia=subquery&minimo=2&notas_de=3'
 curl.exe 'http://127.0.0.1:8090/relatorios/livros-por-editora?ano=2002'
 curl.exe 'http://127.0.0.1:8090/relatorios/precos-por-editora?editoras=1,10&teto=30'
 curl.exe 'http://127.0.0.1:8090/relatorios/movimentos-por-cliente?unicos=1&limit=1'
@@ -41,6 +42,19 @@ A base nova também cria `tarifa_editora` para o exemplo de chave composta. O va
 ```
 
 O lote desativa as tarifas vigentes até o primeiro limite, exclui as inativas até o segundo e insere as novas. A resposta tem `atualizadas`, `excluidas` e `inseridas`. Uma falha na gravação reverte o lote inteiro. [Contrato e comparação com CakePHP](../../docs/paridade-cakephp.md#tipos-chaves-compostas-e-lotes-de-tarifas)
+
+`GET /pedidos/{id}/grafo` traz o responsável, os itens e as notas dos itens. Use `estrategia=select` ou `estrategia=subquery` para carregar a mesma projeção. `minimo` filtra a quantidade dos itens e `notas_de` filtra pelo funcionário que escreveu a nota. Os filtros preservam a raiz. A tabela fictícia `nota_item` vem nas bases novas.
+
+Com a escrita habilitada, `PUT /pedidos/{id}/grafo` altera o responsável e as coleções enviadas. Omitir `itens` ou `notas` preserva a coleção correspondente. Enviar `[]` a limpa. Ao enviar itens, use `livro_id` para identificar cada item dentro do pedido.
+
+```json
+{
+  "funcionario_id": 3,
+  "itens": [
+    {"livro_id": 1, "quantidade": 2, "notas": [{"funcionario_id": 3, "texto": "Conferir a embalagem"}]}
+  ]
+}
+```
 
 ## Validar Go e CakePHP nos dois bancos
 
@@ -128,7 +142,7 @@ go -C examples/cms build -o $bake ./cmd/bake
 .\scripts\livraria-local.ps1 -Livros 40
 $env:CMS_SQLSERVER_DSN = $env:LIVRARIA_SQLSERVER_DSN
 foreach ($tabela in 'editora', 'autor', 'livro', 'autor_livro', 'funcionario',
-    'habilitacao', 'cliente', 'pedido', 'item_pedido', 'devolucao') {
+    'habilitacao', 'cliente', 'pedido', 'item_pedido', 'nota_item', 'devolucao') {
     & $bake all $tabela -dir $destino
 }
 $env:CMS_HTTP_ADDR = '127.0.0.1:8088'

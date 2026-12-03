@@ -29,6 +29,9 @@ func routes(db orm.Queryer, dialect orm.Dialect, escrita bool) http.Handler {
 	mux.HandleFunc("GET /livros", web.JSON(web.Query(livros.Index)))
 	mux.HandleFunc("GET /funcionarios", web.JSON(web.Query(funcionarios.Index)))
 	mux.HandleFunc("GET /pedidos/{id}", web.JSON(web.Param("id", pedidos.View)))
+	grafos := controller.PedidoGrafoController{Pedidos: pedidos.Pedidos, Dialect: dialect}
+	mux.HandleFunc("GET /pedidos/{id}/grafo", web.JSON(grafos.View))
+	mux.Handle("PUT /pedidos/{id}/grafo", cadastro.SomenteEscrita(escrita, http.HandlerFunc(grafos.Edit)))
 	mux.HandleFunc("GET /relatorios/livros-por-editora", web.JSON(web.Query(relatorios.LivrosPorEditora)))
 	mux.HandleFunc("GET /relatorios/precos-por-editora", web.JSON(web.Query(relatorios.PrecosPorEditora)))
 	mux.HandleFunc("GET /relatorios/movimentos-por-cliente", web.JSON(web.Query(movimentos.Index)))

@@ -46,6 +46,8 @@ final class Application extends BaseApplication
         $routes->get('/livros', 'Livros::index');
         $routes->get('/funcionarios', 'Funcionarios::index');
         $routes->get('/pedidos/{id}', 'Pedidos::view')->setPass(['id']);
+        $routes->get('/pedidos/{id}/grafo', 'PedidoGrafos::view')->setPass(['id']);
+        $routes->put('/pedidos/{id}/grafo', 'PedidoGrafos::edit')->setPass(['id']);
         $routes->get('/relatorios/livros-por-editora', 'Relatorios::livrosPorEditora');
         $routes->get('/relatorios/precos-por-editora', 'Relatorios::precosPorEditora');
         $routes->get('/relatorios/movimentos-por-cliente', 'Movimentos::index');

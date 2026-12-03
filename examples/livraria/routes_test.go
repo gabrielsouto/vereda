@@ -17,7 +17,8 @@ import (
 
 type recordingDB struct {
 	*sql.DB
-	queries int
+	queries    int
+	statements []string
 }
 
 func TestRelacoes(t *testing.T) {
@@ -68,6 +69,7 @@ func TestRelacoes(t *testing.T) {
 
 func (db *recordingDB) QueryContext(ctx context.Context, statement string, args ...any) (*sql.Rows, error) {
 	db.queries++
+	db.statements = append(db.statements, statement)
 	return db.DB.QueryContext(ctx, statement, args...)
 }
 

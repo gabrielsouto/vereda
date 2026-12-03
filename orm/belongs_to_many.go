@@ -10,8 +10,10 @@ import (
 
 // loader carrega uma associação depois da consulta principal.
 type loader[T any] interface {
-	load(ctx context.Context, db Queryer, items []T) error
+	load(ctx context.Context, db Queryer, items []T, source parentSelection) error
 }
+
+type parentSelection func(key string) (string, []any, error)
 
 // BelongsToMany liga T a R por uma tabela de junção, como
 // $this->belongsToMany('Tags') no Cake: articles ← articles_tags → tags.
@@ -30,7 +32,7 @@ type BelongsToMany[T, R any] struct {
 
 func (b BelongsToMany[T, R]) containIn(q *Query[T]) { q.many = append(q.many, b) }
 
-func (b BelongsToMany[T, R]) load(ctx context.Context, db Queryer, items []T) error {
+func (b BelongsToMany[T, R]) load(ctx context.Context, db Queryer, items []T, _ parentSelection) error {
 	if len(items) == 0 {
 		return nil
 	}

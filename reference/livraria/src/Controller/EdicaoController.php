@@ -5,6 +5,8 @@ namespace App\Controller;
 
 use Cake\Controller\Controller;
 use Cake\Http\Response;
+use JsonException;
+use stdClass;
 
 abstract class EdicaoController extends Controller
 {
@@ -34,5 +36,17 @@ abstract class EdicaoController extends Controller
     {
         return $this->response->withStatus($status)->withType('json')
             ->withStringBody(json_encode($valor, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+    }
+
+    protected function entrada(): ?stdClass
+    {
+        try {
+            $body = $this->request->getBody()->read(1048577);
+            $input = strlen($body) <= 1048576 ? json_decode($body, false, 512, JSON_THROW_ON_ERROR) : null;
+
+            return $input instanceof stdClass ? $input : null;
+        } catch (JsonException) {
+            return null;
+        }
     }
 }

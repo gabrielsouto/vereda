@@ -3,7 +3,6 @@ package cadastro
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"math"
 	"regexp"
@@ -147,8 +146,7 @@ func (c Cadastro) travarAgregado(ctx context.Context, r *Recurso, id int64) erro
 		return nil
 	}
 	coluna := r.Campos[0].Nome
-	_, err := c.db.ExecContext(ctx, "UPDATE "+r.Tabela+" SET "+coluna+" = "+coluna+" WHERE id = @pk", sql.Named("pk", id))
-	return err
+	return c.tabela(r).LockByKey(ctx, coluna, orm.Key{id})
 }
 
 func (c Cadastro) salvarAutores(ctx context.Context, livro int64, raw json.RawMessage) error {

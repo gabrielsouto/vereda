@@ -2,11 +2,13 @@
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, ROUND_HALF_UP
 import http.client
 import json
 import re
 import subprocess
+from threading import Barrier
 from urllib.parse import urlencode
 
 
@@ -170,19 +172,22 @@ def comparar_movimentos(portas):
     print("Relatório de movimentos igual em Go e CakePHP, com UNION, UNION ALL, subconsultas e paginação por cliente.")
 
 
+def ler_estado_banco(banco, base, query):
+    if banco == "sqlserver":
+        comando = ["docker", "exec", "-i", "vereda-sqlserver-1", "sh", "-c",
+                   "export SQLCMDPASSWORD=$MSSQL_SA_PASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -U sa -S localhost -C -b -h-1 -W -s '|' -d \"$1\"", "sh", base]
+        query = "SET NOCOUNT ON;\n" + query
+    else:
+        comando = ["docker", "exec", "-i", "vereda-mysql-1", "sh", "-c",
+                   "export MYSQL_PWD=$MYSQL_ROOT_PASSWORD; exec mysql -uroot --batch --skip-column-names \"$1\"", "sh", base]
+    return subprocess.run(comando, input=query + "\n", text=True, check=True, capture_output=True).stdout.strip()
+
+
 def comparar_tarifas(portas, banco, base):
     from livraria_cadastro import chamar
 
     def snapshot():
-        query = "SELECT editora_id, vigente_em, valor, ativa, observacao FROM tarifa_editora ORDER BY editora_id, vigente_em;"
-        if banco == "sqlserver":
-            comando = ["docker", "exec", "-i", "vereda-sqlserver-1", "sh", "-c",
-                       "export SQLCMDPASSWORD=$MSSQL_SA_PASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -U sa -S localhost -C -b -h-1 -W -s '|' -d \"$1\"", "sh", base]
-            query = "SET NOCOUNT ON;\n" + query
-        else:
-            comando = ["docker", "exec", "-i", "vereda-mysql-1", "sh", "-c",
-                       "export MYSQL_PWD=$MYSQL_ROOT_PASSWORD; exec mysql -uroot --batch --skip-column-names \"$1\"", "sh", base]
-        return subprocess.run(comando, input=query + "\n", text=True, check=True, capture_output=True).stdout.strip()
+        return ler_estado_banco(banco, base, "SELECT editora_id, vigente_em, valor, ativa, observacao FROM tarifa_editora ORDER BY editora_id, vigente_em;")
 
     def tarifa(data, valor, ativa, observacao=None):
         return {"vigente_em": data, "valor": valor, "ativa": ativa, "observacao": observacao}
@@ -234,6 +239,81 @@ def comparar_tarifas(portas, banco, base):
     print("Tarifas conferidas com decimal exato, data, booleano, NULL, chave composta, contagem e rollback físico do lote.")
 
 
+def comparar_grafos(portas, banco, base):
+    from livraria_cadastro import chamar
+
+    def item(livro, quantidade, notas):
+        return {"livro_id": livro, "quantidade": quantidade,
+                "notas": [{"funcionario_id": autor, "texto": texto} for autor, texto in notas]}
+
+    fixture = {"id": 1, "funcionario_id": 2, "itens": [
+        item(1, 2, [(2, "Separar para retirada"), (3, "Conferir a embalagem")]),
+        item(3, 1, [(2, "Embalar em separado")])]}
+    for porta in portas:
+        for strategy in ("select", "subquery"):
+            rota = f"/pedidos/1/grafo?estrategia={strategy}"
+            assert chamar(porta, rota) == fixture
+            assert chamar(porta, rota + "&minimo=2&notas_de=3") == {
+                **fixture, "itens": [item(1, 2, [(3, "Conferir a embalagem")])]}
+            assert chamar(porta, rota + "&minimo=99") == {**fixture, "itens": []}
+            assert chamar(porta, f"/pedidos/2/grafo?estrategia={strategy}") == {"id": 2, "funcionario_id": 3, "itens": []}
+
+    go, cake = portas
+    pedido = chamar(go, "/api/pedidos", "POST", {"data": "2026-02-01T12:00:00", "cliente_id": 1, "funcionario_id": 2}, 201)
+    id_pedido = pedido["id"]
+    assert isinstance(id_pedido, int) and 0 < id_pedido <= 2147483647
+    rota = f"/pedidos/{id_pedido}/grafo"
+
+    def snapshot():
+        return ler_estado_banco(banco, base, f"""
+            SELECT id, funcionario_id FROM pedido WHERE id = {id_pedido};
+            SELECT id, livro_id, quantidade FROM item_pedido WHERE pedido_id = {id_pedido} ORDER BY id;
+            SELECT n.id, n.item_id, n.funcionario_id, n.texto FROM nota_item n
+            JOIN item_pedido i ON n.item_id = i.id WHERE i.pedido_id = {id_pedido} ORDER BY n.id;
+        """)
+
+    def editar(porta, campos, status=200):
+        return chamar(porta, rota, "PUT", campos, status)
+
+    def conferir(campos):
+        for porta in portas:
+            assert chamar(porta, rota + "?estrategia=subquery") == {"id": id_pedido, **campos}
+
+    inicial = {"funcionario_id": 2, "itens": [item(1, 2, [(2, "Original")]), item(3, 1, [(3, "Manter")])]}
+    try:
+        for escritor, leitor in (portas, portas[::-1]):
+            assert editar(escritor, inicial) == {"id": id_pedido, **inicial}
+            conferir(inicial)
+            assert editar(escritor, {"funcionario_id": 3})["itens"] == inicial["itens"]
+            assert editar(escritor, {"itens": [{"livro_id": 1, "quantidade": 4}, item(3, 1, [])]})["itens"] == [
+                item(1, 4, [(2, "Original")]), item(3, 1, [])]
+            anterior = snapshot()
+            ruim = {"funcionario_id": 1, "itens": [item(1, 9, [(2, "Reverter")]), item(3, 7, [(2147483647, "Autor ausente")])]}
+            editar(escritor, ruim, 500)
+            assert snapshot() == anterior, "Mudanças no pedido ou nos vínculos sobreviveram ao rollback"
+            assert editar(escritor, {"itens": []}) == {"id": id_pedido, "funcionario_id": 3, "itens": []}
+            assert chamar(leitor, rota)["itens"] == []
+
+        a = {"funcionario_id": 2, "itens": [item(1, 14, [(2, "Go")])]}
+        b = {"funcionario_id": 3, "itens": [item(3, 15, [(3, "Cake")])]}
+        inicio = Barrier(2, timeout=10)
+
+        def concorrente(porta, proposta):
+            inicio.wait()
+            return editar(porta, proposta)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            writes = [pool.submit(concorrente, go, a), pool.submit(concorrente, cake, b)]
+            assert [write.result() for write in writes] == [{"id": id_pedido, **a}, {"id": id_pedido, **b}]
+        final = chamar(go, rota)
+        assert final in [{"id": id_pedido, **a}, {"id": id_pedido, **b}]
+        assert chamar(cake, rota) == final
+    finally:
+        editar(go, {"itens": []})
+        chamar(go, f"/api/pedidos/{id_pedido}", "DELETE", status=204)
+    print("Grafos conferidos com duas estratégias, projeção filtrada, omissão, limpeza, rollback físico e escritas concorrentes.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--go", type=int, default=8090)
@@ -244,13 +324,14 @@ if __name__ == "__main__":
     parser.add_argument("--movimentos", action="store_true", help="Compara pedidos e devoluções agrupados por cliente")
     parser.add_argument("--escrita", action="store_true", help="Executa o CRUD cruzado em uma base fictícia de teste")
     parser.add_argument("--tarifas", action="store_true", help="Compara chaves compostas e lotes de tarifas na base descartável")
+    parser.add_argument("--grafos", action="store_true", help="Compara leitura e gravação de grafos na base descartável")
     parser.add_argument("--base-teste", help="Nome da base descartável usada pelos dois servidores")
     parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver")
     args = parser.parse_args()
     if args.livros < 8:
         parser.error("a comparação da segunda página exige ao menos oito livros")
-    if args.tarifas and (not args.escrita or not re.fullmatch(r"livraria_teste_[0-9a-f]{12}", args.base_teste or "")):
-        parser.error("--tarifas exige --escrita e --base-teste livraria_teste_<12 hex>")
+    if (args.tarifas or args.grafos) and (not args.escrita or not re.fullmatch(r"livraria_teste_[0-9a-f]{12}", args.base_teste or "")):
+        parser.error("--tarifas e --grafos exigem --escrita e --base-teste livraria_teste_<12 hex>")
     comparar((args.go, args.cake), args.livros)
     if args.relatorios:
         comparar_relatorio((args.go, args.cake), args.livros)
@@ -260,6 +341,8 @@ if __name__ == "__main__":
         comparar_movimentos((args.go, args.cake))
     if args.tarifas:
         comparar_tarifas((args.go, args.cake), args.banco, args.base_teste)
+    if args.grafos:
+        comparar_grafos((args.go, args.cake), args.banco, args.base_teste)
     if args.escrita:
         from livraria_cadastro import conferir_cadastro
 

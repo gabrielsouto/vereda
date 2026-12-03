@@ -77,7 +77,7 @@ try {
 
             Wait-Livraria $portas.go
             Wait-Livraria $portas.cake
-            python scripts/comparar-livraria.py --go $portas.go --cake $portas.cake --livros $Livros --relatorios --precos --movimentos --escrita --tarifas --banco $banco --base-teste $base
+            python scripts/comparar-livraria.py --go $portas.go --cake $portas.cake --livros $Livros --relatorios --precos --movimentos --escrita --tarifas --grafos --banco $banco --base-teste $base
             if ($LASTEXITCODE -ne 0) { throw "A comparacao falhou em $banco." }
         } finally {
             if ($containers.Count) {

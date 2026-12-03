@@ -123,7 +123,7 @@ func (q Query[T]) Paginate(ctx context.Context, req PageRequest) (Page[T], error
 	if req.Page-1 <= math.MaxInt/req.Limit {
 		offset := (req.Page - 1) * req.Limit
 		args := append(append([]any(nil), q.args...), sql.Named("limit", req.Limit), sql.Named("offset", offset))
-		items, err := q.list(ctx, q.table.Dialect.limit(q.statement("")), args...)
+		items, err := q.list(ctx, q.table.Dialect.limit(q.statement("")), q.parentKeys("", true, args), args...)
 		if err != nil {
 			return page, err
 		}

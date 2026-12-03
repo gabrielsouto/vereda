@@ -13,7 +13,7 @@ import (
 	"github.com/gabrielsouto/vereda/orm"
 )
 
-func bancoTarifas(t *testing.T) *sql.DB {
+func bancoFicticio(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -28,7 +28,7 @@ func bancoTarifas(t *testing.T) *sql.DB {
 }
 
 func TestTarifasCompostasEPersistenciaEmLote(t *testing.T) {
-	db := bancoTarifas(t)
+	db := bancoFicticio(t)
 	h := routes(db, orm.SQLite, true)
 	call := func(method, path, payload, want string, code int) {
 		t.Helper()
@@ -62,7 +62,7 @@ func TestTarifasCompostasEPersistenciaEmLote(t *testing.T) {
 }
 
 func TestInsertManyReverteComandosAnterioresDoLote(t *testing.T) {
-	db := bancoTarifas(t)
+	db := bancoFicticio(t)
 	tarifas := table.NewTarifas(db)
 	rows := make([][]any, 0, 201)
 	start := time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC)

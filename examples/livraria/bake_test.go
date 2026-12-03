@@ -49,14 +49,14 @@ func TestBakeRelacoes(t *testing.T) {
 		return content
 	}
 
-	funcionario := check("funcionario", []key{{"habilitacao", "funcionario_id"}}, []key{{"funcionario", "gerente_id"}, {"pedido", "funcionario_id"}})
+	funcionario := check("funcionario", []key{{"habilitacao", "funcionario_id"}}, []key{{"funcionario", "gerente_id"}, {"nota_item", "funcionario_id"}, {"pedido", "funcionario_id"}})
 	for path, snippets := range map[string][]string{
 		"model/entity/funcionario.go": {"GerenteID *int64", "*Habilitacao", "[]Funcionario"},
 		"model/table/funcionario.go": {
 			"orm.HasOne[entity.Funcionario, entity.Habilitacao]", "orm.HasMany[entity.Funcionario, entity.Funcionario]",
 			"orm.OptionalBelongsTo[entity.Funcionario, entity.Funcionario]",
 			"ForeignKey: \"gerente_id\"", "return *e.GerenteID",
-			"Contain(t.Gerente, t.Habilitacao, t.FuncionarioPorGerenteID, t.Pedido)",
+			"Contain(t.Gerente, t.Habilitacao, t.FuncionarioPorGerenteID, t.NotaItem, t.Pedido)",
 		},
 		"templates/Funcionario/view.html": {"{{with .Habilitacao}}", "{{range .FuncionarioPorGerenteID}}"},
 		"templates/Funcionario/edit.html": {`{{.OptionalSelect "gerente_id" "Gerente" "Sem vínculo" $.Data.GerenteOptions}}`},

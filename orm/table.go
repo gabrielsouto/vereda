@@ -163,13 +163,17 @@ func (q Query[T]) statement(column string) string {
 		columns += ", " + r.qualifiedColumns(r.qualifier())
 	}
 	statement := "SELECT " + columns + " FROM " + q.from() + q.whereSQL(column)
+	return statement + q.orderSQL()
+}
+
+func (q Query[T]) orderSQL() string {
 	switch {
 	case q.orderBy != "":
-		statement += " ORDER BY " + q.orderBy
+		return " ORDER BY " + q.orderBy
 	case q.orderByID:
-		statement += " ORDER BY " + t.Name + ".id ASC"
+		return " ORDER BY " + q.table.Name + ".id ASC"
 	}
-	return statement
+	return ""
 }
 
 // whereSQL junta as condições de Where e, em OneBy, a busca pela coluna.
@@ -194,7 +198,7 @@ func (q Query[T]) OneBy(ctx context.Context, column string, value any) (T, error
 		return item, fmt.Errorf("orm: coluna inválida %q", column)
 	}
 	args := append(append([]any(nil), q.args...), sql.Named("lookup", value))
-	items, err := q.list(ctx, q.statement(column), args...)
+	items, err := q.list(ctx, q.statement(column), q.parentKeys(column, false, args), args...)
 	if err != nil {
 		return item, err
 	}
@@ -399,10 +403,26 @@ func (q Query[T]) scan(rows *sql.Rows, item *T) error {
 }
 
 func (q Query[T]) All(ctx context.Context) ([]T, error) {
-	return q.list(ctx, q.statement(""), q.args...)
+	return q.list(ctx, q.statement(""), q.parentKeys("", false, q.args), q.args...)
 }
 
-func (q Query[T]) list(ctx context.Context, statement string, args ...any) ([]T, error) {
+// parentKeys recompõe o lado de origem somente quando uma associação usa
+// subconsulta. A projeção é de uma coluna e a janela da página é preservada.
+func (q Query[T]) parentKeys(lookup string, paginated bool, args []any) parentSelection {
+	return func(key string) (string, []any, error) {
+		if !identifier.MatchString(key) {
+			return "", nil, fmt.Errorf("orm: coluna da origem inválida %q", key)
+		}
+		statement := "SELECT " + q.table.Name + "." + key + " FROM " + q.from() + q.whereSQL(lookup)
+		if paginated {
+			statement = q.table.Dialect.limit(statement + q.orderSQL())
+			statement = "SELECT vereda_page." + key + " FROM (" + statement + ") AS vereda_page"
+		}
+		return rebind(statement, args)
+	}
+}
+
+func (q Query[T]) list(ctx context.Context, statement string, source parentSelection, args ...any) ([]T, error) {
 	rows, err := q.table.DB.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, err
@@ -412,7 +432,7 @@ func (q Query[T]) list(ctx context.Context, statement string, args ...any) ([]T,
 		return nil, err
 	}
 	for _, l := range q.many {
-		if err := l.load(ctx, q.table.DB, items); err != nil {
+		if err := l.load(ctx, q.table.DB, items, source); err != nil {
 			return nil, err
 		}
 	}

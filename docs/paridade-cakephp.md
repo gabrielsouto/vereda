@@ -27,7 +27,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | --- | --- | --- |
 | `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações, chaves geradas e [SELECT com projeção tipada, joins e expressões agrupadas](../orm/select.go). A livraria demonstra [filtros e agregações SQL](#expressões-sql-no-relatório-de-preços), [consultas compostas](#consultas-compostas-no-relatório-de-movimentos) e [tipos exatos, chaves compostas e lotes](#tipos-chaves-compostas-e-lotes-de-tarifas). SQLite, SQL Server e MySQL estão nos exemplos. | Locking e ampliação do esquema e das migrations por dialeto. |
 | `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados e [paginação](../orm/paginate.go). | Localização de repositórios configuráveis, result sets com transformação, regras reutilizáveis e cache de consultas. |
-| `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go) e [Timestamp](../orm/timestamp.go). A livraria cobre relações opcionais e autorreferentes. Finders componíveis e regras de gravação têm exemplos no CMS. | Tipos compostos, hidratação configurável, gravação de árvores de associações, alternativas de carregamento, callbacks e outros Behaviors. |
+| `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go) e [Timestamp](../orm/timestamp.go). A livraria cobre relações opcionais e autorreferentes e [grafos de associações](#leitura-e-gravação-do-grafo-de-pedido). Finders componíveis e regras de gravação têm exemplos no CMS. | Eventos, result sets, Tree avançado e opções adicionais de Timestamp e CounterCache. |
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O CMS usa regras por operação. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores e validação aninhada. |
 | `Cake\Form` | [`web.Form`](../web/form.go) decodifica formulários, chama ações tipadas e volta a exibir erros. [`view.Form`](../view/form.go) renderiza controles e valores. | Formulários sem Table com esquema e validação declarativos, formulários aninhados, campos compostos e execução reutilizável. |
 | `Cake\Event` | [Callbacks de gravação e após commit](../orm/save_graph.go). | Registrador de listeners, prioridades, propagação e eventos gerais da aplicação. |
@@ -353,3 +353,28 @@ $tarifas->saveOrFail($tarifa);
 `POST /tarifas/lote` aplica `UpdateAll`, `DeleteAll` e `InsertMany` na mesma transação. A resposta informa quantas linhas foram afetadas por operação. As contagens seguem o driver. A referência usa `transactional`, `updateAll`, `deleteAll` e `insertQuery` com várias linhas. O Go limita cada `INSERT` a 999 parâmetros e abre uma transação própria quando precisa dividi-lo em vários comandos. Nesse caso, use uma conexão capaz de iniciar a transação. [Table Go](../examples/livraria/model/table/tarifas.go) · [Table CakePHP](../reference/livraria/src/Model/Table/TarifasTable.php) · [Gravação no CakePHP](https://book.cakephp.org/5.x/orm/saving-data.html#bulk-updates)
 
 `.\scripts\validar-livraria.ps1 -Livros 40` passou com CakePHP 5.4.5 em SQL Server 2025 (17.0.5065.9) e MySQL 8.4.13. Cada aplicação editou uma observação e a outra conferiu as duas editoras na mesma data. O lote válido reportou duas atualizações, uma exclusão e duas inserções. O comparador leu as linhas diretamente em cada banco para confirmar o rollback por colisão de chave e a restauração da fixture. No SQLite, `TestInsertManyReverteComandosAnterioresDoLote` provoca uma colisão no segundo `INSERT` e confirma que o primeiro foi revertido. [Testes de tipos](../orm/types_test.go) · [Testes de tarifas](../examples/livraria/tarifas_test.go) · [Comparador](../scripts/comparar-livraria.py)
+
+## Leitura e gravação do grafo de pedido
+
+`GET /pedidos/1/grafo?estrategia=subquery&minimo=2&notas_de=3` devolve o pedido, os itens com quantidade de pelo menos dois e as notas escritas pelo funcionário 3. As duas estratégias carregam os itens e as notas separadamente da raiz. `select` carrega em lotes com os IDs retornados e `subquery` usa a seleção das chaves do nível anterior. A projeção da aplicação conserva as chaves necessárias para encaixar os filhos na struct correta.
+
+```go
+itens.Strategy = orm.AssociationSubquery
+itens = itens.With(func(q orm.Query[ItemGrafo]) orm.Query[ItemGrafo] {
+    return q.Where(orm.Condition{SQL: "{this}.quantidade >= ?", Args: []any{minimo}})
+})
+pedido, err := pedidos.Find().Contain(itens).OneByKey(ctx, orm.Key{id})
+```
+
+```php
+$pedido = $this->find()->select(['Pedidos.id', 'Pedidos.funcionario_id'])
+    ->contain(['Itens' => [
+        'strategy' => 'subquery',
+        'queryBuilder' => fn (SelectQuery $q) => $q->where(['Itens.quantidade >=' => $minimo]),
+        'Notas' => ['strategy' => 'subquery'],
+    ]])->where(['Pedidos.id' => $id])->firstOrFail();
+```
+
+`PUT /pedidos/{id}/grafo` usa `SaveGraph` para bloquear a raiz, gravar o responsável e reconciliar os itens pelo `livro_id`. `ReplaceCollection` recebe a conexão da transação. A slice `nil` preserva a coleção e uma slice vazia a limpa. A aplicação usa a mesma regra para as notas de cada item. No CakePHP, as coleções presentes ficam marcadas como alteradas e `saveOrFail` recebe `associated => ['Itens.Notas']` dentro de `transactional`. As duas implementações bloqueiam a mesma linha do pedido antes de carregar os filhos. [Table Go](../examples/livraria/model/table/pedido_grafo.go) · [Table CakePHP](../reference/livraria/src/Model/Table/PedidosTable.php) · [Carregamento no CakePHP](https://book.cakephp.org/5.x/orm/retrieving-data-and-resultsets.html#passing-conditions-to-contain) · [Gravação no CakePHP](https://book.cakephp.org/5.x/orm/saving-data.html#saving-associations)
+
+O teste SQLite conferiu as mesmas structs e três consultas para cada estratégia, além da janela de associação na segunda página. Também testou omissão, limpeza e restauração após erro de chave estrangeira. `.\scripts\validar-livraria.ps1 -Livros 40` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Em cada motor, a comparação leu o estado físico do pedido, dos itens e das notas após a falha na última nota. O teste concorrente disparou duas escritas incompatíveis, uma em cada aplicação, e conferiu que ambas responderam com sua edição completa e o estado final correspondeu a uma delas. [Testes SQLite](../examples/livraria/pedido_grafo_test.go) · [Comparador](../scripts/comparar-livraria.py)
