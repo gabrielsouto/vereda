@@ -10,7 +10,7 @@ Use o [roteiro de 38 entregas](roteiro-vereda.md) para acompanhar a ordem, os cr
 
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
 | --- | --- | --- |
-| `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [`web.Router`](../web/router.go) gera URLs com nome. [Escopos e prefixos](../web/scope.go) agrupam caminhos, nomes e middlewares. [Recursos REST](../web/resources.go) agrupam ações e recursos aninhados. | Restrições de parâmetros, URL absoluta, host, extensão e geração por destino. |
+| `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [Geração por nome ou destino](#urls-das-edições-por-nome-e-destino) inclui base, host, extensão e restrições. [Escopos e prefixos](../web/scope.go) agrupam caminhos, nomes e middlewares. [Recursos REST](../web/resources.go) agrupam ações e recursos aninhados. | Ampliar as convenções de rota conforme novos usos. |
 | `Cake\Controller` | [Actions tipadas](../web/json.go), controllers do CMS, paginação e Flash. | Ciclo de vida do controller, callbacks, registro de Components, cache condicional e ação genérica de páginas. |
 | `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários e redirecionamento](../web/form.go), [sessão tipada em cookie assinado](../web/session.go) e [Flash](../web/flash.go). | Sessões com armazenamento no servidor, upload, cliente HTTP com opções reutilizáveis, filas de middleware por escopo, CORS e rate limiting. |
 | `Cake\View` | [Templates com layout](../view/view.go), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | Elements, Cells, temas, blocos extensíveis, helpers de HTML/URL/ativos, Breadcrumbs, formatos e views XML. |
@@ -558,3 +558,30 @@ if ($contact->execute($data)) {
 `FormSchema` associa controles HTML como `sender[email]` aos campos da struct, enquanto as tags JSON descrevem o payload aninhado. As duas entradas chegam à mesma `FormAction`, que valida antes de chamar `Process` e devolve o resultado tipado. O CakePHP declara o esquema em `_buildSchema()`, as regras em `validationDefault()` e o recibo em `process()`. Respostas inválidas têm status 422. O HTML reapresenta o texto e as mensagens junto aos campos, e o JSON devolve os erros por caminho, como `sender.email`. [Formulário Go](../examples/cms/form/contact.go) · [Handler reutilizável](../web/standalone_form.go) · [Formulário CakePHP](../reference/cakephp/src/Form/ContactForm.php) · [Formulários sem modelo no CakePHP](https://book.cakephp.org/5.x/core-libraries/form.html)
 
 `python scripts/comparar-artigos.py --contato --validacao-composta --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Foram comparados o formulário inicial, a reapresentação de valores e erros em HTML, tipos de campos inválidos, os erros do remetente aninhado em JSON e o recibo dos dois formatos. O teste Go contou as chamadas ao processamento e verificou zero em envios inválidos e uma por envio válido. [Teste HTTP](../examples/cms/contact_test.go) · [Comparador](../scripts/comparar-artigos.py)
+
+## URLs das edições por nome e destino
+
+`GET /edition-links` gera links para o artigo 10, com a query `q=pauta+recente`. O caminho de publicação fica sob `/portal`. A revista oferece JSON e TXT. O arquivo oferece JSON no mesmo caminho e em outro host. A prévia tem uma URL relativa à origem.
+
+```go
+destination := web.Destination{Controller: "Editions", Action: "view"}
+options := web.RouteURL{
+    Scheme: "https", Host: "revista.example.org", Extension: "json",
+    Params: map[string]string{"id": "10"}, Query: url.Values{"q": {"pauta recente"}},
+}
+byName, err := router.URLForName("editions:json", options)
+byDestination, err := router.URLForDestination(destination, options)
+```
+
+```php
+$options = [
+    'id' => 10, '_host' => 'revista.example.org', '_scheme' => 'https', '_port' => 443,
+    '_ext' => 'json', '_method' => 'GET', '?' => ['q' => 'pauta recente'],
+];
+$byName = Router::url(['_name' => 'editions:json'] + $options);
+$byDestination = Router::url(['controller' => 'Editions', 'action' => 'view'] + $options);
+```
+
+No Vereda, `NewRouterAt` aplica a base ao registro e à geração; `HandleRoute` define uma variante por host e extensão. As mesmas expressões regulares conferem os parâmetros recebidos e os usados para gerar o link. Um destino com várias variantes requer dados suficientes para selecionar uma delas. A extensão é retirada antes de entregar o parâmetro à action. No CakePHP, o escopo `/portal`, `setHost()`, `setPatterns()` e `setExtensions()` registram as condições, e a action exige uma extensão. [Router Go](../web/route_options.go) · [Rotas do CMS Go](../examples/cms/routes_editions.go) · [Rotas CakePHP](../reference/cakephp/config/routes.php) · [Roteamento no CakePHP](https://book.cakephp.org/5.x/development/routing.html)
+
+`python scripts/comparar-artigos.py --reverse-routing --recursos --rotas --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. O comparador seguiu os links na porta local usando os hosts fictícios e verificou o artigo, a query e o formato. Confirmou HTTP 404 para host, ID, extensão ou base incorretos. A mesma execução verificou os recursos REST e as rotas nomeadas do prefixo Admin. Os testes Go cobriram também porta explícita, query com acento e sinal de mais e destinos ambíguos. [Testes do router](../web/route_options_test.go) · [Teste do CMS](../examples/cms/editions_test.go) · [Comparador](../scripts/comparar-artigos.py)

@@ -84,6 +84,7 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 		})(w, r)
 	})))
 	registerResources(named, articles)
+	registerEditions(mux, articles)
 	translations := controller.TranslationsController{Articles: articles.Articles}
 	mux.HandleFunc("GET /article-translations/{slug}", web.JSON(translations.Read))
 	mux.Handle("POST /article-translations", protect(web.JSONCommand(translations.Save)))

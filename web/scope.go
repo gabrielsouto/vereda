@@ -68,6 +68,18 @@ func (s RouteScope) With(middleware ...Middleware) RouteScope {
 // Handle registra um padrão do ServeMux relativo ao escopo. "/" representa
 // o caminho exato do escopo. Um nome vazio registra uma rota sem nome.
 func (s RouteScope) Handle(name, pattern string, h http.Handler) {
+	s.handle(name, pattern, RouteOptions{}, h)
+}
+
+// HandleRoute registra uma rota configurada dentro deste escopo.
+func (s RouteScope) HandleRoute(name, pattern string, options RouteOptions, h http.Handler) {
+	if strings.TrimSpace(name) == "" {
+		panic("web: nome de rota vazio")
+	}
+	s.handle(name, pattern, options, h)
+}
+
+func (s RouteScope) handle(name, pattern string, options RouteOptions, h http.Handler) {
 	parts := strings.Fields(pattern)
 	if len(parts) == 0 || len(parts) > 2 || !strings.HasPrefix(parts[len(parts)-1], "/") {
 		panic(fmt.Sprintf("web: padrão de rota inválido no escopo %q", pattern))
@@ -89,10 +101,10 @@ func (s RouteScope) Handle(name, pattern string, h http.Handler) {
 	}
 	pattern = strings.Join(parts, " ")
 	if name == "" {
-		s.router.mux.Handle(pattern, h)
+		s.router.mux.Handle(s.router.atBase(pattern), h)
 		return
 	}
-	s.router.Handle(s.namePrefix+name, pattern, h)
+	s.router.HandleRoute(s.namePrefix+name, pattern, options, h)
 }
 
 // URL busca o nome relativo ao escopo, incluindo os prefixos herdados.

@@ -233,6 +233,56 @@ def comparar_contato(portas):
     print("Go e CakePHP: contato em HTML e JSON devolveu os mesmos erros, valores reapresentados e recibo.")
 
 
+def comparar_reverse_routing(portas):
+    revista, arquivo = "revista.example.org", "arquivo.example.org"
+    target = "/portal/edicoes/10"
+    query = "q=pauta+recente"
+    expected = {
+        "by_name": f"https://{revista}{target}.json?{query}",
+        "by_destination": f"https://{revista}{target}.json?{query}",
+        "archive": f"https://{arquivo}{target}.json?{query}",
+        "text": f"https://{revista}{target}.txt?{query}",
+        "relative": f"/portal/previas/10.json?{query}",
+    }
+
+    def local(port, generated):
+        parsed = urlparse(generated)
+        path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+        headers = {"Accept": "application/json"}
+        if parsed.netloc:
+            headers["Host"] = parsed.netloc
+        # Executa na porta de laboratório, preservando o host virtual e o caminho gerados.
+        request = Request(f"http://127.0.0.1:{port}{path}", headers=headers)
+        try:
+            response = urlopen(request, timeout=15)
+        except HTTPError as error:
+            response = error
+        with response:
+            return response.status, response.headers.get_content_type(), response.read().decode("utf-8")
+
+    for name, port in portas:
+        links = consultar(port, "/edition-links")
+        if links != expected:
+            raise SystemExit(f"{name}: URLs geradas {links!r}, esperava {expected!r}")
+        for key, edition in [("by_name", "revista"), ("by_destination", "revista"), ("archive", "arquivo"), ("relative", "previa")]:
+            status, media, body = local(port, links[key])
+            record = {"id": 10, "title": "Primeira pauta", "edition": edition, "q": "pauta recente"}
+            if status != 200 or media != "application/json" or json.loads(body) != record:
+                raise SystemExit(f"{name}: URL {key} não voltou à ação esperada: HTTP {status} {body[:500]}")
+        status, media, body = local(port, links["text"])
+        if (status, media, body) != (200, "text/plain", "10 | Primeira pauta | pauta recente\n"):
+            raise SystemExit(f"{name}: variante TXT inesperada: HTTP {status} {media} {body[:500]}")
+        for broken in [
+            f"https://{revista}/portal/edicoes/zero.json", f"https://{revista}/portal/edicoes/010.json",
+            f"https://{revista}{target}.xml", f"https://{revista}{target}", f"https://{arquivo}{target}.txt",
+            f"https://{revista}/edicoes/10.json", f"https://outro.example.org{target}.json",
+        ]:
+            status, _, _ = local(port, broken)
+            if status != 404:
+                raise SystemExit(f"{name}: URL inválida {broken} retornou HTTP {status}")
+    print("Go e CakePHP: URLs por nome e destino voltam às ações, com base, hosts, extensões, ID e query conferidos.")
+
+
 class Tokens(HTMLParser):
     """Reduz o HTML a tags, atributos e texto, sem espaços de indentação e com entidades decodificadas.
     Assim o &#39; do Go e o &#039; do PHP, ou a quebra de linha entre <li>, não contam como diferença."""
@@ -1481,6 +1531,7 @@ parser.add_argument("--catalogo", action="store_true", help="Compara catálogos 
 parser.add_argument("--colecoes", action="store_true", help="Compara projeção, grupos, índices, combinações e redução dos artigos")
 parser.add_argument("--validacao-composta", action="store_true", help="Compara regras nomeadas, condicionais e aninhadas em dados fictícios")
 parser.add_argument("--contato", action="store_true", help="Compara o formulário sem Table em HTML e JSON")
+parser.add_argument("--reverse-routing", action="store_true", help="Compara URLs por nome e destino, host e extensão")
 parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
 parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver",
@@ -1596,6 +1647,8 @@ if args.validacao_composta:
     comparar_validacao_composta(portas)
 if args.contato:
     comparar_contato(portas)
+if args.reverse_routing:
+    comparar_reverse_routing(portas)
 
 if args.html and not args.vazia:
     comparar_html(portas)

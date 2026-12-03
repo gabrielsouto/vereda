@@ -30,6 +30,16 @@ return function (RouteBuilder $routes): void {
         });
     });
     $routes->scope('/', function (RouteBuilder $builder): void {
+        $builder->get('/edition-links', 'Editions::links');
+        $builder->scope('/portal', ['_namePrefix' => 'editions:'], function (RouteBuilder $editions): void {
+            $pattern = ['id' => '[1-9][0-9]{0,17}'];
+            $editions->get('/edicoes/{id}', 'Editions::view', 'json')
+                ->setHost('revista.example.org')->setPatterns($pattern)->setExtensions(['json', 'txt'])->setPass(['id']);
+            $editions->get('/edicoes/{id}', 'Editions::view', 'archive')
+                ->setHost('arquivo.example.org')->setPatterns($pattern)->setExtensions(['json'])->setPass(['id']);
+            $editions->get('/previas/{id}', 'Editions::preview', 'preview')
+                ->setPatterns($pattern)->setExtensions(['json'])->setPass(['id']);
+        });
         $builder->connect('/contact', 'Contacts::index')->setMethods(['GET', 'HEAD', 'POST']);
         foreach (['main' => '/categories', 'archive' => '/archive/categories'] as $catalog => $path) {
             $target = ['controller' => 'Categories', 'catalog' => $catalog];

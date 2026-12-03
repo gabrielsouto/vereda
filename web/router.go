@@ -10,8 +10,11 @@ import (
 // Router registra rotas com nome em um ServeMux e gera URLs para essas rotas.
 // Registre as rotas na inicialização, antes de atender requisições.
 type Router struct {
-	mux   *http.ServeMux
-	named map[string][]routeSegment
+	mux          *http.ServeMux
+	basePath     string
+	named        map[string]*configuredRoute
+	destinations map[Destination][]*configuredRoute
+	variants     map[string]*routeVariants
 }
 
 type routeSegment struct {
@@ -20,37 +23,45 @@ type routeSegment struct {
 }
 
 func NewRouter(mux *http.ServeMux) *Router {
-	return &Router{mux: mux, named: make(map[string][]routeSegment)}
+	return NewRouterAt(mux, "")
+}
+
+// NewRouterAt registra e gera caminhos sob uma base fixa, como /portal.
+func NewRouterAt(mux *http.ServeMux, basePath string) *Router {
+	if basePath == "" {
+		basePath = "/"
+	}
+	base := (RouteScope{}).Scope(basePath, "").path
+	return &Router{
+		mux: mux, basePath: base, named: make(map[string]*configuredRoute),
+		destinations: make(map[Destination][]*configuredRoute),
+		variants:     make(map[string]*routeVariants),
+	}
+}
+
+func (r *Router) atBase(pattern string) string {
+	parts := strings.Fields(pattern)
+	parts[len(parts)-1] = r.basePath + parts[len(parts)-1]
+	return strings.Join(parts, " ")
 }
 
 // Handle registra um padrão local do ServeMux, como "GET /articles/{slug}".
 // Rotas com nome aceitam parâmetros de um único segmento. Configurações
 // inválidas ou duplicadas causam panic na inicialização, como no ServeMux.
 func (r *Router) Handle(name, pattern string, h http.Handler) {
-	if strings.TrimSpace(name) == "" {
-		panic("web: nome de rota vazio")
-	}
-	if _, exists := r.named[name]; exists {
-		panic(fmt.Sprintf("web: nome de rota duplicado %q", name))
-	}
-	segments, err := namedSegments(pattern)
-	if err != nil {
-		panic(err)
-	}
-	r.mux.Handle(pattern, h)
-	r.named[name] = segments
+	r.HandleRoute(name, pattern, RouteOptions{}, h)
 }
 
 // URL gera um caminho e uma query string opcionais para uma rota registrada.
 // Todos os parâmetros de caminho precisam ser fornecidos, sem chaves extras.
 func (r *Router) URL(name string, params map[string]string, query url.Values) (string, error) {
-	segments, ok := r.named[name]
-	if !ok {
-		return "", fmt.Errorf("web: rota %q não encontrada", name)
-	}
+	return r.URLForName(name, RouteURL{Params: params, Query: query})
+}
+
+func (route *configuredRoute) path(params map[string]string) (string, error) {
 	var result strings.Builder
 	used := 0
-	for _, segment := range segments {
+	for _, segment := range route.segments {
 		result.WriteByte('/')
 		if segment.key == "" {
 			result.WriteString(segment.literal)
@@ -58,17 +69,20 @@ func (r *Router) URL(name string, params map[string]string, query url.Values) (s
 		}
 		value := params[segment.key]
 		if value == "" {
-			return "", fmt.Errorf("web: falta o parâmetro %q da rota %q", segment.key, name)
+			return "", fmt.Errorf("web: falta o parâmetro %q da rota %q", segment.key, route.name)
+		}
+		if pattern := route.patterns[segment.key]; pattern != nil && !pattern.MatchString(value) {
+			return "", fmt.Errorf("web: valor inválido para %q na rota %q", segment.key, route.name)
 		}
 		result.WriteString(escapeSegment(value))
 		used++
 	}
 	if used != len(params) {
-		return "", fmt.Errorf("web: parâmetros extras na rota %q", name)
+		return "", fmt.Errorf("web: parâmetros extras na rota %q", route.name)
 	}
-	if encoded := query.Encode(); encoded != "" {
-		result.WriteByte('?')
-		result.WriteString(encoded)
+	if route.extension != "" {
+		result.WriteByte('.')
+		result.WriteString(route.extension)
 	}
 	return result.String(), nil
 }
