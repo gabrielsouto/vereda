@@ -476,7 +476,7 @@ Os capítulos de autenticação e autorização do tutorial também foram feitos
 | `ArticlePolicy::canEdit()` e `canDelete()` com `$this->Authorization->authorize($article)` | `ArticlesController.owned`, que devolve `web.ErrForbidden` (403) |
 | `$this->Identity->get('email')` no layout | `{{identity}}` no layout |
 
-**A sessão é um cookie assinado.** O Cake guarda a identidade na sessão do PHP. No Vereda, `web.Auth` usa `web.Session[int64]` com o ID do usuário e a hora do login, assinados com HMAC-SHA256. Um cookie alterado volta ao fluxo anônimo. A sessão vence em 8 horas. A chave vem de `SESSION_KEY`, que os scripts de preparação guardam em `%LOCALAPPDATA%\Vereda`. Na ausência dessa variável, o servidor sorteia uma chave a cada início. Um banco fora do ar responde `500`.
+**O cookie guarda só o identificador da sessão.** O Cake guarda a identidade na sessão do PHP. O CMS em Go configura `web.Auth` com um `MemorySessionStore`, com validade absoluta de 8 horas. O logout revoga o identificador no servidor. Reiniciar o processo Go encerra as sessões armazenadas em memória. `SESSION_KEY` continua assinando os cookies auxiliares de formulário. Na ausência da variável, o servidor sorteia uma chave a cada início. Um banco fora do ar responde `500`.
 
 **O autor saiu do formulário e da API.** `user_id` deixou o `$_accessible` (no Go, o `ArticleInput`), e o autor é sempre o usuário logado. Um `user_id` no corpo é ignorado, inclusive na edição. O bake também protege a criação, a edição e a exclusão das tabelas que gera. No Cake, o `TagsController` gerado ganhou `allowUnauthenticated(['index', 'view'])`.
 

@@ -20,8 +20,8 @@ var ErrForbidden = errors.New("acesso negado")
 // Auth faz o papel dos middlewares de Authentication do Cake: lê a sessão,
 // carrega a identidade e protege as rotas que exigem login.
 //
-// A sessão é um cookie assinado com HMAC-SHA256 que guarda só o id do usuário
-// e a hora do login. Sem a chave, ninguém forja nem altera o cookie.
+// Com Store, o cookie guarda o identificador da sessão. Sem Store,
+// a sessão usa o cookie assinado com o ID do usuário e o instante de login.
 type Auth[I any] struct {
 	Key      []byte                                         // chave da assinatura, guardada fora do código
 	Load     func(ctx context.Context, id int64) (I, error) // busca a identidade, como o Identifier do Cake
@@ -29,6 +29,7 @@ type Auth[I any] struct {
 	LoginURL string                                         // para onde vai quem não está logado
 	MaxAge   time.Duration                                  // validade da sessão; 0 vale 8 horas
 	Secure   bool                                           // exige HTTPS para enviar o cookie
+	Store    SessionStore[int64]                            // ativa sessões revogáveis no servidor
 }
 
 const sessionCookie = "vereda_session"
@@ -45,7 +46,13 @@ func Identity[I any](ctx context.Context) (I, bool) {
 // como o AuthenticationMiddleware.
 func (a Auth[I]) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if id, ok := a.session().read(r, true); ok {
+		id, ok, err := a.readSession(r)
+		if err != nil {
+			log.Print(err)
+			http.Error(w, "Erro interno", http.StatusInternalServerError)
+			return
+		}
+		if ok {
 			identity, err := a.Load(r.Context(), id)
 			switch {
 			case err == nil:
@@ -83,16 +90,45 @@ func (a Auth[I]) Require(next http.Handler) http.Handler {
 	})
 }
 
-// SignIn grava a sessão do usuário, como $this->Authentication->setIdentity().
+// SignIn grava a sessão assinada do usuário. Para Store, use SignInRequest.
 func (a Auth[I]) SignIn(w http.ResponseWriter, id int64) {
 	if err := a.session().Write(w, id); err != nil {
 		log.Print(err)
 	}
 }
 
-// SignOut apaga a sessão, como $this->Authentication->logout().
+// SignOut apaga o cookie da sessão assinada. Para Store, use SignOutRequest.
 func (a Auth[I]) SignOut(w http.ResponseWriter) {
 	a.session().Clear(w)
+}
+
+// SignInRequest grava a sessão e substitui a sessão anterior no servidor.
+func (a Auth[I]) SignInRequest(w http.ResponseWriter, r *http.Request, id int64) error {
+	if a.Store != nil {
+		return a.serverSession().Write(w, r, id)
+	}
+	return a.session().Write(w, id)
+}
+
+// SignOutRequest revoga a sessão no servidor e expira o cookie.
+func (a Auth[I]) SignOutRequest(w http.ResponseWriter, r *http.Request) error {
+	if a.Store != nil {
+		return a.serverSession().Clear(w, r)
+	}
+	a.session().Clear(w)
+	return nil
+}
+
+func (a Auth[I]) readSession(r *http.Request) (int64, bool, error) {
+	if a.Store != nil {
+		return a.serverSession().Read(r)
+	}
+	id, ok := a.session().read(r, true)
+	return id, ok, nil
+}
+
+func (a Auth[I]) serverSession() ServerSession[int64] {
+	return ServerSession[int64]{Name: sessionCookie, Store: a.Store, MaxAge: a.MaxAge, Secure: a.Secure}
 }
 
 func (a Auth[I]) session() Session[int64] {

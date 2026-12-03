@@ -80,7 +80,8 @@ func TestArticlesAdd(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { db.Close() })
-			cookies := loginAs(t, routes(db, orm.SQLite), "lia@example.org")
+			handler := routes(db, orm.SQLite)
+			cookies := loginAs(t, handler, "lia@example.org")
 			if tt.closed {
 				if err := db.Close(); err != nil {
 					t.Fatal(err)
@@ -88,7 +89,7 @@ func TestArticlesAdd(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			req := jsonPost(tt.body)
-			authed(routes(db, orm.SQLite), cookies).ServeHTTP(w, req)
+			authed(handler, cookies).ServeHTTP(w, req)
 			if w.Code != tt.status || w.Body.String() != tt.want {
 				t.Fatalf("resposta HTTP inesperada: %d %v %s", w.Code, w.Header(), w.Body)
 			}

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from html import unescape
 from html.parser import HTMLParser
 from http.cookiejar import CookieJar
+from hashlib import sha256
 import json
 import re
 import subprocess
@@ -336,6 +337,81 @@ def comparar_jornal(portas):
     print("Go e CakePHP: duas ações, ordem de callbacks, interrupção antecipada e revalidação por ETag e data conferidos.")
 
 
+def comparar_politicas_http(portas):
+    boundary = "vereda-lab-multipart"
+    allowed = "https://redacao.example.org"
+    upload = "/service/intake/upload"
+    intake = "/service/intake/status"
+    catalog = "/service/catalog/status"
+
+    def send(browser, method, path, headers=None, body=None):
+        request = Request(f"http://127.0.0.1:{browser.porta}{path}", data=body, method=method, headers=headers or {})
+        try:
+            response = browser.abrir(request, timeout=15)
+        except HTTPError as error:
+            response = error
+        with response:
+            return response.status, response.headers, response.read()
+
+    def multipart(content):
+        return (f'--{boundary}\r\nContent-Disposition: form-data; name="attachment"; filename="pauta.txt"\r\n'
+                f'Content-Type: text/plain\r\n\r\n').encode() + content + f'\r\n--{boundary}--\r\n'.encode()
+
+    for name, port in portas:
+        browser = Navegador(port, LIA)
+        _, token = browser.formulario("/articles/add")
+        headers = {"Accept": "application/json", "Content-Type": f"multipart/form-data; boundary={boundary}", "X-CSRF-Token": token}
+        content = b"rascunho ficticio\n" * 1500
+        status, _, body = send(browser, "POST", upload, headers, multipart(content))
+        if status != 200 or json.loads(body) != {"filename": "pauta.txt", "bytes": len(content), "sha256": sha256(content).hexdigest()}:
+            raise SystemExit(f"{name}: recibo de upload HTTP {status} {body[:500]!r}")
+        for size in (65 << 10, 130 << 10):
+            status, _, body = send(browser, "POST", upload, headers, multipart(b"x" * size))
+            if status != 413:
+                raise SystemExit(f"{name}: upload excedido retornou HTTP {status} {body[:500]!r}")
+        without_file = (f'--{boundary}\r\nContent-Disposition: form-data; name="label"\r\n\r\n'
+                        f'rascunho\r\n--{boundary}--\r\n').encode()
+        status, _, body = send(browser, "POST", upload, headers, without_file)
+        if status != 422 or json.loads(body) != {"errors": {"attachment": {"_required": "Informe o arquivo"}}}:
+            raise SystemExit(f"{name}: upload sem arquivo retornou HTTP {status} {body[:500]!r}")
+
+        cookie = "; ".join(f"{item.name}={item.value}" for item in browser.cookies)
+        if send(browser, "GET", "/admin/articles")[0] != 200 or send(browser, "GET", "/users/logout")[0] != 302:
+            raise SystemExit(f"{name}: não foi possível verificar a sessão antes do logout")
+        replay = Navegador(port)
+        status, response, _ = send(replay, "GET", "/admin/articles", {"Cookie": cookie})
+        if status != 302 or urlparse(response.get("Location", "")).path != "/users/login":
+            raise SystemExit(f"{name}: a sessão reapresentada retornou HTTP {status}")
+
+        client = Navegador(port)
+        for origin, method, request_headers, expected in [
+            (allowed, "GET", "x-request-id", 204),
+            ("https://outra.example.org", "GET", "x-request-id", 403),
+            (allowed, "DELETE", "x-request-id", 403),
+            (allowed, "GET", "x-outro", 403),
+        ]:
+            status, response, body = send(client, "OPTIONS", intake, {
+                "Origin": origin, "Access-Control-Request-Method": method, "Access-Control-Request-Headers": request_headers,
+            })
+            if status != expected or (expected == 204 and (
+                body or response.get("Access-Control-Allow-Origin") != allowed or
+                response.get("Access-Control-Allow-Methods") != "GET" or
+                "x-request-id" not in response.get("Access-Control-Allow-Headers", "").lower()
+            )) or (expected == 403 and response.get("Access-Control-Allow-Origin")):
+                raise SystemExit(f"{name}: preflight divergente HTTP {status} {response}")
+        for path, scope, limit in [(intake, "intake", 2), (catalog, "catalog", 4)]:
+            for i in range(limit + 1):
+                status, response, body = send(client, "GET", path, {"Origin": allowed})
+                if i == limit:
+                    if status != 429 or not 1 <= int(response.get("Retry-After", "0")) <= 60:
+                        raise SystemExit(f"{name}: {scope} deveria limitar o pedido {i+1}: HTTP {status}")
+                elif status != 200 or json.loads(body) != {"scope": scope}:
+                    raise SystemExit(f"{name}: {scope} recusou antes de esgotar sua cota: HTTP {status} {body[:500]!r}")
+                if (response.get("Access-Control-Allow-Origin") == allowed) != (scope == "intake"):
+                    raise SystemExit(f"{name}: cabeçalho CORS vazou ou faltou em {scope}")
+    print("Go e CakePHP: upload com limites, revogação da sessão e CORS e cotas por escopo conferidos.")
+
+
 class Tokens(HTMLParser):
     """Reduz o HTML a tags, atributos e texto, sem espaços de indentação e com entidades decodificadas.
     Assim o &#39; do Go e o &#039; do PHP, ou a quebra de linha entre <li>, não contam como diferença."""
@@ -487,7 +563,8 @@ class Navegador:
 
     def __init__(self, porta, email=None):
         self.porta = porta
-        self.abrir = build_opener(HTTPCookieProcessor(CookieJar()), SemRedirect).open
+        self.cookies = CookieJar()
+        self.abrir = build_opener(HTTPCookieProcessor(self.cookies), SemRedirect).open
         if email:
             self.entrar(email)
 
@@ -1586,13 +1663,14 @@ parser.add_argument("--validacao-composta", action="store_true", help="Compara r
 parser.add_argument("--contato", action="store_true", help="Compara o formulário sem Table em HTML e JSON")
 parser.add_argument("--reverse-routing", action="store_true", help="Compara URLs por nome e destino, host e extensão")
 parser.add_argument("--jornal", action="store_true", help="Compara callbacks do controller, páginas e resposta HTTP 304")
+parser.add_argument("--politicas-http", action="store_true", help="Compara upload, revogação de sessão, CORS e cotas")
 parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
 parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver",
                     help="Banco dos servidores comparados, usado para restaurar os dados ao final")
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
-grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita, args.validacao_composta, args.contato,
+grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita, args.validacao_composta, args.contato, args.politicas_http,
                   args.auth, args.timestamp, args.editorial, args.eventos, args.rotas, args.tree, args.tree_advanced, args.translate))
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
     parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
@@ -1705,6 +1783,8 @@ if args.reverse_routing:
     comparar_reverse_routing(portas)
 if args.jornal:
     comparar_jornal(portas)
+if args.politicas_http:
+    comparar_politicas_http(portas)
 
 if args.html and not args.vazia:
     comparar_html(portas)

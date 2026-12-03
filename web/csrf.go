@@ -12,9 +12,10 @@ import (
 // CSRF exige um token enviado pelo formulário ou pelo cabeçalho X-CSRF-Token
 // nas operações de escrita. O token deve coincidir com o do cookie assinado.
 type CSRF struct {
-	Key    []byte
-	Secure bool
-	Skip   func(*http.Request) bool
+	Key        []byte
+	Secure     bool
+	Skip       func(*http.Request) bool
+	HeaderOnly bool // exige X-CSRF-Token sem ler o corpo
 }
 
 func (c CSRF) Middleware(next http.Handler) http.Handler {
@@ -34,10 +35,14 @@ func (c CSRF) Middleware(next http.Handler) http.Handler {
 				http.Error(w, "Token do formulário inválido", http.StatusForbidden)
 				return
 			}
-			sent, err := submittedToken(w, r)
-			if err != nil {
-				http.Error(w, "Formulário inválido", http.StatusBadRequest)
-				return
+			sent := r.Header.Get("X-CSRF-Token")
+			if !c.HeaderOnly && sent == "" {
+				var err error
+				sent, err = submittedToken(w, r)
+				if err != nil {
+					http.Error(w, "Formulário inválido", http.StatusBadRequest)
+					return
+				}
 			}
 			if subtle.ConstantTimeCompare([]byte(sent), []byte(token)) != 1 {
 				http.Error(w, "Token do formulário inválido", http.StatusForbidden)
@@ -52,9 +57,6 @@ func (c CSRF) Middleware(next http.Handler) http.Handler {
 }
 
 func submittedToken(w http.ResponseWriter, r *http.Request) (string, error) {
-	if token := r.Header.Get("X-CSRF-Token"); token != "" {
-		return token, nil
-	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if contentType == "multipart/form-data" {

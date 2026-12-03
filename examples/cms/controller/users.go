@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/gabrielsouto/vereda/auth"
 	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
 	"github.com/gabrielsouto/vereda/examples/cms/model/table"
-	"github.com/gabrielsouto/vereda/auth"
 	"github.com/gabrielsouto/vereda/view"
 	"github.com/gabrielsouto/vereda/web"
 )
@@ -44,7 +44,10 @@ func (c UsersController) Login(w http.ResponseWriter, r *http.Request) {
 		email := r.PostForm.Get("email")
 		user, err := c.Users.FindByEmail(r.Context(), email)
 		if err == nil && auth.CheckPassword(user.Password, r.PostForm.Get("password")) {
-			c.Auth.SignIn(w, user.ID)
+			if err := c.Auth.SignInRequest(w, r, user.ID); err != nil {
+				web.ReplyJSON(w, http.StatusOK, nil, err)
+				return
+			}
 			http.Redirect(w, r, next, http.StatusFound)
 			return
 		}
@@ -57,6 +60,9 @@ func (c UsersController) Login(w http.ResponseWriter, r *http.Request) {
 
 // Logout segue o UsersController::logout() do tutorial.
 func (c UsersController) Logout(w http.ResponseWriter, r *http.Request) {
-	c.Auth.SignOut(w)
+	if err := c.Auth.SignOutRequest(w, r); err != nil {
+		web.ReplyJSON(w, http.StatusOK, nil, err)
+		return
+	}
 	http.Redirect(w, r, "/users/login", http.StatusFound)
 }

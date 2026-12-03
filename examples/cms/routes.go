@@ -27,8 +27,7 @@ var templates embed.FS
 // protect exige login, como as actions fora de allowUnauthenticated() no Cake.
 var bakedRoutes []func(mux *http.ServeMux, views *view.View, db orm.Queryer, dialect orm.Dialect, protect func(http.Handler) http.Handler)
 
-// sessionKey assina o cookie de sessão. O main a lê de SESSION_KEY; sem ela,
-// uma chave aleatória vale enquanto o processo roda, e as sessões caem ao reiniciar.
+// sessionKey assina cookies auxiliares. Sem SESSION_KEY, a chave é sorteada no início.
 var sessionKey = func() []byte {
 	key := make([]byte, 32)
 	rand.Read(key)
@@ -53,6 +52,7 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	users := table.NewUsers(db, dialect)
 	authn := web.Auth[entity.User]{
 		Key:      sessionKey,
+		Store:    &web.MemorySessionStore[int64]{},
 		Load:     func(ctx context.Context, id int64) (entity.User, error) { return users.Get(ctx, id) },
 		Label:    func(u entity.User) string { return u.Email },
 		LoginURL: "/users/login",
@@ -161,6 +161,7 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	}}
 	public := http.NewServeMux()
 	registerJournal(public)
+	registerHTTPPolicies(public, authn)
 	public.Handle("/", csrf.Middleware(authn.Middleware(mux)))
 	return http.NewCrossOriginProtection().Handler(public)
 }

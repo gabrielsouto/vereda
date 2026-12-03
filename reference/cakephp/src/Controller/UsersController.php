@@ -41,6 +41,7 @@ class UsersController extends AppController
     public function logout(): ?Response
     {
         $this->Authentication->logout();
+        $this->request->getSession()->destroy();
 
         return $this->redirect(['controller' => 'Users', 'action' => 'login']);
     }

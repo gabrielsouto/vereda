@@ -12,7 +12,7 @@ Use o [roteiro de 38 entregas](roteiro-vereda.md) para acompanhar a ordem, os cr
 | --- | --- | --- |
 | `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [Geração por nome ou destino](#urls-das-edições-por-nome-e-destino) inclui base, host, extensão e restrições. [Escopos e prefixos](../web/scope.go) agrupam caminhos, nomes e middlewares. [Recursos REST](../web/resources.go) agrupam ações e recursos aninhados. | Ampliar as convenções de rota conforme novos usos. |
 | `Cake\Controller` | [Actions tipadas](../web/json.go), paginação, Flash e [componentes, callbacks, páginas genéricas e cache condicional](#componentes-e-revalidação-nas-páginas-do-jornal). | Ampliar os componentes conforme novos usos. |
-| `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários e redirecionamento](../web/form.go), [sessão tipada em cookie assinado](../web/session.go) e [Flash](../web/flash.go). | Sessões com armazenamento no servidor, upload, cliente HTTP com opções reutilizáveis, filas de middleware por escopo, CORS e rate limiting. |
+| `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários](../web/form.go), [Flash](../web/flash.go) e [upload, sessão no servidor, CORS e cotas por escopo](#uploads-sessões-e-políticas-por-escopo). | Cliente HTTP com opções reutilizáveis. |
 | `Cake\View` | [Templates com layout](../view/view.go), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | Elements, Cells, temas, blocos extensíveis, helpers de HTML/URL/ativos, Breadcrumbs, formatos e views XML. |
 | `Cake\Error` | [Respostas de erro](../web/json.go) e telas de erro no CMS. | Tratamento integrado de erros e panics com logging, renderizadores configuráveis e relatórios da aplicação. |
 | `Cake\Network` | `net`, `net/tls` e `net/http` oferecem as operações básicas de socket e transporte. | Demonstrar timeout, TLS e falhas de conexão em um cliente reutilizável. |
@@ -606,3 +606,28 @@ $this->setResponse($this->getResponse()->withEtag($etag)->withModified($modified
 O cabeçalho `X-Controller-Trace` registra `beforeFilter`, `startup`, a action, `beforeRender`, a passagem para renderizar e `afterFilter`. Com `?closed=1`, o primeiro callback responde 403 e encerra a ação. Na revalidação bem-sucedida, o componente retorna 304 sem corpo, pula a renderização e executa `afterFilter`. Quando o cliente envia os dois validadores, `If-None-Match` prevalece. A referência deixa a verificação a cargo de `CheckHttpCache` após retirar a condição de data nesse caso. [Ciclo Go](../web/controller.go) · [Cache HTTP Go](../web/http_cache.go) · [Jornal Go](../examples/cms/routes_journal.go) · [Controller CakePHP](../reference/cakephp/src/Controller/JournalController.php) · [Components do CakePHP](https://book.cakephp.org/5.x/controllers/components.html)
 
 `python scripts/comparar-artigos.py --jornal --reverse-routing --formulario --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. A comparação conferiu a ordem dos callbacks nas duas actions, a interrupção, os validadores em visitas iniciais, a ausência de renderização em 304, a revalidação por HEAD e o 404 para página fora do catálogo. A regressão dos formulários confirmou que origem cruzada e tokens ausentes ou inválidos continuam recebendo HTTP 403. [Testes Go](../web/controller_test.go) · [Teste do CMS](../examples/cms/journal_test.go) · [Comparador](../scripts/comparar-artigos.py)
+
+## Uploads, sessões e políticas por escopo
+
+| Rota | Comportamento |
+| --- | --- |
+| `POST /service/intake/upload` | Com sessão e `X-CSRF-Token`, recebe um arquivo no campo multipart `attachment`. O corpo admite 128 KiB e o arquivo admite 64 KiB. A resposta contém nome, tamanho e SHA-256. O conteúdo é descartado após a leitura. |
+| `GET /service/intake/status` | A origem fictícia `https://redacao.example.org` pode consultar o status. O preflight valida método e cabeçalhos. A cota por endereço remoto é de duas consultas por minuto. |
+| `GET /service/catalog/status` | Tem cota independente de quatro consultas por minuto. |
+| `GET /users/logout` | Revoga a sessão no armazenamento e expira o cookie do navegador. |
+
+```go
+limits := web.UploadLimits{BodyBytes: 128 << 10, FileBytes: 64 << 10, MemoryBytes: 8 << 10, MaxFiles: 1}
+handler := limits.Middleware(web.JSON(receiveUpload))
+intake := router.Scope("/intake", "intake:").With(cors.Middleware, limiter.Middleware)
+```
+
+```php
+$file = $this->request->getUploadedFile('attachment');
+$intake->applyMiddleware('intakeCors', 'intakeRate');
+$this->request->getSession()->destroy();
+```
+
+O middleware Go limita o corpo durante a leitura, confere quantidade e tamanho e remove os temporários ao sair, inclusive quando o arquivo excede a cota. O PHP recebe os arquivos já processados pelo servidor e aplica os limites da rota antes de lê-los. A sessão Go em memória vence 8 horas após o login e o identificador muda a cada autenticação. A referência usa a sessão nativa do PHP. As cotas do Go ficam em memória por processo e as da referência usam um arquivo bloqueado por base e escopo. Um preflight permitido recebe 204 sem consumir cota e pedidos excedentes recebem 429 com `Retry-After`. [Upload Go](../web/uploads.go) · [Sessão Go](../web/server_session.go) · [CORS Go](../web/cors.go) · [Cotas Go](../web/rate_limit.go) · [Rotas do CMS](../examples/cms/routes_http_policies.go) · [HTTP no CakePHP](https://book.cakephp.org/5.x/controllers/request-response.html) · [Sessões do CakePHP](https://book.cakephp.org/5.x/development/sessions.html)
+
+`python scripts/comparar-artigos.py --politicas-http --jornal --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e MySQL 8.4.13. A comparação conferiu o recibo, os limites de arquivo e corpo (413), o arquivo ausente (422), a revogação usando novamente o cookie antigo e os preflights e cotas de cada escopo. Os testes Go verificaram o temporário enquanto o handler lia o arquivo e sua remoção após sucesso ou recusa, além da expiração da sessão e da renovação da janela da cota. [Testes do framework](../web/http_policies_test.go) · [Teste do CMS](../examples/cms/http_policies_test.go) · [Comparador](../scripts/comparar-artigos.py)

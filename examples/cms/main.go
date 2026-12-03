@@ -40,7 +40,7 @@ func run() error {
 	if err := db.PingContext(ctx); err != nil {
 		return err
 	}
-	// A chave da sessão vem do ambiente, para o login sobreviver a reinícios.
+	// A chave assina os cookies auxiliares. As sessões de login ficam em memória.
 	if key := os.Getenv("SESSION_KEY"); key != "" {
 		sessionKey = []byte(key)
 	}

@@ -1,11 +1,29 @@
 <?php
 declare(strict_types=1);
 
+use App\Middleware\IntakeCorsMiddleware;
+use App\Middleware\ServiceRateLimitMiddleware;
 use Cake\Routing\Route\DashedRoute;
 use Cake\Routing\RouteBuilder;
 
 return function (RouteBuilder $routes): void {
     $routes->setRouteClass(DashedRoute::class);
+    $routes->scope('/service', function (RouteBuilder $service): void {
+        $service->registerMiddleware('intakeCors', new IntakeCorsMiddleware());
+        $service->registerMiddleware('intakeRate', new ServiceRateLimitMiddleware('intake', 2));
+        $service->registerMiddleware('catalogRate', new ServiceRateLimitMiddleware('catalog', 4));
+        $service->post('/intake/upload', 'HttpPolicies::upload');
+        $service->scope('/intake', function (RouteBuilder $intake): void {
+            $intake->applyMiddleware('intakeCors', 'intakeRate');
+            $intake->connect('/status', ['controller' => 'HttpPolicies', 'action' => 'status', 'scope' => 'intake'])
+                ->setMethods(['GET', 'HEAD', 'OPTIONS']);
+        });
+        $service->scope('/catalog', function (RouteBuilder $catalog): void {
+            $catalog->applyMiddleware('catalogRate');
+            $catalog->connect('/status', ['controller' => 'HttpPolicies', 'action' => 'status', 'scope' => 'catalog'])
+                ->setMethods(['GET', 'HEAD']);
+        });
+    });
     $routes->scope('/api', ['_namePrefix' => 'api:'], function (RouteBuilder $api): void {
         $api->resources('Articles', [
             'only' => ['index'], 'actions' => ['index' => 'resourceIndex'],

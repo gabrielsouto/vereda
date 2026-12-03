@@ -162,9 +162,11 @@ class Application extends BaseApplication implements
         return static function (ServerRequestInterface $request, RequestHandlerInterface $handler) use ($csrf): ResponseInterface {
             $params = $request->getAttribute('params', []);
             if (
-                ($params['controller'] ?? null) === 'Journal'
-                && in_array($params['action'] ?? null, ['display', 'preview'], true)
-                && in_array($request->getMethod(), ['GET', 'HEAD'], true)
+                in_array($request->getMethod(), ['GET', 'HEAD', 'OPTIONS'], true)
+                && (
+                    (($params['controller'] ?? null) === 'Journal' && in_array($params['action'] ?? null, ['display', 'preview'], true))
+                    || (($params['controller'] ?? null) === 'HttpPolicies' && ($params['action'] ?? null) === 'status')
+                )
             ) {
                 // Páginas públicas de leitura não geram cookie de formulário.
                 return $handler->handle($request);
