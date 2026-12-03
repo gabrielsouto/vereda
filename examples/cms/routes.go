@@ -58,6 +58,8 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	protect := authn.Require
 	categoryWrites := registerCategoryRoutes(mux, db, dialect, protect)
 	articles := controller.ArticlesController{Articles: table.NewArticles(db, dialect)}
+	articleEvents := controller.ArticleEventsController{Articles: articles.Articles}
+	mux.Handle("POST /article-events", protect(web.JSONCommand(articleEvents.Run)))
 	registerResources(named, articles)
 	translations := controller.TranslationsController{Articles: articles.Articles}
 	mux.HandleFunc("GET /article-translations/{slug}", web.JSON(translations.Read))
@@ -130,7 +132,8 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 		if r.Method != http.MethodPost || contentType != "application/json" {
 			return false
 		}
-		return r.URL.Path == "/articles" || r.URL.Path == "/article-translations" || categoryWrites[r.URL.Path] || editorialWrites[r.URL.Path] != nil
+		return r.URL.Path == "/articles" || r.URL.Path == "/article-translations" || r.URL.Path == "/article-events" ||
+			categoryWrites[r.URL.Path] || editorialWrites[r.URL.Path] != nil
 	}}
 	return http.NewCrossOriginProtection().Handler(csrf.Middleware(authn.Middleware(mux)))
 }

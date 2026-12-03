@@ -99,6 +99,10 @@ type Page[T any] struct {
 // A consulta precisa de ordem definida; sem ela, cada página poderia repetir linhas.
 func (q Query[T]) Paginate(ctx context.Context, req PageRequest) (Page[T], error) {
 	var page Page[T]
+	q, err := q.beforeFind(ctx)
+	if err != nil {
+		return page, err
+	}
 	if !q.orderByID {
 		return page, errors.New("orm: Paginate exige OrderByID")
 	}

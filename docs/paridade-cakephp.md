@@ -30,7 +30,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go), [Timestamp e CounterCache configuráveis](#timestamp-e-countercache-nas-notas-editoriais). A livraria cobre relações opcionais e autorreferentes e [grafos de associações](#leitura-e-gravação-do-grafo-de-pedido). O CMS demonstra finders, regras de gravação e [Tree por escopo](#tree-avançado-no-cms). | Eventos e result sets. |
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O CMS usa regras por operação. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores e validação aninhada. |
 | `Cake\Form` | [`web.Form`](../web/form.go) decodifica formulários, chama ações tipadas e volta a exibir erros. [`view.Form`](../view/form.go) renderiza controles e valores. | Formulários sem Table com esquema e validação declarativos, formulários aninhados, campos compostos e execução reutilizável. |
-| `Cake\Event` | [Callbacks de gravação e após commit](../orm/save_graph.go). | Registrador de listeners, prioridades, propagação e eventos gerais da aplicação. |
+| `Cake\Event` | [Listeners tipados, prioridade, propagação e eventos da aplicação e da Table](#eventos-na-publicação-de-artigos). | Eventos de outros ciclos de vida, previstos nas entregas que os utilizam. |
 | `Cake\Collection` | Slices, iteração e funções padrão do Go. | Equivalentes demonstrados para pipeline preguiçoso, agrupar, indexar, combinar e reduzir result sets. |
 | `Cake\Utility` | [Slugs](../text/slug.go), [inflexão do Bake](../bake/inflect.go) e pacotes padrão para arquivos, JSON e XML. | Casos de `Hash` e transformação de árvores, pluralização e convenções, texto, arquivos, XML e utilitários de segurança. |
 | `Cake\I18n` | Unicode, datas e fusos pelos pacotes do Go. Mensagens atuais são definidas nos exemplos e geradores. | Tradução com pluralização, formatação local de data/número/moeda e regras sensíveis à localidade. |
@@ -438,3 +438,25 @@ No Go, cada `CounterField` recebe um `Predicate` opcional. A Table bloqueia os d
 | `POST /editorial-notes/delete` | Recebe `{"id":1}`, remove a nota e reconcilia os contadores. |
 
 `go -C examples/cms test -run TestBehaviorsDasNotasEditoriais -count=1 ./...` passou no SQLite com relógio controlado. Em bases fictícias novas, `python scripts/comparar-artigos.py --editorial --timestamp --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. A comparação cobriu criação, edição, edição sem mudanças, `touch`, transferência e exclusão. Um `CHECK` no contador de destino fez falhar a transferência depois de alterar a nota. Uma leitura direta comparou os dados, as datas e os contadores antes e depois. [Teste SQLite](../examples/cms/editorial_notes_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)
+
+## Eventos na publicação de artigos
+
+`POST /article-events`, com sessão do CMS, recebe `{"title":"Publicação de exemplo","tag_string":"go"}` e devolve o ID, o slug e a sequência de eventos. Um listener de prioridade 1 executa antes da auditoria de prioridade 10. O corpo com `"stop":true` interrompe a publicação e devolve apenas a passagem pelo primeiro listener. O registro da aplicação também demonstra remover um listener antes do despacho.
+
+```go
+remove := app.On("CMS.beforePublish", 5, auditoriaTemporaria)
+remove()
+app.On("CMS.beforePublish", 1, verificarPublicacao)
+stopped, err := app.Dispatch(ctx, "CMS.beforePublish", pedido)
+```
+
+```php
+$events->on('CMS.beforePublish', ['priority' => 5], $auditoriaTemporaria);
+$events->off('CMS.beforePublish', $auditoriaTemporaria);
+$events->on('CMS.beforePublish', ['priority' => 1], $verificarPublicacao);
+$stopped = $events->dispatch(new Event('CMS.beforePublish', $this, $pedido))->isStopped();
+```
+
+`TableEvents[T]` oferece registros tipados para consulta e gravação. O listener de `Model.beforeFind` pode ajustar a consulta, inclusive a da paginação. `SaveGraph` publica eventos antes e depois das regras, antes da gravação e depois dos vínculos. A notificação `Model.afterSaveCommit` ocorre após o commit, quando a conexão da transação já foi encerrada. Se esse listener devolver erro, `PostCommitError` acompanha o resultado gravado. [Eventos Go](../event/bus.go) · [Eventos da Table](../orm/table_events.go) · [Controller Go](../examples/cms/controller/article_events.go) · [Controller CakePHP](../reference/cakephp/src/Controller/ArticleEventsController.php) · [Eventos do CakePHP](https://book.cakephp.org/5.x/core-libraries/events.html)
+
+Em bases fictícias novas, `python scripts/comparar-artigos.py --eventos --timestamp --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. A comparação verificou a sequência de eventos, a remoção do listener, o bloqueio da operação, o vínculo com a tag e um único pós-commit. Um `CHECK` que rejeita a gravação do vínculo testou o rollback e a ausência do pós-commit. O teste SQLite também consultou o vínculo de dentro do listener pós-commit e verificou que um erro do listener retorna `PostCommitError` com a entidade gravada. [Teste do registro](../event/bus_test.go) · [Testes da Table](../examples/cms/article_events_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)

@@ -621,6 +621,41 @@ def comparar_editorial(portas):
     print("Go e CakePHP: Timestamp configurável, touch, contadores filtrados, transferência e rollback físico conferidos.")
 
 
+def comparar_eventos(portas):
+    marca = uuid4().hex[:10]
+    prefix = "eventos-" + marca
+    tag = prefix + "-tag"
+    constraint = "ck_eventos_" + marca
+    has_constraint = False
+    base_trace = ["guard", "audit", "Model.beforeRules", "Model.afterRules", "Model.beforeSave"]
+
+    def enviar(porta, title, tag_string="go", stop=False):
+        data = json.dumps({"title": title, "tag_string": tag_string, "stop": stop})
+        return chamar(porta, "/article-events", corpo=data)[0]
+
+    try:
+        sqlcmd_sa(f"INSERT INTO tags (title) VALUES ('{tag}');")
+        tag_id = int(sqlcmd_sa(f"SELECT id FROM tags WHERE title = '{tag}';", leitura=True)[0])
+        sqlcmd_sa(f"ALTER TABLE articles_tags ADD CONSTRAINT {constraint} CHECK (tag_id <> {tag_id});")
+        has_constraint = True
+        for name, port in portas:
+            assert enviar(port, prefix + "-stop-" + name, stop=True) == {"outcome": "blocked", "trace": ["guard"]}
+            assert enviar(port, prefix + "-rollback-" + name, tag) == {"outcome": "rolled_back", "trace": base_trace}
+            assert not sqlcmd_sa(f"SELECT id FROM articles WHERE slug LIKE '{prefix}-stop-%' OR slug LIKE '{prefix}-rollback-%';", leitura=True)
+            saved = enviar(port, prefix + "-commit-" + name)
+            assert saved["outcome"] == "committed" and saved["trace"] == base_trace + [
+                "Model.afterSave", "Model.afterSaveCommit", "Model.beforeFind"], saved
+            assert consultar(port, "/articles/" + saved["slug"])["tags"][0]["title"] == "go"
+            conferir_counter_cache()
+    finally:
+        if has_constraint:
+            drop = "DROP CHECK" if SERVIDOR == "mysql" else "DROP CONSTRAINT"
+            sqlcmd_sa(f"ALTER TABLE articles_tags {drop} {constraint};")
+        excluir_artigos_teste(f"slug LIKE '{prefix}-%'")
+        sqlcmd_sa(f"DELETE FROM tags WHERE title = '{tag}';")
+    print("Go e CakePHP: prioridade, remoção, interrupção, consulta e eventos de gravação e commit conferidos.")
+
+
 OBRIGATORIO = {"_required": "Campo obrigatório"}
 
 # Corpo enviado e resposta 422 esperada. Nenhum destes casos grava no banco.
@@ -1262,6 +1297,7 @@ parser.add_argument("--crud", action="store_true",
 parser.add_argument("--timestamp", action="store_true",
                     help="Compara created/modified na gravação e no rollback, em base descartável")
 parser.add_argument("--editorial", action="store_true", help="Compara Timestamp e CounterCache configuráveis em base descartável")
+parser.add_argument("--eventos", action="store_true", help="Compara listeners e o evento após o commit de artigos com tags")
 parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
 parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver",
@@ -1269,7 +1305,7 @@ parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserve
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
 grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita,
-                  args.auth, args.timestamp, args.editorial, args.rotas, args.tree, args.tree_advanced, args.translate))
+                  args.auth, args.timestamp, args.editorial, args.eventos, args.rotas, args.tree, args.tree_advanced, args.translate))
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
     parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
 if grava_dados and (not args.base_teste or args.vazia):
@@ -1365,6 +1401,9 @@ if args.timestamp:
 
 if args.editorial:
     comparar_editorial(portas)
+
+if args.eventos:
+    comparar_eventos(portas)
 
 if args.html and not args.vazia:
     comparar_html(portas)

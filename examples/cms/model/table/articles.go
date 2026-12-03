@@ -2,6 +2,7 @@ package table
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"unicode/utf8"
 
@@ -105,11 +106,11 @@ func (t ArticlesTable) Save(ctx context.Context, article *entity.Article) error 
 	draft := *article
 	draft.Slug = slug(draft.Title)
 	plan := t.articlePlan()
+	plan.Rules = func(ctx context.Context, db orm.Queryer, draft *entity.Article) error {
+		return t.withDB(db).checkRules(ctx, *draft, true)
+	}
 	plan.Save = func(ctx context.Context, db orm.Queryer, draft *entity.Article) error {
 		tx := t.withDB(db)
-		if err := tx.checkRules(ctx, *draft, true); err != nil {
-			return err
-		}
 		err := tx.Insert(ctx,
 			orm.Column{Name: "title", Value: draft.Title},
 			orm.Column{Name: "slug", Value: draft.Slug},
@@ -130,8 +131,9 @@ func (t ArticlesTable) Save(ctx context.Context, article *entity.Article) error 
 	plan.AfterSave = func(ctx context.Context, db orm.Queryer, draft *entity.Article) error {
 		return articleCount.Refresh(ctx, db, draft.UserID)
 	}
-	saved, err := orm.SaveGraph(ctx, t.DB, draft, plan)
-	if err == nil {
+	saved, err := t.Table.SaveGraph(ctx, draft, plan)
+	var committed *orm.PostCommitError
+	if err == nil || errors.As(err, &committed) {
 		*article = saved
 	}
 	return err
@@ -141,11 +143,11 @@ func (t ArticlesTable) Save(ctx context.Context, article *entity.Article) error 
 // do Cake com os campos "dirty". O slug não muda na edição, como no tutorial.
 func (t ArticlesTable) SaveChanges(ctx context.Context, before, after entity.Article) error {
 	plan := t.articlePlan()
+	plan.Rules = func(ctx context.Context, db orm.Queryer, after *entity.Article) error {
+		return t.withDB(db).checkRules(ctx, *after, false)
+	}
 	plan.Save = func(ctx context.Context, db orm.Queryer, after *entity.Article) error {
 		tx := t.withDB(db)
-		if err := tx.checkRules(ctx, *after, false); err != nil {
-			return err
-		}
 		var changed []orm.Column
 		if after.Title != before.Title {
 			changed = append(changed, orm.Column{Name: "title", Value: after.Title})
@@ -163,7 +165,7 @@ func (t ArticlesTable) SaveChanges(ctx context.Context, before, after entity.Art
 			return articleCount.Refresh(ctx, db, before.UserID, draft.UserID)
 		}
 	}
-	_, err := orm.SaveGraph(ctx, t.DB, after, plan)
+	_, err := t.Table.SaveGraph(ctx, after, plan)
 	return err
 }
 

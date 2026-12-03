@@ -44,6 +44,7 @@ type Table[T any] struct {
 	// KeyColumns declara a ordem das colunas da chave para os métodos por chave.
 	// Quando omitida, a chave é id.
 	KeyColumns []string
+	Events     *TableEvents[T]
 	Projection[T]
 }
 
@@ -196,6 +197,10 @@ func (q Query[T]) OneBy(ctx context.Context, column string, value any) (T, error
 	var item T
 	if !identifier.MatchString(column) {
 		return item, fmt.Errorf("orm: coluna inválida %q", column)
+	}
+	q, err := q.beforeFind(ctx)
+	if err != nil {
+		return item, err
 	}
 	args := append(append([]any(nil), q.args...), sql.Named("lookup", value))
 	items, err := q.list(ctx, q.statement(column), q.parentKeys(column, false, args), args...)
@@ -411,6 +416,10 @@ func (q Query[T]) scan(rows *sql.Rows, item *T) error {
 }
 
 func (q Query[T]) All(ctx context.Context) ([]T, error) {
+	q, err := q.beforeFind(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return q.list(ctx, q.statement(""), q.parentKeys("", false, q.args), q.args...)
 }
 

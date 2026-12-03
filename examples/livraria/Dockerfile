@@ -5,6 +5,7 @@ COPY go.mod go.sum ./
 COPY examples/livraria/go.mod examples/livraria/go.sum ./examples/livraria/
 RUN cd examples/livraria && go mod download
 COPY orm orm
+COPY event event
 COPY web web
 COPY auth auth
 COPY validation validation
