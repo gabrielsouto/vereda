@@ -43,6 +43,11 @@ return function (RouteBuilder $routes): void {
         }
         $builder->get('/article-translations/{slug}', 'Translations::view')->setPass(['slug']);
         $builder->post('/article-translations', 'Translations::save');
+        $builder->get('/editorial-notes/{id}', 'EditorialNotes::view')->setPass(['id']);
+        $builder->post('/editorial-notes', 'EditorialNotes::add');
+        $builder->post('/editorial-notes/edit', 'EditorialNotes::edit');
+        $builder->post('/editorial-notes/touch', 'EditorialNotes::touch');
+        $builder->post('/editorial-notes/delete', 'EditorialNotes::delete');
         $builder->get('/articles', 'Articles::index');
         $builder->post('/articles', 'Articles::add');
         $builder->connect('/articles/add', 'Articles::add')->setMethods(['GET', 'POST']);

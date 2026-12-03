@@ -407,7 +407,7 @@ SERVIDOR = "sqlserver"  # trocado por --banco
 def sqlcmd_sa(sql, leitura=False):
     """Executa SQL como administrador dentro do contêiner do laboratório (sa ou root)."""
     if SERVIDOR == "mysql":
-        comando = 'export MYSQL_PWD=$MYSQL_ROOT_PASSWORD; exec mysql -uroot -h127.0.0.1 -N -B "$1"'
+        comando = 'export MYSQL_PWD=$MYSQL_ROOT_PASSWORD; exec mysql -uroot -h127.0.0.1 --default-character-set=utf8mb4 -N -B "$1"'
         conteiner = "vereda-mysql-1"
     else:
         comando = 'export SQLCMDPASSWORD=$MSSQL_SA_PASSWORD; exec /opt/mssql-tools18/bin/sqlcmd -U sa -S localhost -C -b -h -1 -W -s "|" -d "$1"'
@@ -537,6 +537,88 @@ def comparar_timestamp(portas):
             ids = ", ".join(f"'{slug}'" for slug in artigos)
             excluir_artigos_teste(f"slug IN ({ids})")
         sqlcmd_sa(f"DELETE FROM tags WHERE title = '{bloqueada}';")
+
+
+def comparar_editorial(portas):
+    path = "/editorial-notes"
+    constraint = "ck_editorial_" + uuid4().hex[:10]
+    installed = False
+
+    def request(porta, route, data=None, status=200, email=LIA):
+        req = Request(f"http://127.0.0.1:{porta}{path}{route}",
+                      data=None if data is None else json.dumps(data).encode(),
+                      headers={"Accept": "application/json", "Content-Type": "application/json"})
+        try:
+            res = sessao(porta, email).abrir(req, timeout=15)
+        except HTTPError as error:
+            res = error
+        with res:
+            assert res.status == status, (porta, route, res.status, status, res.read()[:500])
+            return json.load(res) if status < 500 else None
+
+    def rows(sql):
+        return sqlcmd_sa(sql, leitura=True)
+
+    def counters(lia, rui):
+        raw = rows("SELECT editorial_total, editorial_open, editorial_priority FROM users WHERE id IN (7, 9) ORDER BY id;")
+        actual = [tuple(map(int, re.split(r"[|\t]", row))) for row in raw]
+        assert actual == [lia, rui], actual
+
+    def database_state():
+        return rows("SELECT id, user_id, subject, state, priority, recorded_at, revised_at, reviewed_at FROM editorial_notes ORDER BY id;") + rows(
+            "SELECT id, editorial_total, editorial_open, editorial_priority FROM users ORDER BY id;")
+
+    if rows("SELECT COUNT(*) FROM editorial_notes;") != ["0"]:
+        raise SystemExit("Use uma base de teste nova, com notas editoriais vazias.")
+    empty = (0, 0, 0)
+    counters(empty, empty)
+    try:
+        for _, porta in portas:
+            original = {"subject": "Revisar índice", "state": "open", "priority": True}
+            a = request(porta, "", original)
+            assert a["user_id"] == 7 and a["recorded_at"] == a["revised_at"] and a["reviewed_at"] is None
+            assert datetime.fromisoformat(a["recorded_at"]).tzinfo is not None
+            counters((1, 1, 1), empty)
+            closed = request(porta, "", {**original, "subject": "Nota encerrada", "state": "closed"})
+            counters((2, 1, 1), empty)
+            ident = {"id": a["id"]}
+            note_url = f"/{a['id']}"
+            assert request(porta, note_url) == a
+            sleep(1.1)
+            touched = request(porta, "/touch", ident)
+            assert touched["reviewed_at"] > a["recorded_at"] and touched == {**a, "reviewed_at": touched["reviewed_at"]}
+            counters((2, 1, 1), empty)
+            edit = {**ident, **original, "priority": False}
+            edited = request(porta, "/edit", edit)
+            assert edited["revised_at"] > a["revised_at"] and edited == {**touched, "priority": False, "revised_at": edited["revised_at"]}
+            counters((2, 1, 0), empty)
+            assert request(porta, "/edit", edit) == edited
+            before = database_state()
+            sqlcmd_sa(f"ALTER TABLE users ADD CONSTRAINT {constraint} CHECK (id <> 9 OR editorial_priority = 0);")
+            installed = True
+            sleep(1.1)
+            transfer = {**ident, **original, "owner_id": 9, "subject": "Nota transferida"}
+            request(porta, "/edit", transfer, 500)
+            assert database_state() == before, "Falha no novo contador não reverteu a nota e os contadores"
+            assert request(porta, note_url) == edited
+            drop = "DROP CHECK" if SERVIDOR == "mysql" else "DROP CONSTRAINT"
+            sqlcmd_sa(f"ALTER TABLE users {drop} {constraint};")
+            installed = False
+            moved = request(porta, "/edit", transfer)
+            assert moved["user_id"] == 9 and moved["revised_at"] > edited["revised_at"]
+            counters((1, 0, 0), (1, 1, 1))
+            request(porta, "/touch", ident, 403)
+            assert request(porta, note_url, email=RUI) == moved
+            request(porta, "/delete", ident, email=RUI)
+            counters((1, 0, 0), empty)
+            request(porta, "/delete", {"id": closed["id"]})
+            counters(empty, empty)
+    finally:
+        if installed:
+            drop = "DROP CHECK" if SERVIDOR == "mysql" else "DROP CONSTRAINT"
+            sqlcmd_sa(f"ALTER TABLE users {drop} {constraint};")
+        sqlcmd_sa("DELETE FROM editorial_notes; UPDATE users SET editorial_total = 0, editorial_open = 0, editorial_priority = 0;")
+    print("Go e CakePHP: Timestamp configurável, touch, contadores filtrados, transferência e rollback físico conferidos.")
 
 
 OBRIGATORIO = {"_required": "Campo obrigatório"}
@@ -1179,6 +1261,7 @@ parser.add_argument("--crud", action="store_true",
                     help="Compara edição e exclusão pelo navegador; restaura os dados ao final")
 parser.add_argument("--timestamp", action="store_true",
                     help="Compara created/modified na gravação e no rollback, em base descartável")
+parser.add_argument("--editorial", action="store_true", help="Compara Timestamp e CounterCache configuráveis em base descartável")
 parser.add_argument("--escrita", action="store_true",
                     help="Verifica POST /articles no banco com dados; remove os artigos criados ao final")
 parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserver",
@@ -1186,7 +1269,7 @@ parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserve
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
 grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita,
-                  args.auth, args.timestamp, args.rotas, args.tree, args.tree_advanced, args.translate))
+                  args.auth, args.timestamp, args.editorial, args.rotas, args.tree, args.tree_advanced, args.translate))
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
     parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
 if grava_dados and (not args.base_teste or args.vazia):
@@ -1279,6 +1362,9 @@ if grava_dados:
 
 if args.timestamp:
     comparar_timestamp(portas)
+
+if args.editorial:
+    comparar_editorial(portas)
 
 if args.html and not args.vazia:
     comparar_html(portas)

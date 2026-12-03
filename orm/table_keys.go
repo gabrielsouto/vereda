@@ -58,7 +58,10 @@ func (t Table[T]) UpdateByKey(ctx context.Context, key Key, columns ...Column) (
 		return 0, err
 	}
 	if t.Timestamp != nil && len(columns) > 0 {
-		columns = t.Timestamp.fill(columns, "modified")
+		columns, err = t.Timestamp.Apply(TimestampUpdate, columns...)
+		if err != nil {
+			return 0, err
+		}
 	}
 	return t.UpdateAll(ctx, condition, columns...)
 }

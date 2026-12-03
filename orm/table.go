@@ -264,7 +264,11 @@ func (t Table[T]) InsertID(ctx context.Context, columns ...Column) (int64, error
 
 func (t Table[T]) insertStatement(output string, columns []Column) (string, []any, error) {
 	if t.Timestamp != nil {
-		columns = t.Timestamp.fill(columns, "created", "modified")
+		var err error
+		columns, err = t.Timestamp.Apply(TimestampCreate, columns...)
+		if err != nil {
+			return "", nil, err
+		}
 	}
 	names := make([]string, len(columns))
 	params := make([]string, len(columns))
@@ -290,7 +294,11 @@ func (t Table[T]) UpdateByID(ctx context.Context, id any, columns ...Column) err
 		return nil
 	}
 	if t.Timestamp != nil {
-		columns = t.Timestamp.fill(columns, "modified")
+		var err error
+		columns, err = t.Timestamp.Apply(TimestampUpdate, columns...)
+		if err != nil {
+			return err
+		}
 	}
 	sets := make([]string, len(columns))
 	args := make([]any, 0, len(columns)+1)

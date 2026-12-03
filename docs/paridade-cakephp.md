@@ -27,7 +27,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | --- | --- | --- |
 | `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações, chaves geradas e [SELECT com projeção tipada, joins e expressões agrupadas](../orm/select.go). A livraria demonstra [filtros e agregações SQL](#expressões-sql-no-relatório-de-preços), [consultas compostas](#consultas-compostas-no-relatório-de-movimentos) e [tipos exatos, chaves compostas e lotes](#tipos-chaves-compostas-e-lotes-de-tarifas). SQLite, SQL Server e MySQL estão nos exemplos. | Locking e ampliação do esquema e das migrations por dialeto. |
 | `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados e [paginação](../orm/paginate.go). | Localização de repositórios configuráveis, result sets com transformação, regras reutilizáveis e cache de consultas. |
-| `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go) e [Timestamp](../orm/timestamp.go). A livraria cobre relações opcionais e autorreferentes e [grafos de associações](#leitura-e-gravação-do-grafo-de-pedido). O CMS demonstra finders, regras de gravação e [Tree por escopo](#tree-avançado-no-cms). | Eventos, result sets e opções adicionais de Timestamp e CounterCache. |
+| `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go), [Timestamp e CounterCache configuráveis](#timestamp-e-countercache-nas-notas-editoriais). A livraria cobre relações opcionais e autorreferentes e [grafos de associações](#leitura-e-gravação-do-grafo-de-pedido). O CMS demonstra finders, regras de gravação e [Tree por escopo](#tree-avançado-no-cms). | Eventos e result sets. |
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O CMS usa regras por operação. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores e validação aninhada. |
 | `Cake\Form` | [`web.Form`](../web/form.go) decodifica formulários, chama ações tipadas e volta a exibir erros. [`view.Form`](../view/form.go) renderiza controles e valores. | Formulários sem Table com esquema e validação declarativos, formulários aninhados, campos compostos e execução reutilizável. |
 | `Cake\Event` | [Callbacks de gravação e após commit](../orm/save_graph.go). | Registrador de listeners, prioridades, propagação e eventos gerais da aplicação. |
@@ -35,7 +35,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | `Cake\Utility` | [Slugs](../text/slug.go), [inflexão do Bake](../bake/inflect.go) e pacotes padrão para arquivos, JSON e XML. | Casos de `Hash` e transformação de árvores, pluralização e convenções, texto, arquivos, XML e utilitários de segurança. |
 | `Cake\I18n` | Unicode, datas e fusos pelos pacotes do Go. Mensagens atuais são definidas nos exemplos e geradores. | Tradução com pluralização, formatação local de data/número/moeda e regras sensíveis à localidade. |
 
-O CMS demonstra `Timestamp`, `CounterCache`, [Tree básico](#tree-básico-no-cms), [Tree avançado](#tree-avançado-no-cms) e [Translate](#translate-nos-artigos). O inventário inclui filtros de contagem e opções como nomes de campo configuráveis e `touch()` para ampliar o Timestamp. [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
+O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-editoriais), [Tree básico](#tree-básico-no-cms), [Tree avançado](#tree-avançado-no-cms) e [Translate](#translate-nos-artigos). [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
 
 ## Operação e testes
 
@@ -404,3 +404,37 @@ Em cada catálogo, `GET /verify` no caminho da coleção devolve `{"valid":true}
 O verificador do Go compara os limites gravados com os calculados a partir da hierarquia. A referência implementa uma verificação da sequência dos limites e usa `recover()` para regravá-los. A remoção reaproveita `removeFromTree()` no CakePHP e apaga ramos de baixo para cima para respeitar a FK autorreferente. As alterações do mesmo catálogo disputam a mesma linha de bloqueio dentro da transação. [Tree Go](../orm/tree_operations.go) · [Table CakePHP](../reference/cakephp/src/Model/Table/CategoriesTable.php) · [Tree do CakePHP](https://book.cakephp.org/5.x/orm/behaviors/tree.html)
 
 `go -C examples/cms test -run TestTree -count=1 ./...` passou no SQLite em memória. Em bases novas, `python scripts/comparar-artigos.py --tree --tree-advanced --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Os casos verificaram reordenação nos dois sentidos, promoção, exclusão de um ramo com três níveis, recuperação de limites, rejeição de pai cruzado e duas reordenações concorrentes em Go e CakePHP. O comparador também conferiu no banco os limites do catálogo vizinho. [Teste SQLite](../examples/cms/tree_advanced_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)
+
+## Timestamp e CounterCache nas notas editoriais
+
+A migração 010 cria `editorial_notes` e três contadores por usuário. `editorial_total` conta todas as notas, `editorial_open` conta as abertas e `editorial_priority` conta as abertas prioritárias. A criação preenche `recorded_at` e `revised_at`. Uma edição com mudanças avança `revised_at`. O evento explícito `Editorial.review` altera `reviewed_at`.
+
+```go
+notes.Timestamp = &orm.Timestamp{Events: map[orm.TimestampEvent][]string{
+    orm.TimestampCreate: {"recorded_at", "revised_at"},
+    orm.TimestampUpdate: {"revised_at"},
+    "Editorial.review":  {"reviewed_at"},
+}}
+affected, err := notes.TouchByKey(ctx, orm.Key{id}, "Editorial.review")
+```
+
+```php
+$this->addBehavior('Timestamp', ['events' => [
+    'Model.beforeSave' => ['recorded_at' => 'new', 'revised_at' => 'always'],
+    'Editorial.review' => ['reviewed_at' => 'existing'],
+]]);
+$this->touch($note, 'Editorial.review');
+$this->updateAll(['reviewed_at' => $note->reviewed_at], ['id' => $note->id]);
+```
+
+No Go, cada `CounterField` recebe um `Predicate` opcional. A Table bloqueia os donos por ID em ordem crescente antes de modificar uma nota e usa `Refresh` na mesma transação. A referência configura `conditions` no behavior `CounterCache`. Numa transferência são recalculadas as contagens do dono anterior e do novo. [Timestamp Go](../orm/timestamp.go) · [CounterCache Go](../orm/counter_cache.go) · [Table do CMS](../examples/cms/model/table/editorial_notes.go) · [Table CakePHP](../reference/cakephp/src/Model/Table/EditorialNotesTable.php) · [Timestamp do CakePHP](https://book.cakephp.org/5.x/orm/behaviors/timestamp.html) · [CounterCache do CakePHP](https://book.cakephp.org/5.x/orm/behaviors/counter-cache.html)
+
+| Rota | Corpo ou efeito |
+| --- | --- |
+| `POST /editorial-notes` | Cria uma nota do usuário autenticado com `{"subject":"Revisar índice","state":"open","priority":true}`. |
+| `GET /editorial-notes/{id}` | Devolve campos e datas da nota ao responsável. |
+| `POST /editorial-notes/edit` | Recebe `id`, `subject`, `state` e `priority`. `owner_id` permite transferir a nota. |
+| `POST /editorial-notes/touch` | Recebe `{"id":1}` e grava a data de revisão. |
+| `POST /editorial-notes/delete` | Recebe `{"id":1}`, remove a nota e reconcilia os contadores. |
+
+`go -C examples/cms test -run TestBehaviorsDasNotasEditoriais -count=1 ./...` passou no SQLite com relógio controlado. Em bases fictícias novas, `python scripts/comparar-artigos.py --editorial --timestamp --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. A comparação cobriu criação, edição, edição sem mudanças, `touch`, transferência e exclusão. Um `CHECK` no contador de destino fez falhar a transferência depois de alterar a nota. Uma leitura direta comparou os dados, as datas e os contadores antes e depois. [Teste SQLite](../examples/cms/editorial_notes_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)

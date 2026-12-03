@@ -62,6 +62,17 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 	translations := controller.TranslationsController{Articles: articles.Articles}
 	mux.HandleFunc("GET /article-translations/{slug}", web.JSON(translations.Read))
 	mux.Handle("POST /article-translations", protect(web.JSONCommand(translations.Save)))
+	notes := controller.EditorialNotesController{Notes: table.NewEditorialNotes(db, dialect)}
+	mux.Handle("GET /editorial-notes/{id}", protect(web.JSON(web.Param("id", notes.View))))
+	editorialWrites := map[string]http.Handler{
+		"/editorial-notes":        web.JSONCommand(notes.Add),
+		"/editorial-notes/edit":   web.JSONCommand(notes.Edit),
+		"/editorial-notes/touch":  web.JSONCommand(notes.Touch),
+		"/editorial-notes/delete": web.JSONCommand(notes.Delete),
+	}
+	for path, action := range editorialWrites {
+		mux.Handle("POST "+path, protect(action))
+	}
 	accounts := controller.UsersController{Users: users, Auth: authn, Views: views}
 
 	login := web.FormProtection{Key: sessionKey, Required: []string{"email", "password"}}.
@@ -119,7 +130,7 @@ func routes(db orm.Queryer, dialect orm.Dialect) http.Handler {
 		if r.Method != http.MethodPost || contentType != "application/json" {
 			return false
 		}
-		return r.URL.Path == "/articles" || r.URL.Path == "/article-translations" || categoryWrites[r.URL.Path]
+		return r.URL.Path == "/articles" || r.URL.Path == "/article-translations" || categoryWrites[r.URL.Path] || editorialWrites[r.URL.Path] != nil
 	}}
 	return http.NewCrossOriginProtection().Handler(csrf.Middleware(authn.Middleware(mux)))
 }
