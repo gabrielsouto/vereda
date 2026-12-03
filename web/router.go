@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"strings"
@@ -56,6 +57,30 @@ func (r *Router) Handle(name, pattern string, h http.Handler) {
 // Todos os parâmetros de caminho precisam ser fornecidos, sem chaves extras.
 func (r *Router) URL(name string, params map[string]string, query url.Values) (string, error) {
 	return r.URLForName(name, RouteURL{Params: params, Query: query})
+}
+
+// AssetURL gera a URL de um arquivo relativo à raiz pública do Router.
+// O caminho usa barras e cada segmento é escapado para uso em uma URL.
+func (r *Router) AssetURL(file string) (string, error) {
+	if file == "." || !fs.ValidPath(file) || strings.ContainsAny(file, "\\\x00") {
+		return "", fmt.Errorf("web: caminho de recurso estático inválido %q", file)
+	}
+	base := ""
+	if r.basePath != "" {
+		segments, err := namedSegments(r.basePath)
+		if err != nil {
+			return "", err
+		}
+		base, err = (&configuredRoute{segments: segments}).path(nil)
+		if err != nil {
+			return "", err
+		}
+	}
+	segments := strings.Split(file, "/")
+	for i, segment := range segments {
+		segments[i] = escapeSegment(segment)
+	}
+	return base + "/" + strings.Join(segments, "/"), nil
 }
 
 func (route *configuredRoute) path(params map[string]string) (string, error) {

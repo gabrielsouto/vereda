@@ -90,6 +90,12 @@ return function (RouteBuilder $routes): void {
             $editions->get('/previas/{id}', 'Editions::preview', 'preview')
                 ->setPatterns($pattern)->setExtensions(['json'])->setPass(['id']);
         });
+        $builder->scope('/portal/catalogo', ['_namePrefix' => 'catalog:'], function (RouteBuilder $catalog): void {
+            $catalog->connect('', 'PortalCatalog::index', ['_name' => 'home'])->setMethods(['GET', 'HEAD']);
+            $catalog->connect('/{id}', 'PortalCatalog::article', ['_name' => 'article'])
+                ->setMethods(['GET', 'HEAD'])->setPatterns(['id' => '[1-9][0-9]{0,17}'])
+                ->setExtensions(['json', 'xml'])->setPass(['id']);
+        });
         $builder->connect('/contact', 'Contacts::index')->setMethods(['GET', 'HEAD', 'POST']);
         foreach (['main' => '/categories', 'archive' => '/archive/categories'] as $catalog => $path) {
             $target = ['controller' => 'Categories', 'catalog' => $catalog];

@@ -13,7 +13,7 @@ Use o [roteiro de 38 entregas](roteiro-vereda.md) para acompanhar a ordem, os cr
 | `Cake\Routing` | `http.ServeMux` despacha por método e caminho. [Geração por nome ou destino](#urls-das-edições-por-nome-e-destino) inclui base, host, extensão e restrições. [Escopos e prefixos](../web/scope.go) agrupam caminhos, nomes e middlewares. [Recursos REST](../web/resources.go) agrupam ações e recursos aninhados. | Ampliar as convenções de rota conforme novos usos. |
 | `Cake\Controller` | [Actions tipadas](../web/json.go), paginação, Flash e [componentes, callbacks, páginas genéricas e cache condicional](#componentes-e-revalidação-nas-páginas-do-jornal). | Ampliar os componentes conforme novos usos. |
 | `Cake\Http` | `net/http` para requests e responses. [Negociação HTML/JSON](../web/negotiation.go), [formulários](../web/form.go), [Flash](../web/flash.go), [upload, sessão, CORS e cotas](#uploads-sessões-e-políticas-por-escopo) e [cliente HTTP configurável](#cliente-http-contra-um-servidor-local). | Ampliar os adaptadores conforme novos usos na aplicação. |
-| `Cake\View` | [Templates com layout](../view/view.go), [Elements, Cells, blocos e temas](#elements-cells-blocos-e-temas), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | Helpers de HTML/URL/ativos, Breadcrumbs, formatos e views XML. |
+| `Cake\View` | [Templates com layout](../view/view.go), [Elements, Cells, blocos e temas](#elements-cells-blocos-e-temas), [links, ativos, breadcrumbs e formatos](#navegação-ativos-e-formatos), [FormHelper](../view/form.go), [links POST](../view/postlink.go), [paginador](../view/paginator.go) e Flash. | |
 | `Cake\Error` | [Erros de domínio e panics correlacionados](#csp-https-e-erros-correlacionados) com renderização HTML ou JSON e registro no logger da aplicação. | Expandir os renderizadores conforme novos usos. |
 | `Cake\Network` | `net`, `net/tls` e `net/http` oferecem as operações básicas de socket e transporte. | Demonstrar timeout, TLS e falhas de conexão em um cliente reutilizável. |
 | `Cake\Core` | [Composição explícita da aplicação](../examples/cms/routes.go) e parâmetros de ambiente. A estrutura do CMS segue as convenções de controller e model. | Configuração em camadas, registro e inicialização de plugins, serviços, eventos da aplicação e retry configurável. |
@@ -772,3 +772,26 @@ python scripts/comparar-artigos.py --sala-leitura --jornal --html --go 8080 --ca
 [Código da aplicação em Go](../examples/cms/routes_reading_room.go) · [Cell em CakePHP](../reference/cakephp/src/View/Cell/FeaturedCell.php) · [Guia de Views](https://book.cakephp.org/5.x/views.html) · [Guia de Cells](https://book.cakephp.org/5.x/views/cells.html)
 
 `comparar-artigos.py --sala-leitura --jornal --html` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. A comparação visitou primeiro o Caderno e depois o Início, verificou o conteúdo do banco, o layout, o bloco lateral, os dois rótulos e o escape. O teste HTTP em SQLite alterou o título no banco para verificar o escape dos dados da Cell. Os testes do renderizador cobriram temas simultâneos, escape em atributo e propagação de erro. `go test -count=1` e `go vet` passaram no Vereda, no CMS e na livraria. [Testes do renderizador](../view/view_test.go) · [Teste HTTP do CMS](../examples/cms/reading_room_test.go)
+
+## Navegação, ativos e formatos
+
+`GET /portal/catalogo/10` renderiza o template de artigo, cujo breadcrumb aponta para a rota nomeada do catálogo. O CSS é servido de um sistema de arquivos embutido no executável. O mesmo caminho com `.json` ou `.xml` serializa os dados do artigo sem as informações de navegação. A extensão escolhe a apresentação mesmo quando o cabeçalho `Accept` pede outro formato. Um artigo ausente retorna 404 no formato da rota.
+
+```go
+router := web.NewRouterAt(mux, "/portal")
+cssURL, err := router.AssetURL("assets/catalog.css")
+handler := web.Present(web.Presentation{Format: web.XMLFormat}, readArticle)
+```
+
+O template HTML chama `vereda/link`, `vereda/stylesheet` e `vereda/breadcrumbs` com dados comuns do Go. O `html/template` aplica o escape conforme o contexto. A versão em CakePHP 5.4.5 usa `HtmlHelper` e `BreadcrumbsHelper` e seleciona entre um template, `JsonView` e `XmlView` pela extensão. Os títulos passados ao `BreadcrumbsHelper` são escapados com `h()`.
+
+```powershell
+curl.exe http://127.0.0.1:8080/portal/catalogo/10
+curl.exe http://127.0.0.1:8080/portal/catalogo/10.json
+curl.exe http://127.0.0.1:8080/portal/catalogo/10.xml
+python scripts/comparar-artigos.py --formatos --sala-leitura --html --go 8080 --cake 8765
+```
+
+[Catálogo em Go](../examples/cms/routes_portal_catalog.go) · [Catálogo em CakePHP](../reference/cakephp/src/Controller/PortalCatalogController.php) · [Guia de JSON e XML](https://book.cakephp.org/5.x/views/json-and-xml-views.html) · [Guia de Breadcrumbs](https://book.cakephp.org/5.x/views/helpers/breadcrumbs.html)
+
+`comparar-artigos.py --formatos --sala-leitura --html` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Validou o CSS servido, o link e a query do breadcrumb, o item atual, o escape de texto, a seleção por URL com `Accept` divergente, os dados serializados e os status 200/404. O teste HTTP em SQLite alterou o título no banco para conferir o escape. `go test -count=1` e `go vet` passaram nos três módulos. [Teste HTTP do catálogo](../examples/cms/portal_catalog_test.go) · [Testes de URL e XML](../web/presentation_test.go)

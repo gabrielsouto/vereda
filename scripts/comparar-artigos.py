@@ -16,8 +16,9 @@ from threading import Barrier
 from time import sleep
 from uuid import uuid4
 from urllib.error import HTTPError
-from urllib.parse import quote, urlencode, urlparse
+from urllib.parse import parse_qsl, quote, urlencode, urlparse
 from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, Request, build_opener, urlopen
+from xml.etree import ElementTree
 
 
 LIA, RUI = "lia@example.org", "rui@example.org"
@@ -311,6 +312,65 @@ def comparar_sala(portas, artigos):
             if any(body.count(fragment) != 1 for fragment in fragments) or [unescape(text) for text in titles] != [destaque]:
                 raise SystemExit(f"{nome}: layout, bloco, Cell, tema ou escape divergente em {slug}: {body}")
     print("Go e CakePHP: Cell reutilizada, elemento temático isolado, blocos e escape conferidos.")
+
+
+def comparar_formatos(portas, artigos):
+    root = "/portal/catalogo"
+    article = next((item for item in artigos if item["id"] == 10), None)
+    label = '<em title="teste">A & B</em>'
+    query = "?" + urlencode({"label": label})
+    for nome, porta in portas:
+        def fetch(path, status, tipo, accept="*/*"):
+            req = Request(f"http://127.0.0.1:{porta}{path}", headers={"Accept": accept})
+            try:
+                result = urlopen(req, timeout=15)
+            except HTTPError as error:
+                result = error
+            with result:
+                if result.status != status or result.headers.get_content_type() != tipo:
+                    raise SystemExit(f"{nome}: {path} retornou {result.status} {result.headers.get_content_type()}")
+                return result.read().decode("utf-8")
+
+        home = fetch(root, 200, "text/html")
+        if f'href="{root}/10"' not in home:
+            raise SystemExit(f"{nome}: link do catálogo perdeu a base")
+        if article:
+            html = fetch(root + "/10" + query, 200, "text/html", "application/json")
+            tokens = Tokens()
+            tokens.feed(html)
+            links = [dict(token[2]) for token in tokens.saida if token[:2] == ("abre", "a")]
+            crumbs = [token for token in tokens.saida if token[:2] == ("abre", "nav")
+                      and dict(token[2]).get("aria-label") == "Localização"]
+            styles = [dict(token[2]).get("href") for token in tokens.saida
+                      if token[:2] == ("abre", "link") and dict(token[2]).get("rel") == "stylesheet"]
+            if (len(crumbs) != 1 or ("texto", "Catálogo & pesquisa") not in tokens.saida
+                    or not any(link.get("href", "").startswith(root + "?")
+                               and dict(parse_qsl(urlparse(link["href"]).query)) == {"origem": "leitura & pesquisa"}
+                               for link in links)
+                    or ("texto", label) not in tokens.saida
+                    or not any(token[0] == "abre" and dict(token[2]).get("aria-current") == "page" for token in tokens.saida)
+                    or len(styles) != 1 or styles[0] != "/portal/assets/catalog.css"):
+                raise SystemExit(f"{nome}: navegação, CSS ou escape divergente: {html}")
+            css = fetch(styles[0], 200, "text/css")
+            if "font-style: italic" not in css:
+                raise SystemExit(f"{nome}: CSS inesperado")
+            expected = {"id": 10, "title": article["title"], "label": label}
+            if json.loads(fetch(root + "/10.json" + query, 200, "application/json", "text/html")) != expected:
+                raise SystemExit(f"{nome}: JSON do catálogo divergente")
+            xml = ElementTree.fromstring(fetch(root + "/10.xml" + query, 200, "application/xml", "text/html"))
+            if xml.tag != "article" or {child.tag: child.text or "" for child in xml} != {
+                **expected, "id": "10",
+            } or any(len(child) for child in xml):
+                raise SystemExit(f"{nome}: XML do catálogo divergente")
+
+        missing = root + "/99999999"
+        fetch(missing, 404, "text/html")
+        if json.loads(fetch(missing + ".json", 404, "application/json")) != {"error": "Recurso não encontrado"}:
+            raise SystemExit(f"{nome}: JSON de artigo ausente divergente")
+        xml = ElementTree.fromstring(fetch(missing + ".xml", 404, "application/xml"))
+        if xml.tag != "error" or xml.findtext("message") != "Recurso não encontrado":
+            raise SystemExit(f"{nome}: XML de artigo ausente divergente")
+    print("Go e CakePHP: links, CSS, breadcrumbs, escape e status dos três formatos conferidos.")
 
 
 def comparar_jornal(portas):
@@ -1858,6 +1918,7 @@ parser.add_argument("--contato", action="store_true", help="Compara o formulári
 parser.add_argument("--reverse-routing", action="store_true", help="Compara URLs por nome e destino, host e extensão")
 parser.add_argument("--jornal", action="store_true", help="Compara callbacks do controller, páginas e resposta HTTP 304")
 parser.add_argument("--sala-leitura", action="store_true", help="Compara Elements, Cells, blocos e temas")
+parser.add_argument("--formatos", action="store_true", help="Compara HTML, JSON, XML, assets e breadcrumbs")
 parser.add_argument("--politicas-http", action="store_true", help="Compara upload, revogação de sessão, CORS e cotas")
 parser.add_argument("--diagnosticos-http", action="store_true", help="Compara cabeçalhos, HTTPS e renderização dos erros")
 parser.add_argument("--resumo-editorial", action="store_true", help="Compara mensagens, moeda, fuso e calendário do resumo editorial")
@@ -1986,6 +2047,8 @@ if args.jornal:
     comparar_jornal(portas)
 if args.sala_leitura:
     comparar_sala(portas, esperado)
+if args.formatos:
+    comparar_formatos(portas, esperado)
 if args.politicas_http:
     comparar_politicas_http(portas)
 if args.diagnosticos_http:

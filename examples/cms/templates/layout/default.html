@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <title>{{template "title" .}} · CMS</title>
+    {{block "head" .}}{{end}}
 </head>
 <body>
     {{with identity}}<p class="session">Logado como {{.}} · <a href="/users/logout">Sair</a></p>{{else}}<p class="session"><a href="/users/login">Entrar</a></p>{{end}}

@@ -1,0 +1,7 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "head"}}{{template "vereda/stylesheet" .CSS}}{{end}}
+{{define "content"}}
+{{template "vereda/breadcrumbs" .Trail}}
+<h1>{{.Title}}</h1>
+<p class="catalog-label">{{.Label}}</p>
+{{end}}

@@ -108,6 +108,9 @@ func readTemplates(fsys fs.FS) (map[string]string, error) {
 func compilePages(files map[string]string, funcs template.FuncMap) (map[string]*template.Template, error) {
 	pages := make(map[string]*template.Template)
 	base := template.New(path.Base(layout)).Funcs(funcs).Funcs(helperStubs)
+	if _, err := base.Parse(navigationTemplates); err != nil {
+		return nil, err
+	}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if !strings.HasPrefix(name, "element/") && !strings.HasPrefix(name, "cell/") && name != layout {
 			continue

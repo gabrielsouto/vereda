@@ -542,6 +542,7 @@ Copy-Item reference/cakephp/config/*.php "$cake/config" -Force
 Copy-Item reference/cakephp/templates/* "$cake/templates" -Recurse -Force
 New-Item -ItemType Directory -Path "$cake/plugins" -Force | Out-Null
 Copy-Item reference/cakephp/plugins/* "$cake/plugins" -Recurse -Force
+Copy-Item reference/cakephp/webroot/* "$cake/webroot" -Recurse -Force
 ```
 
 A cópia instalada neste computador já contém esses arquivos. Depois de alterar o esquema, apague `tmp/cache/models` na cópia do Cake para ele reler as colunas. Para iniciar a referência em outro terminal PowerShell na raiz:

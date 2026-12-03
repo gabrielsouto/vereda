@@ -170,6 +170,7 @@ func routesWithDiagnostics(db orm.Queryer, dialect orm.Dialect, diagnostics bool
 	public := http.NewServeMux()
 	registerJournal(public)
 	registerReadingRoom(public, articles.Articles)
+	registerPortalCatalog(public, views, articles.Articles)
 	registerHTTPPolicies(public, authn)
 	registerArticleAccess(public, authn, users, articles.Articles)
 	if diagnostics {
