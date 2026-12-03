@@ -35,7 +35,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | `Cake\Utility` | [Slugs](../text/slug.go), [inflexão do Bake](../bake/inflect.go) e pacotes padrão para arquivos, JSON e XML. | Casos de `Hash` e transformação de árvores, pluralização e convenções, texto, arquivos, XML e utilitários de segurança. |
 | `Cake\I18n` | Unicode, datas e fusos pelos pacotes do Go. Mensagens atuais são definidas nos exemplos e geradores. | Tradução com pluralização, formatação local de data/número/moeda e regras sensíveis à localidade. |
 
-O CMS já demonstra `Timestamp` e `CounterCache`. O inventário inclui `Tree`, `Translate`, filtros de contagem e opções como nomes de campo configuráveis e `touch()` para ampliar o Timestamp. [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
+O CMS demonstra `Timestamp`, `CounterCache` e o [Tree básico](#tree-básico-no-cms). O inventário inclui `Tree` avançado, `Translate`, filtros de contagem e opções como nomes de campo configuráveis e `touch()` para ampliar o Timestamp. [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
 
 ## Operação e testes
 
@@ -216,3 +216,20 @@ target, err := articles.URL("view", map[string]string{"slug": slug}, nil)
 ```
 
 `Prefix("Admin")` acrescenta `/admin` ao caminho e `admin:` ao nome. O escopo aninhado forma `admin:articles:view` e herda o middleware de login. O layout da referência usa `prefix => false` nos links de login e logout, que apontam para o controller público. O comparador `--rotas --base-teste $base` verifica os redirecionamentos, segue os links nomeados das páginas e compara a lista e o detalhe em JSON. [Rotas no Go](../examples/cms/routes.go) · [Rotas no CakePHP](../reference/cakephp/config/routes.php) · [Prefixos no CakePHP](https://book.cakephp.org/5.x/development/routing.html#prefix-routing)
+
+## Tree básico no CMS
+
+As categorias têm `id`, `parent_id`, `lft` e `rght`. O CMS lista em ordem de árvore com `GET /categories`, devolve o caminho completo em `GET /categories/{id}/path` e os descendentes em `GET /categories/{id}/descendants`. A criação envia JSON com `name` e `parent_id` para `POST /categories`. A movimentação envia `id` e `parent_id` para `POST /categories/move`. Ambas as escritas exigem login. Um pai nulo indica uma raiz.
+
+No CakePHP, a Table declara `addBehavior('Tree')`. Criar ou mover o nó altera `parent_id` e salva a entidade, dentro da transação que protege a árvore. A leitura por ramo usa `find('path', for: $id)` e `find('children', for: $id)`. O Go declara `orm.Tree[string]` com a projeção do nome e usa os métodos abaixo. [Table em CakePHP](../reference/cakephp/src/Model/Table/CategoriesTable.php) · [Tree no CakePHP](https://book.cakephp.org/5.x/orm/behaviors/tree.html)
+
+```go
+id, err := tree.Create(ctx, &pai, orm.Column{Name: "name", Value: "Romances"})
+err = tree.Move(ctx, id, &novoPai)
+caminho, err := tree.Path(ctx, id)
+descendentes, err := tree.Descendants(ctx, id)
+```
+
+Go e CakePHP adquirem a mesma linha de bloqueio antes de alterar categorias. O Vereda recalcula os intervalos a partir da ordem dos irmãos e grava somente os limites que mudaram. A transação inclui a alteração do pai e as escritas de posição. [Implementação no Vereda](../orm/tree.go) · [Controller Go](../examples/cms/controller/categories.go)
+
+Prepare uma base nova com `-BancoTeste`, inicie os dois servidores contra essa base e execute `python scripts/comparar-artigos.py --tree --base-teste $base` nas portas configuradas. Acrescente `--banco mysql` para MySQL. O comparador cria e remove categorias fictícias em cada versão, verifica a ordem, os caminhos, os descendentes e força um erro de banco durante o movimento. Depois compara no SQL os pais e os limites de cada nó. [Teste SQLite](../examples/cms/tree_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)

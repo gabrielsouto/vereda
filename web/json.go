@@ -72,18 +72,33 @@ func Render[T any](v *view.View, template string, action Action[T]) http.Handler
 // são ignorados, como os campos fora de $_accessible numa Entity do Cake.
 // Uma action que devolve validation.Errors gera 422 com {"errors": ...}.
 func Created[In, Out any](action func(context.Context, In) (Out, error), location func(Out) string) http.HandlerFunc {
+	bound := decodeJSON(action)
 	return func(w http.ResponseWriter, r *http.Request) {
-		var in In
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil {
-			var out Out
-			writeJSON(w, http.StatusCreated, out, ErrBadRequest)
-			return
-		}
-		out, err := action(r.Context(), in)
+		out, err := bound(w, r)
 		if err == nil {
 			w.Header().Set("Location", location(out))
 		}
 		writeJSON(w, http.StatusCreated, out, err)
+	}
+}
+
+// JSONCommand decodifica o corpo JSON e responde com o resultado da ação.
+func JSONCommand[In, Out any](action func(context.Context, In) (Out, error)) http.HandlerFunc {
+	bound := decodeJSON(action)
+	return func(w http.ResponseWriter, r *http.Request) {
+		value, err := bound(w, r)
+		writeJSON(w, http.StatusOK, value, err)
+	}
+}
+
+func decodeJSON[In, Out any](action func(context.Context, In) (Out, error)) func(http.ResponseWriter, *http.Request) (Out, error) {
+	return func(w http.ResponseWriter, r *http.Request) (Out, error) {
+		var in In
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil {
+			var zero Out
+			return zero, ErrBadRequest
+		}
+		return action(r.Context(), in)
 	}
 }
 

@@ -721,6 +721,79 @@ def caminho_de(cabecalhos):
     return u.path + ("?" + u.query if u.query else "")
 
 
+def comparar_tree(portas):
+    base = "/categories"
+    if sqlcmd_sa("SELECT COUNT(*) FROM categories;", leitura=True) != ["0"]:
+        raise SystemExit("Tree: prepare uma base de teste nova, com categorias vazias.")
+
+    def snapshot():
+        return sqlcmd_sa("SELECT id, parent_id, lft, rght FROM categories ORDER BY id;", leitura=True)
+
+    for nome, porta in portas:
+        ids = {}
+        check_name = "ck_tree_" + uuid4().hex[:12]
+        constraint = False
+        navegador = sessao(porta)
+
+        def post(path, expected, data):
+            req = Request(f"http://127.0.0.1:{porta}{path}", data=json.dumps(data).encode(),
+                          headers={"Accept": "application/json", "Content-Type": "application/json"})
+            try:
+                response = navegador.abrir(req, timeout=15)
+            except HTTPError as error:
+                response = error
+            with response:
+                if response.status != expected:
+                    raise SystemExit(f"{nome}: Tree {path}: HTTP {response.status}, esperado {expected}.")
+                return json.load(response) if expected != 500 else None
+
+        def ordered(path, *names):
+            actual = consultar(porta, path)
+            if [node["name"] for node in actual] != list(names):
+                raise SystemExit(f"{nome}: Tree {path} devolveu ordem inesperada: {actual!r}")
+            if any(node["id"] != ids[node["name"]] for node in actual):
+                raise SystemExit(f"{nome}: Tree {path} mudou IDs durante a movimentação.")
+
+        try:
+            for label, parent in (("Raiz A", None), ("Raiz B", None), ("Ramo", "Raiz A"), ("Neto", "Ramo"), ("Irmao", "Raiz B")):
+                created = post(base, 201, {"name": label, "parent_id": ids.get(parent)})
+                ids[label] = created["id"]
+                if created != {"id": ids[label], "parent_id": ids.get(parent), "name": label}:
+                    raise SystemExit(f"{nome}: categoria criada divergiu: {created!r}")
+            ramo, neto, raiz_b = ids["Ramo"], ids["Neto"], ids["Raiz B"]
+            ordered(base, "Raiz A", "Ramo", "Neto", "Raiz B", "Irmao")
+            ordered(f"{base}/{neto}/path", "Raiz A", "Ramo", "Neto")
+            ordered(f"{base}/{ramo}/descendants", "Neto")
+            ordered(f"{base}/{neto}/descendants")
+            post(base + "/move", 200, {"id": ramo, "parent_id": raiz_b})
+            ordered(base, "Raiz A", "Raiz B", "Irmao", "Ramo", "Neto")
+            ordered(f"{base}/{neto}/path", "Raiz B", "Ramo", "Neto")
+            before = snapshot()
+            for bad, message in ((neto, "A mudança criaria um ciclo"), (2147483647, "Pai inexistente")):
+                want = {"errors": {"parent_id": {"tree": message}}}
+                if post(base + "/move", 422, {"id": ramo, "parent_id": bad}) != want or snapshot() != before:
+                    raise SystemExit(f"{nome}: rejeição de ciclo ou pai inexistente mudou a árvore.")
+            lft = int(sqlcmd_sa(f"SELECT lft FROM categories WHERE id = {neto};", leitura=True)[0])
+            sqlcmd_sa(f"ALTER TABLE categories ADD CONSTRAINT {check_name} CHECK (name <> 'Neto' OR lft = {lft});")
+            constraint = True
+            post(base + "/move", 500, {"id": ramo, "parent_id": ids["Raiz A"]})
+            if snapshot() != before:
+                raise SystemExit(f"{nome}: falha de persistência alterou a árvore.")
+            drop = "DROP CHECK" if SERVIDOR == "mysql" else "DROP CONSTRAINT"
+            sqlcmd_sa(f"ALTER TABLE categories {drop} {check_name};")
+            constraint = False
+            post(base + "/move", 200, {"id": ramo, "parent_id": None})
+            ordered(f"{base}/{neto}/path", "Ramo", "Neto")
+        finally:
+            if constraint:
+                drop = "DROP CHECK" if SERVIDOR == "mysql" else "DROP CONSTRAINT"
+                sqlcmd_sa(f"ALTER TABLE categories {drop} {check_name};")
+            for label in ("Neto", "Irmao", "Ramo", "Raiz A", "Raiz B"):
+                if label in ids:
+                    sqlcmd_sa(f"DELETE FROM categories WHERE id = {ids[label]};")
+    print("Go e CakePHP: Tree comparado na criação, leitura, mudança de ramo, ciclo e rollback.")
+
+
 def comparar_rotas(portas):
     """Compara o escopo /admin/articles e verifica os links gerados por nome."""
     base = "/admin/articles"
@@ -902,6 +975,7 @@ parser.add_argument("--auth", action="store_true",
                     help="Compara login, logout e o redirecionamento das rotas protegidas")
 parser.add_argument("--rotas", action="store_true",
                     help="Compara o prefixo /admin e o escopo de artigos com login")
+parser.add_argument("--tree", action="store_true", help="Compara árvore de categorias e rollback em base nova")
 parser.add_argument("--tags", action="store_true",
                     help="Compara tags: listas por tag, tag_string na criação e na edição; restaura os dados ao final")
 parser.add_argument("--bake", action="store_true",
@@ -916,7 +990,7 @@ parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserve
                     help="Banco dos servidores comparados, usado para restaurar os dados ao final")
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
-grava_dados = args.formulario or args.tags or args.bake or args.crud or args.escrita or args.auth or args.timestamp or args.rotas
+grava_dados = args.formulario or args.tags or args.bake or args.crud or args.escrita or args.auth or args.timestamp or args.rotas or args.tree
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
     parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
 if grava_dados and (not args.base_teste or args.vazia):
@@ -1022,6 +1096,9 @@ if args.auth:
 
 if args.rotas:
     comparar_rotas(portas)
+
+if args.tree:
+    comparar_tree(portas)
 
 if args.tags:
     comparar_tags(portas)

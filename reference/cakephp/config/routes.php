@@ -14,6 +14,11 @@ return function (RouteBuilder $routes): void {
         });
     });
     $routes->scope('/', function (RouteBuilder $builder): void {
+        $builder->get('/categories', 'Categories::index');
+        $builder->get('/categories/{id}/path', 'Categories::path')->setPass(['id']);
+        $builder->get('/categories/{id}/descendants', 'Categories::descendants')->setPass(['id']);
+        $builder->post('/categories', 'Categories::add');
+        $builder->post('/categories/move', 'Categories::move');
         $builder->get('/articles', 'Articles::index');
         $builder->post('/articles', 'Articles::add');
         $builder->connect('/articles/add', 'Articles::add')->setMethods(['GET', 'POST']);
