@@ -171,6 +171,7 @@ func routesWithDiagnostics(db orm.Queryer, dialect orm.Dialect, diagnostics bool
 	registerJournal(public)
 	registerReadingRoom(public, articles.Articles)
 	registerPortalCatalog(public, views, articles.Articles)
+	registerUtilityCatalog(public, articles.Articles)
 	registerHTTPPolicies(public, authn)
 	registerArticleAccess(public, authn, users, articles.Articles)
 	if diagnostics {

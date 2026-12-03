@@ -32,7 +32,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 | `Cake\Form` | [Formulário sem Table](#formulário-de-contato-sem-table) com esquema tipado, objetos aninhados e ação compartilhada por HTML e JSON. [`web.Form`](../web/form.go) atende formulários ligados a registros. | Cobrir outros controles e tipos de entrada conforme novos usos. |
 | `Cake\Event` | [Listeners tipados, prioridade, propagação e eventos da aplicação e da Table](#eventos-na-publicação-de-artigos). | Eventos de outros ciclos de vida, previstos nas entregas que os utilizam. |
 | `Cake\Collection` | `collection` opera sobre iteradores tipados, inclusive os de `Query.Iter` e `SelectQuery.Iter`. [Coleções no CMS](#coleções-de-artigos) | Expandir operações conforme surgirem casos de uso. |
-| `Cake\Utility` | [Slugs](../text/slug.go), [inflexão do Bake](../bake/inflect.go) e pacotes padrão para arquivos, JSON e XML. | Casos de `Hash` e transformação de árvores, pluralização e convenções, texto, arquivos, XML e utilitários de segurança. |
+| `Cake\Utility` | [Caminhos, árvores, inflexão, texto e arquivos](#utilitários-de-dados-texto-e-arquivos), [slugs](../text/slug.go) e pacotes padrão para arquivos, JSON, XML e segurança. | O pacote `nested` cobre caminhos literais e os curingas `{n}` e `{s}`. |
 | `Cake\I18n` | [Catálogos por domínio](../i18n/catalog.go) com fallback e pluralização. O [resumo editorial](#resumo-editorial-em-dois-idiomas) mostra datas, números, moeda e regras por idioma. | Expandir fontes de catálogo e integrações conforme novos usos. |
 
 O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-editoriais), [Tree básico](#tree-básico-no-cms), [Tree avançado](#tree-avançado-no-cms) e [Translate](#translate-nos-artigos). [ORM do CakePHP](https://book.cakephp.org/5.x/orm.html)
@@ -795,3 +795,32 @@ python scripts/comparar-artigos.py --formatos --sala-leitura --html --go 8080 --
 [Catálogo em Go](../examples/cms/routes_portal_catalog.go) · [Catálogo em CakePHP](../reference/cakephp/src/Controller/PortalCatalogController.php) · [Guia de JSON e XML](https://book.cakephp.org/5.x/views/json-and-xml-views.html) · [Guia de Breadcrumbs](https://book.cakephp.org/5.x/views/helpers/breadcrumbs.html)
 
 `comparar-artigos.py --formatos --sala-leitura --html` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Validou o CSS servido, o link e a query do breadcrumb, o item atual, o escape de texto, a seleção por URL com `Accept` divergente, os dados serializados e os status 200/404. O teste HTTP em SQLite alterou o título no banco para conferir o escape. `go test -count=1` e `go vet` passaram nos três módulos. [Teste HTTP do catálogo](../examples/cms/portal_catalog_test.go) · [Testes de URL e XML](../web/presentation_test.go)
+
+## Utilitários de dados, texto e arquivos
+
+`GET /utility-catalog` usa o artigo fictício 10 para montar um documento de catálogo. O exemplo grava e lê `catalog.json` em um diretório temporário, atualiza um título por caminho, extrai os títulos em ordem e produz uma árvore de seções a partir de registros planos.
+
+```go
+before, found := nested.Get(document, "catalog.entries.0.title")
+updated, err := nested.Set(document, "catalog.entries.0.title", "Ação & Café")
+titles, err := nested.Extract(updated, "catalog.entries.{n}.title")
+```
+
+```php
+$before = Hash::get($document, 'catalog.entries.0.title');
+$updated = Hash::insert($document, 'catalog.entries.0.title', 'Ação & Café');
+$titles = Hash::extract($updated, 'catalog.entries.{n}.title');
+```
+
+`Set` copia os objetos e listas do caminho, cria chaves de objeto ausentes e exige índices já presentes em listas. `Extract` percorre listas com `{n}` e chaves de objetos em ordem lexical com `{s}`. `Nest` preserva a ordem dos irmãos e retorna erro para IDs duplicados, pais ausentes e ciclos. Os caminhos `{n}.id` e `{n}.parent_id` identificam os registros planos na chamada de `Hash::nest()` da referência. [Guia de Hash](https://book.cakephp.org/5.x/core-libraries/hash.html)
+
+A inflexão inglesa cobre regras regulares e exceções comuns das convenções de nomes. O exemplo usa NFC para compor acentos, `text.Slug` para produzir `Acao-Cafe` e `encoding/json` e `encoding/xml` para reconstruir os dados do artigo. `crypto/rand` gera 32 bytes e `hmac.Equal` confere igualdade em tempo constante para entradas do mesmo comprimento. A resposta mostra só o comprimento e os resultados da comparação. O CakePHP 5.4.5 usa `Inflector`, `Normalizer`, `Text`, `Xml`, `Security::randomBytes()` e `hash_equals()`. [Inflector](https://book.cakephp.org/5.x/core-libraries/inflector.html) · [XML](https://book.cakephp.org/5.x/core-libraries/xml.html) · [Security](https://book.cakephp.org/5.x/core-libraries/security.html)
+
+```powershell
+curl.exe http://127.0.0.1:8080/utility-catalog
+python scripts/comparar-artigos.py --utilitarios --formatos --html --go 8080 --cake 8765
+```
+
+[Caminhos em Go](../nested/path.go) · [Árvore em Go](../nested/tree.go) · [Inflexão em Go](../text/inflect.go) · [Exemplo Go](../examples/cms/routes_utilities.go) · [Referência CakePHP](../reference/cakephp/src/Controller/UtilityCatalogController.php)
+
+`comparar-artigos.py --utilitarios --formatos --html` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Verificou a estrutura completa da resposta, a igualdade dos dados JSON e XML e o resultado positivo e negativo da comparação de bytes. Os testes Go conferiram caminhos ausentes e nulos, preservação do documento original, hierarquias inválidas, título com caracteres especiais em SQLite e limpeza da fixture no sistema de arquivos. `go test -count=1` e `go vet` passaram nos três módulos. [Testes de caminhos e árvores](../nested/nested_test.go) · [Teste HTTP e de diretório temporário](../examples/cms/utilities_test.go)

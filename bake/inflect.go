@@ -1,6 +1,10 @@
 package bake
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/gabrielsouto/vereda/text"
+)
 
 // Singular cobre as formas regulares do inglês usadas nos nomes de tabela do
 // Cake: tags → tag, categories → category, boxes → box, users → user.
@@ -18,13 +22,7 @@ func Singular(plural string) string {
 
 // Camelize segue o Inflector::camelize do Cake: user_id → UserId.
 func Camelize(s string) string {
-	var b strings.Builder
-	for _, part := range strings.Split(s, "_") {
-		if part != "" {
-			b.WriteString(strings.ToUpper(part[:1]) + part[1:])
-		}
-	}
-	return b.String()
+	return text.Camelize(s)
 }
 
 // GoName segue a convenção do Go para siglas: id → ID, user_id → UserID.

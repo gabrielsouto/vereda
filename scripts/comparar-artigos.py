@@ -373,6 +373,34 @@ def comparar_formatos(portas, artigos):
     print("Go e CakePHP: links, CSS, breadcrumbs, escape e status dos três formatos conferidos.")
 
 
+def comparar_utilitarios(portas, artigos):
+    item = next((artigo for artigo in artigos if artigo["id"] == 10), None)
+    if item is None:
+        return
+    artigo = {"id": item["id"], "title": item["title"]}
+    expected = {
+        "original": artigo["title"],
+        "updated": ["Ação & Café", "Revisão de café"],
+        "tree": [
+            {"id": 1, "value": "Redação", "children": [
+                {"id": 2, "value": "Crônicas", "children": [{"id": 3, "value": "Café", "children": []}]},
+            ]},
+            {"id": 4, "value": "Arquivo", "children": []},
+        ],
+        "names": {"plural": "blog_categories", "singular": "person", "invariant": "news", "camel": "AçãoEditorial"},
+        "unicode": {"nfc": "Ação & Café", "slug": "Acao-Cafe"},
+        "file": "catalog.json",
+        "json": artigo,
+        "xml": artigo,
+        "security": {"bytes": 32, "equal": True, "changed": False},
+    }
+    for nome, porta in portas:
+        actual = consultar(porta, "/utility-catalog")
+        if actual != expected:
+            raise SystemExit(f"{nome}: utilitários divergentes: {actual!r}; esperado {expected!r}")
+    print("Go e CakePHP: caminhos aninhados, árvore, inflexão, Unicode, arquivo, JSON, XML e comparação conferidos.")
+
+
 def comparar_jornal(portas):
     paths = [
         ("/journal/sobre", "display", "Sobre o jornal", '"jornal-sobre-v1"'),
@@ -1919,6 +1947,7 @@ parser.add_argument("--reverse-routing", action="store_true", help="Compara URLs
 parser.add_argument("--jornal", action="store_true", help="Compara callbacks do controller, páginas e resposta HTTP 304")
 parser.add_argument("--sala-leitura", action="store_true", help="Compara Elements, Cells, blocos e temas")
 parser.add_argument("--formatos", action="store_true", help="Compara HTML, JSON, XML, assets e breadcrumbs")
+parser.add_argument("--utilitarios", action="store_true", help="Compara caminhos, árvores, texto, arquivos e serialização")
 parser.add_argument("--politicas-http", action="store_true", help="Compara upload, revogação de sessão, CORS e cotas")
 parser.add_argument("--diagnosticos-http", action="store_true", help="Compara cabeçalhos, HTTPS e renderização dos erros")
 parser.add_argument("--resumo-editorial", action="store_true", help="Compara mensagens, moeda, fuso e calendário do resumo editorial")
@@ -2049,6 +2078,8 @@ if args.sala_leitura:
     comparar_sala(portas, esperado)
 if args.formatos:
     comparar_formatos(portas, esperado)
+if args.utilitarios:
+    comparar_utilitarios(portas, esperado)
 if args.politicas_http:
     comparar_politicas_http(portas)
 if args.diagnosticos_http:
