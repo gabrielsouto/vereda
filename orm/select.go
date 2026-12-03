@@ -33,7 +33,7 @@ func Value(value any) Expr {
 }
 
 func Count(column Expr) Expr {
-	return Expr{write: func(b *selectSQL) string { return "COUNT(" + b.expr(column) + ")" }}
+	return aggregate("COUNT", column)
 }
 
 // As dá um nome a uma expressão na projeção do SELECT.
@@ -42,7 +42,7 @@ func (expr Expr) As(alias string) Expr {
 }
 
 func Eq(left, right Expr) Predicate {
-	return Predicate{Expr{write: func(b *selectSQL) string { return b.expr(left) + " = " + b.expr(right) }}}
+	return comparison("=", left, right)
 }
 
 func And(predicates ...Predicate) Predicate { return group(" AND ", predicates) }

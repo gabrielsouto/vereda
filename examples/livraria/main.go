@@ -29,6 +29,7 @@ func routes(db orm.Queryer, dialect orm.Dialect, escrita bool) http.Handler {
 	mux.HandleFunc("GET /funcionarios", web.JSON(web.Query(funcionarios.Index)))
 	mux.HandleFunc("GET /pedidos/{id}", web.JSON(web.Param("id", pedidos.View)))
 	mux.HandleFunc("GET /relatorios/livros-por-editora", web.JSON(web.Query(relatorios.LivrosPorEditora)))
+	mux.HandleFunc("GET /relatorios/precos-por-editora", web.JSON(web.Query(relatorios.PrecosPorEditora)))
 	cadastro.Register(mux, db, dialect, escrita)
 	return mux
 }

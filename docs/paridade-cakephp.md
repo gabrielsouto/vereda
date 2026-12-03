@@ -25,7 +25,7 @@ As proteções atuais incluem verificação de origem, [CSRF](../web/csrf.go), [
 
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
 | --- | --- | --- |
-| `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações, chaves geradas e [SELECT com projeção tipada, joins, filtros agrupados e contagem](../orm/select.go). SQLite, SQL Server e MySQL estão nos exemplos. | Expressões e agregações adicionais, unions, subconsultas no builder, locking, conversão de tipos e operações em lote. |
+| `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações, chaves geradas e [SELECT com projeção tipada, joins e expressões agrupadas](../orm/select.go). A livraria demonstra [filtros e agregações SQL](#expressões-sql-no-relatório-de-preços). SQLite, SQL Server e MySQL estão nos exemplos. | Unions, subconsultas no builder, locking, conversão de tipos e operações em lote. |
 | `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados e [paginação](../orm/paginate.go). | Localização de repositórios configuráveis, result sets com transformação, regras reutilizáveis e cache de consultas. |
 | `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go) e [Timestamp](../orm/timestamp.go). A livraria cobre relações opcionais e autorreferentes. Finders componíveis e regras de gravação têm exemplos no CMS. | Tipos compostos, hidratação configurável, gravação de árvores de associações, alternativas de carregamento, callbacks e outros Behaviors. |
 | `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O CMS usa regras por operação. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores e validação aninhada. |
@@ -281,3 +281,24 @@ $title = $translations['fr']->title ?? $translations['en']->title ?? $article->t
 O autor pode enviar `POST /article-translations` com `{"slug":"primeira-pauta","translations":{"es":{"title":"Primera tarea"}}}`. A tabela `articles_translations` usa a chave `(id, locale)`. As duas aplicações serializam gravações do mesmo artigo pela linha principal e salvam os idiomas informados numa transação. No Go, `Save` recebe um mapa de idiomas para colunas. Na referência, cada gravação usa o locale do behavior dentro da transação. [Table Go](../examples/cms/model/table/translations.go) · [Table CakePHP](../reference/cakephp/src/Model/Table/LocalizedArticlesTable.php) · [Translate no CakePHP](https://book.cakephp.org/5.x/orm/behaviors/translate.html)
 
 `go -C examples/cms test -run TestTraducoesDeArtigo -count=1 ./...` passa com SQLite em memória. O teste HTTP cobre a seleção de idioma, fallback, edição isolada, autorização e rollback. Em bases fictícias novas, `python scripts/comparar-artigos.py --translate --recursos --detalhe --banco <dialeto> --base-teste <base> --go <porta> --cake <porta>` passou no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13 com CakePHP 5.4.5. O comparador provocou erro na segunda gravação e conferiu a reversão pelo HTTP e pelo estado físico das traduções. [Teste SQLite](../examples/cms/translations_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)
+
+## Expressões SQL no relatório de preços
+
+`GET /relatorios/precos-por-editora` devolve soma, média, mínimo e máximo de preço por editora em uma consulta. O `LEFT JOIN` mantém as editoras sem correspondências, com quatro estatísticas nulas. Os filtros `titulo` e `padrao` são alternativas no `JOIN`. O filtro `teto` usa `HAVING` para limitar a média e inclui as editoras cuja média é nula.
+
+```go
+media := orm.Avg(orm.CastDecimal(orm.Col("livro.preco"), 18, 2))
+query = query.Where(orm.In(orm.Col("editora.id"), orm.Values(ids...)...)).
+    Having(orm.Or(orm.IsNull(media), orm.Not(orm.Gt(media, orm.Value(teto)))))
+```
+
+```php
+$media = $query->func()->avg($query->func()->cast('Livros.preco', 'DECIMAL(18,2)'));
+$query->where($ids ? $query->expr()->in('Editoras.id', $ids, 'integer') : $query->expr('1 = 0'));
+$query->having($query->expr()->or([])->isNull(clone $media)
+    ->not($query->expr()->gt(clone $media, $teto, 'integer')));
+```
+
+`Value` e `Values` entregam os valores Go ao driver com seus tipos. A lista vazia em `In` compila como `1 = 0` sem consumir um parâmetro. No relatório, `titulo` usa igualdade para preservar o significado literal de apóstrofo, `_` e `%`. Somente `padrao` usa os curingas de `LIKE`. O `CAST` mantém ordem numérica mesmo na fixture SQLite, que armazena o preço como texto. O relatório apresenta números JSON com até duas casas. [Expressões Go](../orm/select_expressions.go) · [Table Go](../examples/livraria/model/table/editoras.go) · [Table CakePHP](../reference/livraria/src/Model/Table/EditorasTable.php) · [Query Builder do CakePHP](https://book.cakephp.org/5.x/orm/query-builder.html)
+
+`go test -count=1 ./orm` conferiu o SQL e a ordem dos valores nomeados e posicionais. `go -C examples/livraria test -run TestRelatorioPrecosPorEditora -count=1 ./...` conferiu uma consulta por resposta válida, agregações nulas, título literal presente na fixture, lista vazia e teto. `.\scripts\validar-livraria.ps1 -Livros 40` comparou o relatório com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13, com sete combinações de filtros e cinco entradas inválidas. A suíte também verificou os cadastros e relações existentes. [Teste SQL](../orm/select_test.go) · [Teste HTTP](../examples/livraria/relatorios_test.go) · [Comparador](../scripts/comparar-livraria.py)

@@ -18,7 +18,10 @@ curl.exe 'http://127.0.0.1:8090/livros?page=1&limit=4'
 curl.exe 'http://127.0.0.1:8090/funcionarios'
 curl.exe 'http://127.0.0.1:8090/pedidos/1'
 curl.exe 'http://127.0.0.1:8090/relatorios/livros-por-editora?ano=2002'
+curl.exe 'http://127.0.0.1:8090/relatorios/precos-por-editora?editoras=1,10&teto=30'
 ```
+
+O relatório de preços aceita uma lista de IDs em `editoras`. O parâmetro vazio retorna uma lista vazia. Use `titulo` para texto literal e `padrao` para um padrão SQL `LIKE`. Quando ambos estão presentes, um livro pode atender a qualquer um deles. `teto` limita a média a um valor inteiro e mantém as editoras cujas estatísticas são nulas porque nenhum livro corresponde aos filtros.
 
 ## Validar Go e CakePHP nos dois bancos
 
@@ -47,7 +50,7 @@ docker build -f reference/livraria/Dockerfile -t vereda-livraria-cake:cadastro .
 $env:LIVRARIA_SQLSERVER_DSN = $env:LIVRARIA_SQLSERVER_DSN.Replace('127.0.0.1:11433', 'sqlserver:1433')
 docker run -d --rm --name vereda-cadastro-go --network vereda_default -p 127.0.0.1:8091:8080 -e LIVRARIA_SQLSERVER_DSN -e LIVRARIA_ESCRITA vereda-livraria-go:cadastro
 docker run -d --rm --name vereda-cadastro-cake --network vereda_default -p 127.0.0.1:8791:8080 -e LIVRARIA_SQLSERVER_DSN -e LIVRARIA_ESCRITA vereda-livraria-cake:cadastro
-python scripts/comparar-livraria.py --go 8091 --cake 8791 --relatorios --escrita
+python scripts/comparar-livraria.py --go 8091 --cake 8791 --relatorios --precos --escrita
 ```
 
 Para MySQL, use `.\scripts\livraria-local.ps1 -Motor mysql -Escrita`. Nos comandos em contêineres, troque `127.0.0.1:13306` por `mysql:3306` em `LIVRARIA_MYSQL_DSN` (Go) e `LIVRARIA_MYSQL_URL` (CakePHP) e passe a variável correspondente com `-e`. Para usar uma amostra menor, passe `-Livros 40` na preparação e `--livros 40` no comparador.

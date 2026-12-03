@@ -35,4 +35,46 @@ final class EditorasTable extends Table
 
         return $result;
     }
+
+    public function precosPorEditora(?array $ids, string $titulo, string $padrao, ?int $teto): array
+    {
+        $query = $this->find();
+        $func = $query->func();
+        $preco = $func->cast('Livros.preco', 'DECIMAL(18,2)');
+        $media = $func->avg($preco);
+        $query->select([
+            'Editoras.id', 'total' => $func->sum($preco), 'media' => $media,
+            'menor' => $func->min($preco), 'maior' => $func->max($preco),
+        ])->leftJoinWith('Livros', static function (SelectQuery $livros) use ($titulo, $padrao): SelectQuery {
+            $filtro = $livros->expr()->or([]);
+            if ($titulo !== '') {
+                $filtro->eq('Livros.titulo', $titulo, 'string');
+            }
+            if ($padrao !== '') {
+                $filtro->like('Livros.titulo', $padrao, 'string');
+            }
+
+            return $filtro->count() ? $livros->where($filtro) : $livros;
+        })->groupBy('Editoras.id')->orderByAsc('Editoras.id');
+        if ($ids !== null) {
+            $query->where($ids ? $query->expr()->in('Editoras.id', $ids, 'integer') : $query->expr('1 = 0'));
+        }
+        if ($teto !== null) {
+            $query->having($query->expr()->or([])->isNull(clone $media)
+                ->not($query->expr()->gt(clone $media, $teto, 'integer')));
+        }
+
+        $result = [];
+        foreach ($query as $editora) {
+            $result[] = [
+                'id' => (int)$editora->id,
+                'total' => $editora->total === null ? null : round((float)$editora->total, 2),
+                'media' => $editora->media === null ? null : round((float)$editora->media, 2),
+                'menor' => $editora->menor === null ? null : (float)$editora->menor,
+                'maior' => $editora->maior === null ? null : (float)$editora->maior,
+            ];
+        }
+
+        return $result;
+    }
 }

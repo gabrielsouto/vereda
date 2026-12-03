@@ -2,8 +2,11 @@
 
 import argparse
 from collections import Counter
+from decimal import Decimal, ROUND_HALF_UP
 import http.client
 import json
+import re
+from urllib.parse import urlencode
 
 
 def consultar(porta, caminho):
@@ -95,12 +98,49 @@ def comparar_relatorio(portas, livros):
     print("Relatório por editora igual em Go e CakePHP, com filtro, totais zero e erros de ano.")
 
 
+def comparar_precos(portas, livros):
+    base = "/relatorios/precos-por-editora"
+    for params in ({}, {"editoras": ""}, {"editoras": "1,10,20"},
+                   {"editoras": "1,10", "titulo": "Livro 000001", "padrao": "Livro 00002_"},
+                   {"editoras": "1,10", "titulo": "Livro 000001", "padrao": "Livro 00002_", "teto": "30"},
+                   {"titulo": "O'Hara_100%"}, {"titulo": "Livro 00000_"}):
+        editoras = [int(i) for i in params.get("editoras", "").split(",") if i] if "editoras" in params else range(1, 21)
+        titulo, padrao = params.get("titulo"), params.get("padrao")
+        regex = re.escape(padrao).replace("%", ".*").replace("_", ".") if padrao else None
+        precos = {i: [] for i in editoras}
+        for i in range(1, livros + 1):
+            editora, nome = 1 + (i - 1) % 20, f"Livro {i:06d}"
+            if editora in precos and (not (titulo or padrao) or nome == titulo or (regex and re.fullmatch(regex, nome))):
+                precos[editora].append(Decimal(f"{20 + i % 100}.90"))
+        esperado = []
+        for editora, valores in sorted(precos.items()):
+            total = sum(valores) if valores else None
+            media = total / len(valores) if valores else None
+            if media is not None and "teto" in params and media > Decimal(params["teto"]):
+                continue
+            esperado.append({"id": editora, "total": float(total) if valores else None,
+                             "media": float(media.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)) if valores else None,
+                             "menor": float(min(valores)) if valores else None, "maior": float(max(valores)) if valores else None})
+        caminho = base + ("?" + urlencode(params) if params else "")
+        for porta in portas:
+            resposta = consultar(porta, caminho)
+            if resposta != (200, {"editoras": esperado}):
+                raise SystemExit(f"Porta {porta}, preços divergentes em {caminho}: {resposta!r}")
+    erro = {"errors": {"filtros": {"formato": "Filtros de preço inválidos"}}}
+    for consulta in ("editoras=1,,2", "editoras=0", "editoras%5B%5D=1", "teto=-1", "teto=abc"):
+        for porta in portas:
+            if consultar(porta, f"{base}?{consulta}") != (422, erro):
+                raise SystemExit(f"Porta {porta}, filtro de preços inválido aceito: {consulta}")
+    print("Relatório de preços igual em Go e CakePHP, com agregações, nulos, lista vazia e filtro de título literal.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--go", type=int, default=8090)
     parser.add_argument("--cake", type=int, default=8790)
     parser.add_argument("--livros", type=int, default=20000)
     parser.add_argument("--relatorios", action="store_true", help="Compara o relatório de livros por editora")
+    parser.add_argument("--precos", action="store_true", help="Compara as estatísticas de preço por editora")
     parser.add_argument("--escrita", action="store_true", help="Executa o CRUD cruzado em uma base fictícia de teste")
     args = parser.parse_args()
     if args.livros < 8:
@@ -108,6 +148,8 @@ if __name__ == "__main__":
     comparar((args.go, args.cake), args.livros)
     if args.relatorios:
         comparar_relatorio((args.go, args.cake), args.livros)
+    if args.precos:
+        comparar_precos((args.go, args.cake), args.livros)
     if args.escrita:
         from livraria_cadastro import conferir_cadastro
 
