@@ -1,0 +1,15 @@
+# [[.Name]]
+
+Aplicação gerada pelo `bake project` do Vereda.
+
+```sh
+go mod tidy
+go test ./...
+go run .                       # servidor em http://127.0.0.1:8080/
+go run ./[[.Commands]] hello      # comando de console
+go tool vereda bake command "report daily"
+```
+
+O `vereda-bake.json` guarda as preferências do gerador. Um arquivo em
+`bake/templates` com o nome de um template do framework, como
+`command/command.go.tmpl`, substitui só esse template.

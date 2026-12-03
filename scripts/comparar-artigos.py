@@ -469,6 +469,104 @@ def comparar_console(go_binary, cake_root, php, php_args, artigos):
     print("Go e CakePHP: console direto, encadeado, interativo, ajuda, completion e erros conferidos.")
 
 
+def comparar_bake_app(framework, cake_root, php, php_args, composer):
+    """Bake de aplicações: estrutura, comando, template local e regeneração.
+
+    Roda numa pasta temporária. O Go cria um módulo do zero; o CakePHP trabalha
+    numa cópia da aplicação de referência, com vendor, e cria um plugin."""
+    import os
+    import shutil
+    import tempfile
+
+    framework = Path(framework).resolve()
+    work = Path(tempfile.mkdtemp(prefix="vereda-bake-"))
+    env = {**os.environ, "GOPROXY": "off", "GOFLAGS": "-mod=mod", "GOWORK": "off"}
+
+    def run(name, command, cwd, stdin="", exit_code=0):
+        result = subprocess.run(command, cwd=cwd, input=stdin, capture_output=True, text=True,
+                                encoding="utf-8", timeout=300, env=env)
+        if result.returncode != exit_code:
+            raise SystemExit(f"{name} {command[1:]!r}: saída {result.returncode}, esperava {exit_code}\n"
+                             f"{result.stdout}\n{result.stderr}")
+        return result.stdout + result.stderr
+
+    # Go: pasta vazia -> módulo compilável e comando executável.
+    vereda = work / "vereda.exe"
+    run("Go", ["go", "build", "-o", str(vereda), "./cmd/vereda"], framework)
+    app = work / "minhaapp"
+    run("Go", [str(vereda), "bake", "project", str(app), "--module", "example.com/minhaapp",
+               "--replace", str(framework)], work)
+    run("Go", [str(vereda), "bake", "project", str(app), "--module", "example.com/outra"], work, exit_code=1)
+    for args in (["mod", "tidy"], ["vet", "./..."], ["test", "./..."]):
+        run("Go", ["go", *args], app)
+    if run("Go", ["go", "run", "./cmd/minhaapp", "hello"], app) != "hello: concluído.\n":
+        raise SystemExit("Go: o comando hello do projeto gerado divergiu")
+    run("Go", ["go", "tool", "vereda", "bake", "command", "report"], app)
+    if run("Go", ["go", "run", "./cmd/minhaapp", "report"], app) != "report: concluído.\n":
+        raise SystemExit("Go: o comando report gerado divergiu")
+    template = (framework / "bake/templates/command/command.go.tmpl").read_text(encoding="utf-8")
+    local = app / "bake/templates/command/command.go.tmpl"
+    local.parent.mkdir(parents=True)
+    local.write_text(template.replace('Summary: "Executa [[.Name]].",', 'Summary: "Relatório local.",'), encoding="utf-8")
+    run("Go", ["go", "tool", "vereda", "bake", "command", "weekly"], app)
+    commands = app / "cmd/minhaapp"
+    if ("Relatório local." not in (commands / "weekly.go").read_text(encoding="utf-8")
+            or "Relatório local." in (commands / "report.go").read_text(encoding="utf-8")
+            or "Relatório local." in (commands / "weekly_test.go").read_text(encoding="utf-8")):
+        raise SystemExit("Go: o template local alterou arquivos além do comando novo")
+    report = commands / "report.go"
+    edited = report.read_text(encoding="utf-8") + "// ajuste manual\n"
+    report.write_text(edited, encoding="utf-8")
+    for args in ([], ["--update"]):
+        run("Go", ["go", "tool", "vereda", "bake", "command", "report", *args], app)
+        if report.read_text(encoding="utf-8") != edited:
+            raise SystemExit(f"Go: bake command {args} sobrescreveu o arquivo editado")
+    run("Go", ["go", "tool", "vereda", "bake", "command", "report", "--force"], app)
+    if "ajuste manual" in report.read_text(encoding="utf-8"):
+        raise SystemExit("Go: --force manteve o arquivo editado")
+    run("Go", ["go", "test", "./..."], app)
+    print("Go: projeto, comando, template local e regeneração conferidos.")
+
+    # CakePHP: cópia da aplicação de referência com vendor próprio.
+    cake = work / "cake"
+    shutil.copytree(Path(cake_root), cake, ignore=shutil.ignore_patterns("tmp", "logs"))
+    for folder in ("logs", "tmp/cache/models", "tmp/cache/persistent", "tmp/cache/views", "tmp/sessions", "tmp/tests"):
+        (cake / folder).mkdir(parents=True, exist_ok=True)
+    bin_cake = [php, *php_args, "bin/cake.php"]
+    run("CakePHP", [*bin_cake, "bake", "plugin", "Relatorios", "--composer", composer], cake, stdin="y\n")
+    plugin_files = sorted((cake / "plugins/Relatorios").rglob("*.php"))
+    if not plugin_files or "'Relatorios'" not in (cake / "config/plugins.php").read_text(encoding="utf-8"):
+        raise SystemExit("CakePHP: bake plugin não criou nem registrou o plugin")
+    for file in plugin_files:
+        run("CakePHP", [php, *php_args, "-l", str(file)], cake)
+    run("CakePHP", [*bin_cake, "bake", "command", "Report"], cake)
+    run("CakePHP", [*bin_cake, "report"], cake)
+    source = cake / "vendor/cakephp/bake/templates/bake/Command/command.twig"
+    override = cake / "templates/plugin/Bake/Command/command.twig"
+    override.parent.mkdir(parents=True)
+    override.write_text(source.read_text(encoding="utf-8").replace("Command description here.", "Relatório local."),
+                        encoding="utf-8")
+    run("CakePHP", [*bin_cake, "bake", "command", "Weekly"], cake)
+    php_commands = cake / "src/Command"
+    if ("Relatório local." not in (php_commands / "WeeklyCommand.php").read_text(encoding="utf-8")
+            or "Relatório local." in (php_commands / "ReportCommand.php").read_text(encoding="utf-8")
+            or "Relatório local." in (cake / "tests/TestCase/Command/WeeklyCommandTest.php").read_text(encoding="utf-8")):
+        raise SystemExit("CakePHP: o template local alterou arquivos além do comando novo")
+    report = php_commands / "ReportCommand.php"
+    edited = report.read_text(encoding="utf-8") + "// ajuste manual\n"
+    report.write_text(edited, encoding="utf-8")
+    run("CakePHP", [*bin_cake, "bake", "command", "Report"], cake, stdin="n\nn\n")
+    if report.read_text(encoding="utf-8") != edited:
+        raise SystemExit("CakePHP: a resposta n sobrescreveu o arquivo editado")
+    run("CakePHP", [*bin_cake, "bake", "command", "Report", "--force"], cake)
+    if "ajuste manual" in report.read_text(encoding="utf-8"):
+        raise SystemExit("CakePHP: --force manteve o arquivo editado")
+    run("CakePHP", [*bin_cake, "report"], cake)
+    print("CakePHP: plugin, comando, template local e regeneração conferidos.")
+    shutil.rmtree(work, ignore_errors=True)
+    print("Go e CakePHP: estrutura gerada, comando executável, template local e preservação de edições conferidos.")
+
+
 def comparar_jornal(portas):
     paths = [
         ("/journal/sobre", "display", "Sobre o jornal", '"jornal-sobre-v1"'),
@@ -2022,6 +2120,8 @@ parser.add_argument("--console-go", help="Executável do console Go compilado")
 parser.add_argument("--console-cake", help="Pasta da aplicação de referência CakePHP")
 parser.add_argument("--console-php", default="php", help="Executável PHP para o console CakePHP")
 parser.add_argument("--console-php-arg", action="append", default=[], help="Argumento adicional do PHP, antes do script")
+parser.add_argument("--composer", default="composer", help="Composer usado pelo bake plugin do CakePHP")
+parser.add_argument("--bake-app", action="store_true", help="Compara bake de projeto, comando, template local e regeneração (sem HTTP)")
 parser.add_argument("--rotulo-plugin", default="Catálogo do CMS", help="Rótulo esperado no plugin do catálogo")
 parser.add_argument("--politicas-http", action="store_true", help="Compara upload, revogação de sessão, CORS e cotas")
 parser.add_argument("--diagnosticos-http", action="store_true", help="Compara cabeçalhos, HTTPS e renderização dos erros")
@@ -2053,6 +2153,14 @@ if not args.vazia:
         (30, "Notas de campo", 7, "lia@example.org"),
     ]:
         esperado.append({"id": artigo, "title": titulo, "user_id": autor, "user": {"id": autor, "email": email}})
+
+if args.bake_app:
+    if not args.console_cake:
+        parser.error("--bake-app exige --console-cake")
+    comparar_bake_app(Path(__file__).resolve().parent.parent, args.console_cake, args.console_php,
+                      args.console_php_arg, args.composer)
+    if not args.console:
+        raise SystemExit(0)
 
 if args.console:
     if not args.console_go or not args.console_cake:

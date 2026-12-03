@@ -1,0 +1,12 @@
+module [[.Module]]
+
+go 1.25.0
+
+// O gerador fica disponível como "go tool vereda", como o bin/cake bake.
+tool github.com/gabrielsouto/vereda/cmd/vereda
+[[- if .Replace]]
+
+require github.com/gabrielsouto/vereda v0.0.0
+
+replace github.com/gabrielsouto/vereda => [[.ReplacePath]]
+[[- end]]

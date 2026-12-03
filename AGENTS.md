@@ -32,6 +32,7 @@ go -C examples/livraria vet ./... ; go -C examples/livraria test ./...
 .\scripts\mysql-local.ps1                              # MySQL 8.4 no Docker (porta 13306)
 python scripts/comparar-artigos.py --detalhe --html      # comparação somente de leitura
 go -C examples/cms run ./cmd/bake all <tabela>        # gerador estilo Bake
+go run ./cmd/vereda bake project <pasta> --module <m>  # nova aplicação
 ```
 
 O README descreve como subir o CMS Go e o CakePHP de referência (em

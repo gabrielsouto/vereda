@@ -45,7 +45,7 @@ O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-e
 | `Cake\Lock` | Transações e bloqueios são aplicados a operações específicas da livraria. | Locks nomeados com expiração, aquisição, liberação e backend compartilhado. |
 | `Cake\Log` | Logs de inicialização via `log` na aplicação. | Logs estruturados, canais, níveis, integração com request/SQL e destinos configuráveis. |
 | `Cake\Mailer` | SMTP e composição de mensagens podem ser construídos com bibliotecas Go. | Mensagens multipart, templates, anexos, transportes e testes de envio. |
-| `Cake\Console` | [Registro de comandos e subcomandos, argumentos, opções, ajuda, completion, perguntas e encadeamento](#console-e-comandos-do-catálogo) com IO injetável e códigos de saída. | O Bake ainda usa `flag`; a migração para `console` acompanha o Bake de aplicações. |
+| `Cake\Console` | [Registro de comandos e subcomandos, argumentos, opções, ajuda, completion, perguntas e encadeamento](#console-e-comandos-do-catálogo) com IO injetável e códigos de saída. O Bake usa o mesmo pacote. | |
 | `Cake\Command` | Bake e seed entram como comandos nas aplicações. | Inspeção de rotas, administração de cache e manutenção como schema cache, i18n e scaffolding de comandos. |
 | `Cake\TestSuite` | [Helpers HTTP, fixtures transacionais, captura de eventos, logs e e-mails](#suíte-de-integração-reutilizável), [comparação HTTP](../scripts/comparar-artigos.py) e testes de console com `Program.Execute` sobre buffers. | |
 
@@ -55,7 +55,7 @@ O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-e
 | --- | --- |
 | Authentication | [Login e sessão](../web/auth.go), identificadores tipados e [composição de estratégias](#sessão-basic-e-escopo-de-autoria). O CMS combina sessão e HTTP Basic na API de acesso. |
 | Authorization | [Política tipada de autoria](../examples/cms/policy/article.go) para decidir o acesso ao artigo e restringir a consulta antes de executá-la. |
-| Bake | [Gera CRUD e associações](../bake/generate.go). Gerar estrutura de aplicação, comandos, configurações por projeto e opções adicionais de scaffolding são casos futuros. |
+| Bake | [Gera CRUD e associações](../bake/generate.go), [estrutura de aplicação e comandos de console](#bake-de-aplicações-e-comandos), com `vereda-bake.json` por projeto, templates locais e regeneração que preserva edições. |
 | Chronos | `time` e [`calendar`](../calendar/calendar.go) cobrem fusos, início da semana e recorrência mensal com relógio injetável. O CakePHP da referência fixa `cakephp/chronos` 3.5.2. |
 | Debug Kit | Diagnóstico hoje por testes, logs e coleta do benchmark. Uma inspeção local de requests, consultas, cache e tempos está em aberto. |
 | Elasticsearch | Integração de pesquisa, mapeamento de documentos e atualização de índices estão em aberto. |
@@ -147,7 +147,7 @@ O exemplo de notas cria uma tabela com título único e adiciona uma descrição
 ```powershell
 go -C examples/cms run ./cmd/migrate up -sqlite notas.sqlite
 go -C examples/cms run ./cmd/migrate status -sqlite notas.sqlite
-go -C examples/cms run ./cmd/bake all notes -sqlite notas.sqlite
+go -C examples/cms run ./cmd/bake all notes --sqlite notas.sqlite
 go -C examples/cms run ./cmd/migrate down -sqlite notas.sqlite
 go -C examples/cms run ./cmd/migrate down -sqlite notas.sqlite
 ```
@@ -916,3 +916,36 @@ go -C examples/cms run ./cmd/cms completion catalog list --format ""
 `scripts/validar-cms.ps1` cria uma base fictícia em cada banco, sincroniza a referência na cópia de laboratório do CakePHP, compila o CMS e roda o comparador. Com `-Console`, o comparador executa os dois binários de linha de comando com os mesmos argumentos e a mesma entrada. Com `-Comparar`, inicia os servidores HTTP em portas livres e repassa os sinalizadores ao comparador.
 
 `comparar-artigos.py --console` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9, `vereda_teste_957fef81563e`) e no MySQL 8.4.13 (`vereda_teste_3edf9f935f63`). Para os três autores, conferiu a listagem direta em JSON e texto, a mesma listagem encadeada, a pergunta interativa, a ajuda, os candidatos de completion, três entradas inválidas com diagnóstico e a entrada vazia. A regressão `--plugin-catalogo --catalogo --html --detalhe` passou no SQL Server (`vereda_teste_b6c2a054da53`) depois do ajuste no plugin. Os testes Go cobrem registro inválido e duplicado, cópia defensiva das declarações, `--` literal, contexto cancelado e falha da action. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Pacote console](../console) · [Testes](../console/console_test.go) · [Teste do comando do CMS](../examples/cms/cmd/cms/main_test.go)
+
+## Bake de aplicações e comandos
+
+`vereda bake project` transforma uma pasta vazia em um módulo Go com servidor HTTP, rota e teste, configuração em camadas, o executável de console em `cmd/<nome>` com o comando `hello` e o `vereda-bake.json`. O `go.mod` declara o gerador com a diretiva `tool`, então dentro do projeto ele roda como `go tool vereda`, no papel do `bin/cake bake`. É o equivalente do `composer create-project cakephp/app` seguido do Bake.
+
+```powershell
+go run ./cmd/vereda bake project ..\minhaapp --module example.com/minhaapp --replace .
+cd ..\minhaapp
+go mod tidy
+go run ./cmd/minhaapp hello
+go tool vereda bake command "report daily"
+go run ./cmd/minhaapp report daily
+```
+
+`bake command` gera o comando e o teste com IO em memória. Cada arquivo de comando se acrescenta à lista `commands` num `init`, e o `main` do console registra a lista, como o `CommandCollection` descobre as classes em `src/Command`. Um nome com espaço vira subcomando.
+
+O `vereda-bake.json` guarda a pasta dos comandos, a pasta de templates locais e a política para arquivos existentes. Um arquivo em `bake/templates` com o nome de um template embutido, como `command/command.go.tmpl`, substitui só esse template. No CakePHP, o mesmo papel cabe a `templates/plugin/Bake`. Os demais arquivos continuam vindo do framework.
+
+| Política | Arquivo existente | No CakePHP |
+| --- | --- | --- |
+| `skip` (padrão) | Fica como está e aparece como `mantido` | Resposta `n`, padrão sem terminal interativo |
+| `update` (`--update`) | Regravado só se o hash coincidir com o da última geração, em `.bake/manifest.json`; editado aparece como `editado` | — |
+| `force` (`--force`) | Sobrescrito | `--force` ou resposta `a` |
+
+Caminhos fora da raiz são recusados antes de gravar. O `bake all` do CMS passou a usar o pacote `console` e as mesmas políticas, com `--dir`, `--force`, `--update` e `--sqlite`. Gerado a partir do SQLite, do SQL Server 2025 e do MySQL 8.4.13, o `bake all tags` produziu os mesmos nove arquivos e o mesmo manifesto.
+
+A referência usa Bake 3.8.1 numa cópia da aplicação CakePHP 5.4.5 com vendor próprio. Lá, `bake plugin Relatorios` cria e registra a estrutura do plugin e roda o `dump-autoload`. `bake command Report` gera o comando e o teste, `bin/cake report` executa e um `command.twig` local altera só o comando novo. Para a resposta `n` o arquivo editado é preservado; com `--force`, ele é sobrescrito. [Bake no CakePHP](https://book.cakephp.org/bake/3/en/index.html) · [Templates do Bake](https://book.cakephp.org/bake/3/en/development.html)
+
+```powershell
+.\scriptsalidar-cms.ps1 -BakeApp -Bancos sqlserver
+```
+
+`comparar-artigos.py --bake-app` passou com CakePHP 5.4.5. Em Go, conferiu a pasta ocupada recusada, `go mod tidy`, `go vet` e `go test` no módulo gerado, `hello`, `report`, template local restrito ao comando novo, edição preservada sem opção e com `--update` e sobrescrita com `--force`. No CakePHP, conferiu `php -l` nos arquivos do plugin, o registro em `config/plugins.php`, o comando executável, o template local e as respostas `n` e `--force`. O teste Go `TestProjetoComandoTemplateLocalERegeneracao` repete o fluxo e verifica também a regravação, com `--update`, do teste que não foi editado. A comparação não depende do banco. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Gerador de projeto](../bake/project.go) · [Gravação e manifesto](../bake/write.go) · [Comandos do bake](../bake/cli.go) · [Testes](../bake/project_test.go)

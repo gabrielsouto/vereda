@@ -15,6 +15,10 @@ param(
     [string[]] $Comparar = @(),
     # Roda tambem a comparacao de console (sem servidores HTTP).
     [switch] $Console,
+    # Compara o bake de projeto e comando, no primeiro banco (sem HTTP).
+    [switch] $BakeApp,
+    # Composer usado pelo bake plugin do CakePHP.
+    [string] $Composer = 'D:/php/php8510/composer.phar',
     # Copia do esqueleto CakePHP 5.4.5 com vendor instalado.
     [string] $Cake = '',
     # Variaveis de ambiente extras para os dois servidores, por banco.
@@ -75,6 +79,11 @@ foreach ($banco in $Bancos) {
         foreach ($item in $Ambiente[$banco].GetEnumerator()) { Set-Item "Env:$($item.Key)" $item.Value }
     }
 
+    if ($BakeApp -and $banco -eq $Bancos[0]) {
+        $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
+        python -u scripts/comparar-artigos.py --bake-app --console-cake $Cake --console-php $Php --composer $Composer @phpArgs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
     if ($Console) {
         $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
         python -u scripts/comparar-artigos.py --console --console-go $consoleGo --console-cake $Cake --console-php $Php @phpArgs

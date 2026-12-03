@@ -143,7 +143,7 @@ go -C examples/cms build -o $bake ./cmd/bake
 $env:CMS_SQLSERVER_DSN = $env:LIVRARIA_SQLSERVER_DSN
 foreach ($tabela in 'editora', 'autor', 'livro', 'autor_livro', 'funcionario',
     'habilitacao', 'cliente', 'pedido', 'item_pedido', 'nota_item', 'devolucao') {
-    & $bake all $tabela -dir $destino
+    & $bake all $tabela --dir $destino
 }
 $env:CMS_HTTP_ADDR = '127.0.0.1:8088'
 go -C $destino run .

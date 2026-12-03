@@ -1,18 +1,11 @@
 package bake
 
 import (
-	"bytes"
-	"embed"
 	"fmt"
-	"go/format"
 	"path"
 	"strconv"
 	"strings"
-	"text/template"
 )
-
-//go:embed templates/*.tmpl
-var templates embed.FS
 
 // Field é uma coluna com os nomes que o código gerado usa.
 type Field struct {
@@ -259,10 +252,13 @@ type File struct {
 	Content []byte
 }
 
+// Generate produz os arquivos de uma tabela com os templates embutidos.
+func Generate(module string, t Table) ([]File, error) { return Templates{}.Generate(module, t) }
+
 // Generate produz os arquivos de uma tabela, como o bake all do Cake:
 // entidade, Table, controller, rotas e os templates index, view, add e edit.
 // module é o caminho do módulo da aplicação (github.com/gabrielsouto/vereda/examples/cms).
-func Generate(module string, t Table) ([]File, error) {
+func (templates Templates) Generate(module string, t Table) ([]File, error) {
 	if !hasID(t.Columns) {
 		return nil, fmt.Errorf("bake: %s precisa de uma chave primária inteira id na primeira coluna", t.Name)
 	}
@@ -273,18 +269,11 @@ func Generate(module string, t Table) ([]File, error) {
 	single := Singular(t.Name)
 	var files []File
 	add := func(tmpl, out string, d data) error {
-		content, err := render(tmpl, d)
+		file, err := templates.file(tmpl, out, d)
 		if err != nil {
 			return err
 		}
-		if strings.HasSuffix(out, ".go") {
-			formatted, err := format.Source(content)
-			if err != nil {
-				return fmt.Errorf("bake: %s: %w\n%s", out, err, content)
-			}
-			content = formatted
-		}
-		files = append(files, File{Path: out, Content: content})
+		files = append(files, file)
 		return nil
 	}
 	steps := []struct{ tmpl, out string }{
@@ -311,24 +300,4 @@ func Generate(module string, t Table) ([]File, error) {
 		return nil, err
 	}
 	return files, nil
-}
-
-func render(name string, d data) ([]byte, error) {
-	t, err := template.New(name).Delims("[[", "]]").Funcs(template.FuncMap{
-		"title": func(s string) string {
-			words := strings.Fields(s)
-			for i, w := range words {
-				words[i] = strings.ToUpper(w[:1]) + w[1:]
-			}
-			return strings.Join(words, " ")
-		},
-	}).ParseFS(templates, "templates/"+name)
-	if err != nil {
-		return nil, err
-	}
-	var buf bytes.Buffer
-	if err := t.Execute(&buf, d); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }

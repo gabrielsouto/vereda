@@ -385,11 +385,14 @@ O gerador escreve rótulos, ações, paginação, mensagens Flash e erros de val
 O `bake all` do Vereda lê o esquema de uma tabela e gera o CRUD completo, como o `bin/cake bake all` do Cake:
 
 ```powershell
-go -C examples/cms run ./cmd/bake all tags          # esquema do SQLite da demonstração
-go -C examples/cms run ./cmd/bake all tags -force   # sobrescreve arquivos existentes
+go -C examples/cms run ./cmd/bake all tags            # esquema do SQLite da demonstração
+go -C examples/cms run ./cmd/bake all tags --update   # regrava só os arquivos que ninguém editou
+go -C examples/cms run ./cmd/bake all tags --force    # sobrescreve arquivos existentes
 ```
 
-Com `CMS_SQLSERVER_DSN` definido, o esquema vem do SQL Server. Os dois bancos geraram arquivos idênticos para `tags`.
+Sem opção, arquivos existentes ficam como estão, como a resposta padrão `n` do Bake. O gerador guarda em `.bake/manifest.json` o hash do que gravou; `--update` compara com esse hash e só regrava o que continua igual ao gerado. Para criar uma aplicação nova ou um comando de console, veja [Bake de aplicações e comandos](docs/paridade-cakephp.md#bake-de-aplicações-e-comandos).
+
+Com `CMS_SQLSERVER_DSN` ou `CMS_MYSQL_DSN` definido, o esquema vem do SQL Server ou do MySQL. Os três bancos geraram arquivos idênticos para `tags`.
 
 | Arquivo gerado | Papel | No Cake |
 | --- | --- | --- |
