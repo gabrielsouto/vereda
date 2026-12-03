@@ -1,6 +1,7 @@
 """Compara o contrato JSON das duas aplicações da livraria."""
 
 import argparse
+from collections import Counter
 import http.client
 import json
 
@@ -76,16 +77,37 @@ def comparar(portas, n):
         print(f"{caminho}: Go e CakePHP devolveram HTTP {status} e o mesmo JSON.")
 
 
+def comparar_relatorio(portas, livros):
+    base = "/relatorios/livros-por-editora"
+    for ano in (None, 2002, 2025, 1900):
+        caminho = base if ano is None else f"{base}?ano={ano}"
+        contagem = Counter(1 + (i - 1) % 20 for i in range(1, livros + 1) if ano is None or 2000 + i % 26 == ano)
+        editoras = [{"id": i, "nome": f"Editora {i:02d}", "total_livros": contagem[i]} for i in range(1, 21)]
+        for porta in portas:
+            status, corpo = consultar(porta, caminho)
+            if status != 200 or corpo != {"editoras": editoras}:
+                raise SystemExit(f"Porta {porta}, relatório divergente em {caminho}: {status}, {corpo!r}")
+    erro = {"errors": {"ano": {"formato": "Informe um ano de quatro dígitos"}}}
+    for consulta in ("ano=", "ano=0000", "ano=202x", "ano%5B%5D=2020"):
+        for porta in portas:
+            if consultar(porta, f"{base}?{consulta}") != (422, erro):
+                raise SystemExit(f"Porta {porta}, ano inválido aceito: {consulta}")
+    print("Relatório por editora igual em Go e CakePHP, com filtro, totais zero e erros de ano.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--go", type=int, default=8090)
     parser.add_argument("--cake", type=int, default=8790)
     parser.add_argument("--livros", type=int, default=20000)
+    parser.add_argument("--relatorios", action="store_true", help="Compara o relatório de livros por editora")
     parser.add_argument("--escrita", action="store_true", help="Executa o CRUD cruzado em uma base fictícia de teste")
     args = parser.parse_args()
     if args.livros < 8:
         parser.error("a comparação da segunda página exige ao menos oito livros")
     comparar((args.go, args.cake), args.livros)
+    if args.relatorios:
+        comparar_relatorio((args.go, args.cake), args.livros)
     if args.escrita:
         from livraria_cadastro import conferir_cadastro
 

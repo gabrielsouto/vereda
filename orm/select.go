@@ -1,0 +1,223 @@
+package orm
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// Expr representa uma coluna, um valor ou uma expressão de seleção.
+type Expr struct {
+	write func(*selectSQL) string
+}
+
+// Predicate representa uma condição em WHERE, JOIN ou HAVING.
+type Predicate struct {
+	Expr
+}
+
+// Col identifica uma coluna, com qualificador opcional. Valores recebidos da
+// requisição devem usar Value para chegar ao banco como parâmetros.
+func Col(name string) Expr {
+	return Expr{write: func(b *selectSQL) string { return b.identifier(name, true) }}
+}
+
+func Value(value any) Expr {
+	return Expr{write: func(b *selectSQL) string {
+		name := fmt.Sprintf("qb%d", len(b.args))
+		b.args = append(b.args, sql.Named(name, value))
+		return "@" + name
+	}}
+}
+
+func Count(column Expr) Expr {
+	return Expr{write: func(b *selectSQL) string { return "COUNT(" + b.expr(column) + ")" }}
+}
+
+// As dá um nome a uma expressão na projeção do SELECT.
+func (expr Expr) As(alias string) Expr {
+	return Expr{write: func(b *selectSQL) string { return b.expr(expr) + " AS " + b.identifier(alias, false) }}
+}
+
+func Eq(left, right Expr) Predicate {
+	return Predicate{Expr{write: func(b *selectSQL) string { return b.expr(left) + " = " + b.expr(right) }}}
+}
+
+func And(predicates ...Predicate) Predicate { return group(" AND ", predicates) }
+func Or(predicates ...Predicate) Predicate  { return group(" OR ", predicates) }
+
+func group(operator string, predicates []Predicate) Predicate {
+	conditions := slices.Clone(predicates)
+	return Predicate{Expr{write: func(b *selectSQL) string {
+		if len(conditions) == 0 {
+			b.fail("grupo de condições vazio")
+		}
+		return "(" + b.predicates(conditions, operator) + ")"
+	}}}
+}
+
+type selectJoin struct {
+	kind, table string
+	on          Predicate
+}
+
+type sortTerm struct {
+	expr Expr
+	desc bool
+}
+
+// SelectQuery monta uma projeção tipada. Cada método devolve uma consulta que
+// pode ser modificada sem interferir na consulta de origem.
+type SelectQuery[T any] struct {
+	db      Queryer
+	table   string
+	targets func(*T) []any
+	fields  []Expr
+	joins   []selectJoin
+	where   []Predicate
+	group   []Expr
+	having  []Predicate
+	order   []sortTerm
+}
+
+// Select inicia uma consulta. targets informa os destinos de Scan na mesma
+// ordem dos campos. Para uma entidade com associações, use Table.Find e Contain.
+func Select[T any](db Queryer, table string, targets func(*T) []any, fields ...Expr) SelectQuery[T] {
+	return SelectQuery[T]{db: db, table: table, targets: targets, fields: slices.Clone(fields)}
+}
+
+func (q SelectQuery[T]) InnerJoin(table string, on Predicate) SelectQuery[T] {
+	q.joins = append(slices.Clone(q.joins), selectJoin{kind: "INNER", table: table, on: on})
+	return q
+}
+
+func (q SelectQuery[T]) LeftJoin(table string, on Predicate) SelectQuery[T] {
+	q.joins = append(slices.Clone(q.joins), selectJoin{kind: "LEFT", table: table, on: on})
+	return q
+}
+
+func (q SelectQuery[T]) Where(predicates ...Predicate) SelectQuery[T] {
+	q.where = append(slices.Clone(q.where), predicates...)
+	return q
+}
+
+func (q SelectQuery[T]) GroupBy(fields ...Expr) SelectQuery[T] {
+	q.group = append(slices.Clone(q.group), fields...)
+	return q
+}
+
+func (q SelectQuery[T]) Having(predicates ...Predicate) SelectQuery[T] {
+	q.having = append(slices.Clone(q.having), predicates...)
+	return q
+}
+
+func (q SelectQuery[T]) OrderBy(field Expr, descending bool) SelectQuery[T] {
+	q.order = append(slices.Clone(q.order), sortTerm{expr: field, desc: descending})
+	return q
+}
+
+// Build devolve o SQL e os parâmetros. No MySQL, use a conexão Positional.
+func (q SelectQuery[T]) Build() (string, []any, error) {
+	b := selectSQL{}
+	if len(q.fields) == 0 {
+		return "", nil, fmt.Errorf("orm: SELECT sem campos")
+	}
+	var statement strings.Builder
+	statement.WriteString("SELECT " + b.expressions(q.fields) + " FROM " + b.identifier(q.table, true))
+	for _, join := range q.joins {
+		statement.WriteString(" " + join.kind + " JOIN " + b.identifier(join.table, true) + " ON " + b.expr(join.on.Expr))
+	}
+	if len(q.where) > 0 {
+		statement.WriteString(" WHERE " + b.predicates(q.where, " AND "))
+	}
+	if len(q.group) > 0 {
+		statement.WriteString(" GROUP BY " + b.expressions(q.group))
+	}
+	if len(q.having) > 0 {
+		statement.WriteString(" HAVING " + b.predicates(q.having, " AND "))
+	}
+	if len(q.order) > 0 {
+		terms := make([]string, 0, len(q.order))
+		for _, order := range q.order {
+			direction := " ASC"
+			if order.desc {
+				direction = " DESC"
+			}
+			terms = append(terms, b.expr(order.expr)+direction)
+		}
+		statement.WriteString(" ORDER BY " + strings.Join(terms, ", "))
+	}
+	if b.err != nil {
+		return "", nil, b.err
+	}
+	return statement.String(), b.args, nil
+}
+
+func (q SelectQuery[T]) All(ctx context.Context) ([]T, error) {
+	statement, args, err := q.Build()
+	if err != nil {
+		return nil, err
+	}
+	if q.db == nil || q.targets == nil {
+		return nil, fmt.Errorf("orm: SELECT exige conexão e destinos de leitura")
+	}
+	rows, err := q.db.QueryContext(ctx, statement, args...)
+	if err != nil {
+		return nil, err
+	}
+	return scanList(rows, func(rows *sql.Rows, item *T) error {
+		return rows.Scan(q.targets(item)...)
+	})
+}
+
+type selectSQL struct {
+	args []any
+	err  error
+}
+
+func (b *selectSQL) fail(message string) {
+	if b.err == nil {
+		b.err = fmt.Errorf("orm: %s", message)
+	}
+}
+
+func (b *selectSQL) identifier(name string, qualified bool) string {
+	parts := strings.Split(name, ".")
+	if !qualified && len(parts) != 1 {
+		b.fail(fmt.Sprintf("alias inválido %q", name))
+		return ""
+	}
+	for _, part := range parts {
+		if !identifier.MatchString(part) {
+			b.fail(fmt.Sprintf("identificador inválido %q", name))
+			return ""
+		}
+	}
+	return name
+}
+
+func (b *selectSQL) expr(e Expr) string {
+	if e.write == nil {
+		b.fail("expressão vazia")
+		return ""
+	}
+	return e.write(b)
+}
+
+func (b *selectSQL) expressions(fields []Expr) string {
+	items := make([]string, 0, len(fields))
+	for _, field := range fields {
+		items = append(items, b.expr(field))
+	}
+	return strings.Join(items, ", ")
+}
+
+func (b *selectSQL) predicates(predicates []Predicate, separator string) string {
+	items := make([]string, 0, len(predicates))
+	for _, predicate := range predicates {
+		items = append(items, b.expr(predicate.Expr))
+	}
+	return strings.Join(items, separator)
+}

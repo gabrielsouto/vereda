@@ -404,24 +404,31 @@ func (q Query[T]) list(ctx context.Context, statement string, args ...any) ([]T,
 	if err != nil {
 		return nil, err
 	}
+	items, err := scanList(rows, q.scan)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range q.many {
+		if err := l.load(ctx, q.table.DB, items); err != nil {
+			return nil, err
+		}
+	}
+	return items, nil
+}
+
+func scanList[T any](rows *sql.Rows, scan func(*sql.Rows, *T) error) ([]T, error) {
 	defer rows.Close()
 
 	items := make([]T, 0)
 	for rows.Next() {
 		var item T
-		if err := q.scan(rows, &item); err != nil {
+		if err := scan(rows, &item); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-	rows.Close() // libera a conexão antes das consultas das associações
-	for _, l := range q.many {
-		if err := l.load(ctx, q.table.DB, items); err != nil {
-			return nil, err
-		}
 	}
 	return items, nil
 }

@@ -17,6 +17,7 @@ Sem configuração de banco, a aplicação abre um SQLite em memória com 40 liv
 curl.exe 'http://127.0.0.1:8090/livros?page=1&limit=4'
 curl.exe 'http://127.0.0.1:8090/funcionarios'
 curl.exe 'http://127.0.0.1:8090/pedidos/1'
+curl.exe 'http://127.0.0.1:8090/relatorios/livros-por-editora?ano=2002'
 ```
 
 ## Validar Go e CakePHP nos dois bancos
@@ -27,7 +28,7 @@ Execute o comando na raiz do repositório com Docker Desktop em execução, Go, 
 .\scripts\validar-livraria.ps1
 ```
 
-O script cria uma base fictícia com 40 livros em cada motor do laboratório, sobe Go e CakePHP em portas locais temporárias e compara listagens, CRUD e relacionamentos. Os contêineres das aplicações são removidos ao final. As bases ficam no laboratório para inspeção. Para rodar só no SQL Server, use `-Motor sqlserver`. Para alterar a quantidade de livros, use `-Livros`.
+O script cria uma base fictícia com 40 livros em cada motor do laboratório, sobe Go e CakePHP em portas locais temporárias e compara listagens, relatório por editora, CRUD e relacionamentos. Os contêineres das aplicações são removidos ao final. As bases ficam no laboratório para inspeção. Para rodar só no SQL Server, use `-Motor sqlserver`. Para alterar a quantidade de livros, use `-Livros`.
 
 ## Consultar o mesmo banco em Go e CakePHP
 
@@ -46,7 +47,7 @@ docker build -f reference/livraria/Dockerfile -t vereda-livraria-cake:cadastro .
 $env:LIVRARIA_SQLSERVER_DSN = $env:LIVRARIA_SQLSERVER_DSN.Replace('127.0.0.1:11433', 'sqlserver:1433')
 docker run -d --rm --name vereda-cadastro-go --network vereda_default -p 127.0.0.1:8091:8080 -e LIVRARIA_SQLSERVER_DSN -e LIVRARIA_ESCRITA vereda-livraria-go:cadastro
 docker run -d --rm --name vereda-cadastro-cake --network vereda_default -p 127.0.0.1:8791:8080 -e LIVRARIA_SQLSERVER_DSN -e LIVRARIA_ESCRITA vereda-livraria-cake:cadastro
-python scripts/comparar-livraria.py --go 8091 --cake 8791 --escrita
+python scripts/comparar-livraria.py --go 8091 --cake 8791 --relatorios --escrita
 ```
 
 Para MySQL, use `.\scripts\livraria-local.ps1 -Motor mysql -Escrita`. Nos comandos em contêineres, troque `127.0.0.1:13306` por `mysql:3306` em `LIVRARIA_MYSQL_DSN` (Go) e `LIVRARIA_MYSQL_URL` (CakePHP) e passe a variável correspondente com `-e`. Para usar uma amostra menor, passe `-Livros 40` na preparação e `--livros 40` no comparador.

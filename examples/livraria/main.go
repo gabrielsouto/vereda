@@ -23,10 +23,12 @@ func routes(db orm.Queryer, dialect orm.Dialect, escrita bool) http.Handler {
 	livros := controller.LivrosController{Livros: table.NewLivros(db, dialect)}
 	funcionarios := controller.FuncionariosController{Funcionarios: table.NewFuncionarios(db)}
 	pedidos := controller.PedidosController{Pedidos: table.NewPedidos(db)}
+	relatorios := controller.RelatoriosController{Editoras: table.EditorasTable{DB: db}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /livros", web.JSON(web.Query(livros.Index)))
 	mux.HandleFunc("GET /funcionarios", web.JSON(web.Query(funcionarios.Index)))
 	mux.HandleFunc("GET /pedidos/{id}", web.JSON(web.Param("id", pedidos.View)))
+	mux.HandleFunc("GET /relatorios/livros-por-editora", web.JSON(web.Query(relatorios.LivrosPorEditora)))
 	cadastro.Register(mux, db, dialect, escrita)
 	return mux
 }
