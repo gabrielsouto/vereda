@@ -134,6 +134,14 @@ func (b BelongsToMany[T, R]) Link(ctx context.Context, db Queryer, id int64, tar
 	return nil
 }
 
+// TxQueryer é implementada por adaptadores de conexão, como Positional e
+// LogQueries: a transação devolvida continua passando pelo adaptador. Um tx
+// nil indica que a conexão não abre transações.
+type TxQueryer interface {
+	Queryer
+	BeginQueryer(context.Context) (Queryer, *sql.Tx, error)
+}
+
 // txBeginner é implementada por *sql.DB.
 type txBeginner interface {
 	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
@@ -150,8 +158,8 @@ func transact(ctx context.Context, db Queryer, requireCommit bool, fn func(Query
 	var tx *sql.Tx
 	var err error
 	switch d := db.(type) {
-	case positional:
-		q, tx, err = d.begin(ctx)
+	case TxQueryer:
+		q, tx, err = d.BeginQueryer(ctx)
 	case txBeginner:
 		tx, err = d.BeginTx(ctx, nil)
 		q = tx

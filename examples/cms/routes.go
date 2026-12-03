@@ -199,7 +199,7 @@ func buildRoutes(db orm.Queryer, dialect orm.Dialect, diagnostics bool, logger *
 	registerHTTPPolicies(public, authn)
 	registerArticleAccess(public, authn, users, articles.Articles)
 	if diagnostics {
-		registerDiagnostics(public, views)
+		registerDiagnostics(public, views, logger, articles.Articles)
 	}
 	public.Handle("/", csrf.Middleware(authn.Middleware(mux)))
 	errors := web.ErrorHandler{Views: views, Logger: logger}

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+use App\Log\Engine\CorrelatedFileLog;
 use Cake\Cache\Engine\ArrayEngine;
 use Cake\Cache\Engine\FileEngine;
 use Cake\Database\Driver\Mysql;
@@ -49,7 +50,28 @@ if ($mysql) {
 $cacheDir = getenv('CMS_CACHE_DIR');
 $cacheSeconds = preg_match('/\A([1-9][0-9]*)s\z/', (string)getenv('CMS_CACHE_DURATION'), $match) ? (int)$match[1] : 3600;
 
-return [
+// Com CMS_LOG_DIR, os destinos espelham os do Go: debug e error sem escopo,
+// queries, request e audit por escopo, todos com request_id e credenciais
+// mascaradas.
+$logDir = getenv('CMS_LOG_DIR');
+$log = [];
+if ($logDir) {
+    $file = static fn(string $name, array $options): array => $options + [
+        'className' => CorrelatedFileLog::class,
+        'path' => rtrim($logDir, '/' . DS) . DS,
+        'file' => $name,
+        'url' => null,
+    ];
+    $log = ['Log' => [
+        'debug' => $file('debug', ['levels' => ['notice', 'info', 'debug'], 'scopes' => null]),
+        'error' => $file('error', ['levels' => ['warning', 'error', 'critical', 'alert', 'emergency'], 'scopes' => null]),
+        'queries' => $file('queries', ['scopes' => ['cake.database.queries']]),
+        'request' => $file('request', ['scopes' => ['request']]),
+        'audit' => $file('audit', ['scopes' => ['audit']]),
+    ]];
+}
+
+return $log + [
     'debug' => false,
     'Security' => ['salt' => getenv('SECURITY_SALT')],
     'Datasources' => ['default' => $datasource],

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"runtime/debug"
 
+	"github.com/gabrielsouto/vereda/logging"
 	"github.com/gabrielsouto/vereda/view"
 )
 
@@ -79,7 +80,14 @@ func (h ErrorHandler) Middleware(next http.Handler) http.Handler {
 		h.Logger = slog.Default()
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		state := &errorResponseWriter{ResponseWriter: w, request: r, id: rand.Text(), logger: h.Logger}
+		// Com logging.Requests à frente, o erro usa o mesmo identificador da
+		// linha da requisição e das consultas.
+		id := logging.RequestID(r.Context())
+		if id == "" {
+			id = rand.Text()
+			r = r.WithContext(logging.WithRequestID(r.Context(), id))
+		}
+		state := &errorResponseWriter{ResponseWriter: w, request: r, id: id, logger: h.Logger}
 		state.Header().Set("X-Request-ID", state.id)
 		defer func() {
 			if recovered := recover(); recovered != nil {

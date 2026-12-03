@@ -87,9 +87,20 @@ func (t Table[T]) LockByKey(ctx context.Context, column string, key Key) error {
 }
 
 func inTransaction(db Queryer) bool {
-	if p, ok := db.(positional); ok {
-		db = p.db
+	for {
+		switch d := db.(type) {
+		case positional:
+			if inner, ok := d.db.(Queryer); ok {
+				db = inner
+				continue
+			}
+			return false
+		case loggedQueries:
+			db = d.db
+			continue
+		case *sql.Tx:
+			return d != nil
+		}
+		return false
 	}
-	tx, ok := db.(*sql.Tx)
-	return ok && tx != nil
 }

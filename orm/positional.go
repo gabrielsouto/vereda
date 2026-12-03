@@ -42,8 +42,8 @@ func (p positional) ExecContext(ctx context.Context, query string, args ...any) 
 	return p.db.ExecContext(ctx, q, a...)
 }
 
-// begin abre uma transação que continua traduzindo os parâmetros.
-func (p positional) begin(ctx context.Context) (Queryer, *sql.Tx, error) {
+// BeginQueryer abre uma transação que continua traduzindo os parâmetros.
+func (p positional) BeginQueryer(ctx context.Context) (Queryer, *sql.Tx, error) {
 	db, ok := p.db.(*sql.DB)
 	if !ok {
 		return p, nil, nil

@@ -7,6 +7,8 @@ use App\Middleware\CorrelatedErrorMiddleware;
 use Cake\Event\EventInterface;
 use Cake\Http\Exception\ConflictException;
 use Cake\Http\Exception\NotFoundException;
+use Cake\Http\Exception\ServiceUnavailableException;
+use Cake\Log\Log;
 use Cake\View\JsonView;
 use RuntimeException;
 
@@ -27,6 +29,19 @@ final class DiagnosticsController extends AppController
         switch ($scenario) {
             case 'domain':
                 throw new ConflictException('estado interno: revisão editorial encerrada');
+            case 'logging':
+                // A consulta sai no escopo cake.database.queries, o evento no
+                // escopo audit e o erro no log de erros, todos com o request_id.
+                $q = (string)$this->request->getQuery('q', '');
+                $found = $this->fetchTable('Articles')->find()
+                    ->where(['Articles.title LIKE' => '%' . $q . '%'])->all()->count();
+                Log::info(sprintf(
+                    'consulta de diagnóstico q=%s token=%s results=%d',
+                    $q,
+                    (string)$this->request->getQuery('token', ''),
+                    $found,
+                ), ['scope' => ['audit']]);
+                throw new ServiceUnavailableException('índice de busca fora do ar');
             case 'panic':
                 throw new RuntimeException('detalhe privado do diagnóstico');
             case 'ok':

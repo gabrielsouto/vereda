@@ -7,6 +7,7 @@ use Cake\Error\Middleware\ErrorHandlerMiddleware;
 use Cake\Http\Exception\BadRequestException;
 use Cake\Http\Exception\ConflictException;
 use Cake\Http\Exception\NotFoundException;
+use Cake\Http\Exception\ServiceUnavailableException;
 use Cake\Http\HeaderUtility;
 use Cake\Http\Response;
 use Cake\Log\Log;
@@ -30,6 +31,7 @@ final class CorrelatedErrorMiddleware extends ErrorHandlerMiddleware
             $exception instanceof ConflictException => [409, 'A revisão já foi encerrada.'],
             $exception instanceof BadRequestException => [400, 'Use HTTPS'],
             $exception instanceof NotFoundException => [404, 'Recurso não encontrado'],
+            $exception instanceof ServiceUnavailableException => [503, 'Erro interno'],
             default => [500, 'Erro interno'],
         };
         Log::write($status >= 500 ? 'error' : 'warning', sprintf(

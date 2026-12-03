@@ -2219,6 +2219,71 @@ def comparar_locks(go_binary, cake_root, php, php_args):
     print("Go e CakePHP: o mesmo lock é visto pelas duas aplicações na tabela vereda_locks.")
 
 
+def comparar_logs(portas, pastas):
+    """Uma requisição de diagnóstico consulta o banco, registra um evento no
+    canal audit e falha com 503. As linhas novas de cada arquivo de log devem
+    ter o mesmo request_id da resposta, nos níveis e canais configurados, e
+    nenhuma pode conter a credencial enviada na query string."""
+    nomes = ("debug", "error", "queries", "request", "audit")
+
+    def nivel(nome, linha):
+        if nome == "Go":
+            achado = re.search(r"\blevel=(\w+)", linha)
+        else:
+            achado = re.match(r"\S+ \S+ (\w+): ", linha)
+        return achado.group(1).lower() if achado else ""
+
+    for nome, porta in portas:
+        pasta = Path(pastas[nome])
+        inicio = {n: (pasta / f"{n}.log").stat().st_size if (pasta / f"{n}.log").exists() else 0 for n in nomes}
+        segredo = f"segredo-{uuid4().hex[:10]}"
+        pedido = Request(f"http://127.0.0.1:{porta}/diagnostics/logging?q=pauta&token={segredo}",
+                         headers={"Accept": "application/json"})
+        try:
+            resposta = urlopen(pedido, timeout=15)
+        except HTTPError as erro:
+            resposta = erro
+        with resposta:
+            corpo = json.load(resposta)
+            ident = resposta.headers.get("X-Request-ID", "")
+            if resposta.status != 503 or corpo != {"error": "Erro interno"} or not ident:
+                raise SystemExit(f"{nome}: diagnóstico de log respondeu {resposta.status} {corpo!r} ({ident!r})")
+        sleep(0.5)
+        novas = {}
+        for n in nomes:
+            caminho = pasta / f"{n}.log"
+            texto = caminho.read_bytes()[inicio[n]:].decode("utf-8") if caminho.exists() else ""
+            if segredo in texto:
+                raise SystemExit(f"{nome}: a credencial apareceu em {n}.log")
+            novas[n] = [linha for linha in texto.splitlines() if linha.strip()]
+        do_pedido = {n: [linha for linha in linhas if ident in linha] for n, linhas in novas.items()}
+
+        def exigir(arquivo, condicao, descricao):
+            if not condicao:
+                raise SystemExit(f"{nome}: {arquivo}.log {descricao}:\n" + "\n".join(novas[arquivo]))
+
+        req = do_pedido["request"]
+        exigir("request", len(req) == 1 and "503" in req[0] and "token=xxxxx" in req[0] and nivel(nome, req[0]) == "info",
+               "deveria ter uma linha info da requisição, com status 503 e token mascarado")
+        err = do_pedido["error"]
+        exigir("error", err and all(nivel(nome, l) == "error" for l in err) and "503" in err[0],
+               "deveria ter a falha 503 em nível error")
+        exigir("error", all(nivel(nome, l) in ("warn", "warning", "error") for l in novas["error"]),
+               "recebeu nível abaixo de warning")
+        sql = do_pedido["queries"]
+        exigir("queries", any("LIKE" in l for l in sql) and all(nivel(nome, l) == "debug" for l in novas["queries"]),
+               "deveria ter a consulta LIKE da requisição, só em debug")
+        audit = do_pedido["audit"]
+        exigir("audit", len(audit) == 1 and all(f in audit[0] for f in ("q=pauta", "token=xxxxx", "results=1")),
+               "deveria ter o evento de auditoria mascarado")
+        for arquivo, linhas in do_pedido.items():
+            exigir(arquivo, all(l.count("request_id=") == 1 for l in linhas), "repetiu o request_id numa linha")
+        exigir("debug", not any(("channel=" in l or "LIKE" in l) for l in novas["debug"]),
+               "recebeu registro com canal")
+        print(f"{nome}: request_id {ident} na requisição, no erro 503, na consulta SQL e na auditoria; "
+              f"níveis e canais nos arquivos certos, credencial mascarada.")
+
+
 def sql_laboratorio(banco, sql, base=""):
     """Executa SQL como administrador no contêiner do laboratório."""
     if banco == "sqlserver":
@@ -2412,6 +2477,9 @@ parser.add_argument("--cache-go-dir", help="Pasta do cache em arquivos do servid
 parser.add_argument("--cache-cake-dir", help="Pasta do cache em arquivos do servidor CakePHP")
 parser.add_argument("--cache-duracao", type=int, default=3, help="Duração do cache, em segundos, dada aos dois servidores")
 parser.add_argument("--locks", action="store_true", help="Compara locks nomeados entre processos de console (sem HTTP)")
+parser.add_argument("--logs", action="store_true", help="Compara request_id, níveis, canais e máscara de credenciais nos arquivos de log")
+parser.add_argument("--log-go-dir", help="Pasta CMS_LOG_DIR do servidor Go")
+parser.add_argument("--log-cake-dir", help="Pasta CMS_LOG_DIR do servidor CakePHP")
 parser.add_argument("--migracoes", action="store_true", help="Compara migrations, introspecção e rollback em bases vazias novas (sem HTTP)")
 parser.add_argument("--migracoes-go", help="Executável do comando migrate do CMS")
 parser.add_argument("--bake-app", action="store_true", help="Compara bake de projeto, comando, template local e regeneração (sem HTTP)")
@@ -2560,6 +2628,10 @@ if args.eventos:
 
 if args.catalogo:
     comparar_catalogo(portas, esperado)
+if args.logs:
+    if not args.log_go_dir or not args.log_cake_dir:
+        parser.error("--logs exige --log-go-dir e --log-cake-dir")
+    comparar_logs(portas, {"Go": args.log_go_dir, "CakePHP": args.log_cake_dir})
 if args.cache:
     if not (args.console_go and args.console_cake and args.cache_go_dir and args.cache_cake_dir):
         parser.error("--cache exige --console-go, --console-cake, --cache-go-dir e --cache-cake-dir")
