@@ -945,7 +945,7 @@ Caminhos fora da raiz são recusados antes de gravar. O `bake all` do CMS passou
 A referência usa Bake 3.8.1 numa cópia da aplicação CakePHP 5.4.5 com vendor próprio. Lá, `bake plugin Relatorios` cria e registra a estrutura do plugin e roda o `dump-autoload`. `bake command Report` gera o comando e o teste, `bin/cake report` executa e um `command.twig` local altera só o comando novo. Para a resposta `n` o arquivo editado é preservado; com `--force`, ele é sobrescrito. [Bake no CakePHP](https://book.cakephp.org/bake/3/en/index.html) · [Templates do Bake](https://book.cakephp.org/bake/3/en/development.html)
 
 ```powershell
-.\scriptsalidar-cms.ps1 -BakeApp -Bancos sqlserver
+.\scripts\validar-cms.ps1 -BakeApp -Bancos sqlserver
 ```
 
 `comparar-artigos.py --bake-app` passou com CakePHP 5.4.5. Em Go, conferiu a pasta ocupada recusada, `go mod tidy`, `go vet` e `go test` no módulo gerado, `hello`, `report`, template local restrito ao comando novo, edição preservada sem opção e com `--update` e sobrescrita com `--force`. No CakePHP, conferiu `php -l` nos arquivos do plugin, o registro em `config/plugins.php`, o comando executável, o template local e as respostas `n` e `--force`. O teste Go `TestProjetoComandoTemplateLocalERegeneracao` repete o fluxo e verifica também a regravação, com `--update`, do teste que não foi editado. A comparação não depende do banco. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Gerador de projeto](../bake/project.go) · [Gravação e manifesto](../bake/write.go) · [Comandos do bake](../bake/cli.go) · [Testes](../bake/project_test.go)
