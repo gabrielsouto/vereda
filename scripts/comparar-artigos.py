@@ -2129,6 +2129,96 @@ def comparar_cache(portas, go_binary, cake_root, php, php_args, pastas, duracao)
               f"resultado preservado no rollback e expiração em {duracao}s.")
 
 
+def comparar_locks(go_binary, cake_root, php, php_args):
+    """Dois processos de console disputam o mesmo lock na tabela vereda_locks
+    da base de teste, primeiro só com Go, depois só com CakePHP e por fim
+    misturando as duas aplicações, que dividem a tabela e o prefixo."""
+    import tempfile
+    comandos = {
+        "Go": ([str(Path(go_binary).resolve())], None),
+        "CakePHP": ([php, *php_args, "bin/cake.php"], Path(cake_root).resolve()),
+    }
+    pasta = Path(tempfile.mkdtemp(prefix="vereda-locks-"))
+
+    def iniciar(nome, *args):
+        comando, cwd = comandos[nome]
+        processo = subprocess.Popen([*comando, "lock", *args], cwd=cwd, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        primeira = processo.stdout.readline().strip()
+        if not primeira.startswith("acquired "):
+            processo.kill()
+            raise SystemExit(f"{nome} lock {args!r}: esperava a aquisição, recebi {primeira!r}\n{processo.stderr.read()}")
+        return processo, primeira.split()[1]
+
+    def terminar(nome, processo):
+        saida, erro = processo.communicate(timeout=60)
+        if processo.returncode != 0:
+            raise SystemExit(f"{nome}: saída {processo.returncode}\n{saida}\n{erro}")
+        return [linha.strip() for linha in saida.splitlines() if linha.strip()]
+
+    def rodar(nome, *args):
+        comando, cwd = comandos[nome]
+        resultado = subprocess.run([*comando, "lock", *args], cwd=cwd, capture_output=True, text=True,
+                                   encoding="utf-8", timeout=60)
+        if resultado.returncode != 0:
+            raise SystemExit(f"{nome} lock {args!r}: saída {resultado.returncode}\n{resultado.stdout}\n{resultado.stderr}")
+        return [linha.strip() for linha in resultado.stdout.splitlines() if linha.strip()]
+
+    def conferir(rotulo, obtido, esperado):
+        if obtido != esperado:
+            raise SystemExit(f"{rotulo}: {obtido!r}, esperava {esperado!r}")
+
+    def trabalho(arquivo):
+        return arquivo.read_text(encoding="utf-8").split() if arquivo.exists() else []
+
+    for nome in comandos:
+        recurso = f"relatorio-{uuid4().hex[:8]}"
+        # Exclusividade: só o titular trabalha e só o token dele libera.
+        arquivo = pasta / f"{nome}-1.txt"
+        a, token = iniciar(nome, "hold", recurso, "--ttl", "30", "--hold", "4", "--work", str(arquivo), "--label", "A")
+        conferir(f"{nome}: concorrente", rodar(nome, "hold", recurso, "--work", str(arquivo), "--label", "B"), ["busy"])
+        conferir(f"{nome}: token alheio", rodar(nome, "release", recurso, "--token", "0" * 32), ["release refused"])
+        conferir(f"{nome}: estado com titular", rodar(nome, "status", recurso), ["locked"])
+        conferir(f"{nome}: titular", terminar(nome, a), ["worked", "released"])
+        conferir(f"{nome}: estado livre", rodar(nome, "status", recurso), ["free"])
+        conferir(f"{nome}: segunda liberação", rodar(nome, "release", recurso, "--token", token), ["release refused"])
+        conferir(f"{nome}: trabalho exclusivo", trabalho(arquivo), ["A"])
+
+        # Espera com limite: desiste antes da liberação ou adquire depois dela.
+        arquivo = pasta / f"{nome}-2.txt"
+        a, _ = iniciar(nome, "hold", recurso, "--ttl", "30", "--hold", "4", "--work", str(arquivo), "--label", "A")
+        conferir(f"{nome}: espera curta", rodar(nome, "hold", recurso, "--wait", "1", "--work", str(arquivo), "--label", "C"), ["busy"])
+        espera = rodar(nome, "hold", recurso, "--wait", "15", "--work", str(arquivo), "--label", "B")
+        conferir(f"{nome}: espera longa", [espera[0].split()[0], *espera[1:]], ["acquired", "worked", "released"])
+        conferir(f"{nome}: titular da espera", terminar(nome, a), ["worked", "released"])
+        conferir(f"{nome}: ordem do trabalho", trabalho(arquivo), ["A", "B"])
+
+        # Expiração: outro processo adquire; o titular anterior perde o
+        # trabalho e não libera a aquisição nova.
+        arquivo = pasta / f"{nome}-3.txt"
+        a, antigo = iniciar(nome, "hold", recurso, "--ttl", "2", "--hold", "6", "--work", str(arquivo), "--label", "A")
+        sleep(2.5)
+        conferir(f"{nome}: estado vencido", rodar(nome, "status", recurso), ["free"])
+        b, _ = iniciar(nome, "hold", recurso, "--ttl", "30", "--hold", "7", "--work", str(arquivo), "--label", "B")
+        conferir(f"{nome}: titular vencido", terminar(nome, a), ["lost", "release refused"])
+        conferir(f"{nome}: aquisição nova preservada", rodar(nome, "status", recurso), ["locked"])
+        conferir(f"{nome}: token vencido", rodar(nome, "release", recurso, "--token", antigo), ["release refused"])
+        conferir(f"{nome}: novo titular", terminar(nome, b), ["worked", "released"])
+        conferir(f"{nome}: trabalho após expiração", trabalho(arquivo), ["B"])
+        print(f"{nome}: exclusividade, liberação só pelo titular, espera com limite e expiração conferidas entre processos.")
+
+    # As duas aplicações dividem a tabela: o CakePHP vê o lock do Go e libera
+    # com o token dele; o processo Go descobre a perda.
+    recurso = f"relatorio-{uuid4().hex[:8]}"
+    arquivo = pasta / "misto.txt"
+    a, token = iniciar("Go", "hold", recurso, "--ttl", "30", "--hold", "4", "--work", str(arquivo), "--label", "Go")
+    conferir("CakePHP diante do lock Go", rodar("CakePHP", "hold", recurso, "--work", str(arquivo), "--label", "Cake"), ["busy"])
+    conferir("CakePHP com o token Go", rodar("CakePHP", "release", recurso, "--token", token), ["released"])
+    conferir("Go depois da liberação externa", terminar("Go", a), ["lost", "release refused"])
+    conferir("trabalho misto", trabalho(arquivo), [])
+    print("Go e CakePHP: o mesmo lock é visto pelas duas aplicações na tabela vereda_locks.")
+
+
 def sql_laboratorio(banco, sql, base=""):
     """Executa SQL como administrador no contêiner do laboratório."""
     if banco == "sqlserver":
@@ -2321,6 +2411,7 @@ parser.add_argument("--cache", action="store_true", help="Compara miss, hit, gru
 parser.add_argument("--cache-go-dir", help="Pasta do cache em arquivos do servidor Go")
 parser.add_argument("--cache-cake-dir", help="Pasta do cache em arquivos do servidor CakePHP")
 parser.add_argument("--cache-duracao", type=int, default=3, help="Duração do cache, em segundos, dada aos dois servidores")
+parser.add_argument("--locks", action="store_true", help="Compara locks nomeados entre processos de console (sem HTTP)")
 parser.add_argument("--migracoes", action="store_true", help="Compara migrations, introspecção e rollback em bases vazias novas (sem HTTP)")
 parser.add_argument("--migracoes-go", help="Executável do comando migrate do CMS")
 parser.add_argument("--bake-app", action="store_true", help="Compara bake de projeto, comando, template local e regeneração (sem HTTP)")
@@ -2360,6 +2451,13 @@ if args.migracoes:
     if not args.migracoes_go or not args.console_cake or not args.base_teste:
         parser.error("--migracoes exige --migracoes-go, --console-cake e --base-teste")
     comparar_migracoes(args.migracoes_go, args.console_cake, args.console_php, args.console_php_arg, args.banco, args.base_teste)
+    if not (args.bake_app or args.console):
+        raise SystemExit(0)
+
+if args.locks:
+    if not args.console_go or not args.console_cake:
+        parser.error("--locks exige --console-go e --console-cake")
+    comparar_locks(args.console_go, args.console_cake, args.console_php, args.console_php_arg)
     if not (args.bake_app or args.console):
         raise SystemExit(0)
 

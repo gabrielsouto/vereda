@@ -42,7 +42,7 @@ O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-e
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |
 | --- | --- | --- |
 | `Cake\Cache` | [Configurações nomeadas](../cache/cache.go) com prefixo, duração e grupos, backends [em memória e em arquivos](../cache/store.go), `Remember` e [cache de consultas do ORM](#cache-do-catálogo-entre-processos). | Backends Redis e Memcached. |
-| `Cake\Lock` | Transações e bloqueios são aplicados a operações específicas da livraria. | Locks nomeados com expiração, aquisição, liberação e backend compartilhado. |
+| `Cake\Lock` | [Locks nomeados](../lock/lock.go) com token, prazo, espera com limite, renovação e liberação só pelo titular, em memória e [numa tabela da base](../lock/engines.go). [Comparação entre processos](#locks-nomeados-entre-processos). | Backends Redis e Memcached. |
 | `Cake\Log` | Logs de inicialização via `log` na aplicação. | Logs estruturados, canais, níveis, integração com request/SQL e destinos configuráveis. |
 | `Cake\Mailer` | SMTP e composição de mensagens podem ser construídos com bibliotecas Go. | Mensagens multipart, templates, anexos, transportes e testes de envio. |
 | `Cake\Console` | [Registro de comandos e subcomandos, argumentos, opções, ajuda, completion, perguntas e encadeamento](#console-e-comandos-do-catálogo) com IO injetável e códigos de saída. O Bake usa o mesmo pacote. | |
@@ -1010,3 +1010,32 @@ go -C examples/cms run ./cmd/cms catalog list all --cached
 `comparar-artigos.py --cache` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9, `vereda_teste_f45c483fffe5`) e no MySQL 8.4.13 (`vereda_teste_c5441a7de3d0`). Cada aplicação usou a própria pasta de cache, dividida entre o servidor HTTP e o console, com duração de 3 segundos. Cada leitura foi um processo de console novo. A sequência conferiu miss e depois hit para `all` e `lia`. A criação de um artigo pelo servidor invalidou as duas chaves, e as duas voltaram com o artigo novo. Um título repetido respondeu 422, a transação foi desfeita e a leitura seguinte foi hit. A exclusão pelo servidor invalidou de novo, e depois de 4,5 segundos a chave expirou. No MySQL, a regressão `--catalogo --timestamp --crud` passou na mesma execução. `--console` passou no SQL Server.
 
 Os testes Go cobrem miss, hit, expiração por relógio e invalidação de grupo nos dois backends, além da preservação de outra configuração e da recusa de chaves inválidas. O teste com processos filhos usa a mesma pasta em execuções separadas: o segundo processo acerta, um terceiro invalida o grupo e o quarto erra. No CMS, o teste com SQLite segue criação, rollback, edição, exclusão e expiração. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Pacote cache](../cache) · [Testes](../cache/cache_test.go) · [Teste do CMS](../examples/cms/catalog_cache_test.go)
+
+## Locks nomeados entre processos
+
+O pacote [`lock`](../lock/lock.go) segue o `Cake\Lock` do CakePHP 5.4. `Locker` é uma configuração com backend, prefixo, prazo padrão e intervalo entre tentativas. `Acquire` tenta uma vez e devolve `nil` quando outro titular tem o recurso, como `Lock::acquire()`. `AcquireWait` tenta até o limite, como `Lock::acquireBlocking()`, e `Synchronized` executa uma função com o lock e o libera no fim, mesmo com erro. Cada aquisição recebe um token aleatório. `Release` e `Refresh` só funcionam com o token do titular e dentro do prazo. Depois da expiração, outro processo pode adquirir o recurso, e o titular anterior recebe `false` ao renovar ou liberar. `Claim` reconstrói o lock a partir do token, para outro processo liberar ou renovar.
+
+```go
+locks := &lock.Locker{Engine: lock.SQL{DB: db, Dialect: migrate.SQLServer}, Prefix: "cms_"}
+acquired, err := locks.AcquireWait(ctx, "relatorio", 30*time.Second, 10*time.Second)
+if acquired != nil {
+    if kept, _ := acquired.Refresh(ctx, 0); kept {
+        // trabalho protegido
+    }
+    acquired.Release(ctx)
+}
+```
+
+`Memory` serve a um só processo e aceita relógio injetável. `lock.SQL` guarda os locks na tabela `vereda_locks` do banco da aplicação, com o nome como chave primária, o token e o prazo em milissegundos. A aquisição remove a linha vencida e insere a nova só se o nome estiver livre. Numa disputa simultânea, a chave primária recusa o segundo processo. `CreateTable` cria a tabela nos três dialetos, e o CMS a recebe na migração 011. O núcleo do CakePHP traz engines de arquivo, Redis e Memcached. O `FileLockEngine` usa `flock` e só descarta um lock vencido pela data do arquivo, enquanto o titular mantém o arquivo aberto. A referência usa então uma [`DatabaseLockEngine`](../reference/cakephp/src/Lock/Engine/DatabaseLockEngine.php) com o mesmo SQL e a configura em [`Application::bootstrap()`](../reference/cakephp/src/Application.php). [API Cake\Lock](https://api.cakephp.org/5.4/namespace-Cake.Lock.html)
+
+O console do CMS ganhou [`lock hold`, `lock status` e `lock release`](../examples/cms/cmd/cms/lock.go). `lock hold` adquire, espera `--hold` segundos e confere a posse com `Refresh` antes do trabalho protegido. Se o lock foi perdido, escreve `lost` e não grava nada. Os comandos da referência ([`LockHoldCommand`](../reference/cakephp/src/Command/LockHoldCommand.php), [`LockStatusCommand`](../reference/cakephp/src/Command/LockStatusCommand.php) e [`LockReleaseCommand`](../reference/cakephp/src/Command/LockReleaseCommand.php)) têm as mesmas opções e a mesma saída.
+
+```powershell
+go -C examples/cms run ./cmd/cms lock hold relatorio --ttl 30 --hold 5 --work trabalho.txt
+go -C examples/cms run ./cmd/cms lock status relatorio
+.\scripts\validar-cms.ps1 -Locks
+```
+
+`comparar-artigos.py --locks` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9, `vereda_teste_f78561c78c90`) e no MySQL 8.4.13 (`vereda_teste_6055dc27bced`). Para cada aplicação, os processos de console disputaram o mesmo recurso. Com um titular segurando o lock, o concorrente recebeu `busy`, um token alheio não liberou e o estado ficou `locked`. O titular gravou o trabalho e liberou, e a segunda liberação com o mesmo token foi recusada. Uma espera de 1 segundo desistiu antes da liberação, e uma espera de 15 segundos adquiriu depois dela, com o trabalho gravado na ordem dos titulares. Com prazo de 2 segundos, o lock venceu, outro processo o adquiriu, e o titular anterior escreveu `lost` e `release refused` sem gravar o trabalho. A aquisição nova continuou `locked`. Por fim, o CakePHP recebeu `busy` diante de um lock do Go e o liberou com o token do Go, porque as duas aplicações dividem a tabela e o prefixo. Na mesma execução do MySQL, `--console` passou.
+
+Os testes Go cobrem titular, token alheio, expiração, renovação perdida e liberação recusada com relógio controlado, espera com limite, cancelamento do contexto, `Synchronized` com oito goroutines e `ForceRelease`. No CMS, o backend SQL repete o fluxo com SQLite em arquivo, e quatro processos filhos disputam o mesmo lock: só um adquire e grava. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Pacote lock](../lock) · [Testes](../lock/lock_test.go) · [Testes do CMS](../examples/cms/lock_test.go)

@@ -59,6 +59,9 @@ func newProgram() (*console.Program, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if err := registerLock(app); err != nil {
+		return nil, err
+	}
 	return app, nil
 }
 

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"os"
 
+	"github.com/gabrielsouto/vereda/lock"
+	"github.com/gabrielsouto/vereda/migrate"
 	"github.com/gabrielsouto/vereda/orm"
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/microsoft/go-mssqldb"
@@ -14,6 +16,14 @@ type Connection struct {
 	DB      *sql.DB
 	Dialect orm.Dialect
 	Queries orm.Queryer
+	// Driver nomeia o banco para os pacotes que geram SQL próprio, como lock.
+	Driver migrate.Dialect
+}
+
+// Locks usa a tabela vereda_locks da base, compartilhada pelo servidor e pelo
+// console, com o prefixo cms_.
+func (c Connection) Locks() *lock.Locker {
+	return &lock.Locker{Engine: lock.SQL{DB: c.DB, Dialect: c.Driver}, Prefix: "cms_"}
 }
 
 // Open conecta o CMS ao primeiro banco configurado. Sem DSN usa o SQLite
@@ -21,14 +31,14 @@ type Connection struct {
 func Open(ctx context.Context) (Connection, error) {
 	var db *sql.DB
 	var err error
-	dialect := orm.SQLite
+	dialect, driver := orm.SQLite, migrate.SQLite
 	positional := false
 	if dsn := os.Getenv("CMS_SQLSERVER_DSN"); dsn != "" {
 		db, err = sql.Open("sqlserver", dsn)
-		dialect = orm.SQLServer
+		dialect, driver = orm.SQLServer, migrate.SQLServer
 	} else if dsn := os.Getenv("CMS_MYSQL_DSN"); dsn != "" {
 		db, err = sql.Open("mysql", dsn)
-		dialect = orm.MySQL
+		dialect, driver = orm.MySQL, migrate.MySQL
 		positional = true
 	} else {
 		db, err = Demo(ctx)
@@ -44,5 +54,5 @@ func Open(ctx context.Context) (Connection, error) {
 	if positional {
 		queries = orm.Positional(db)
 	}
-	return Connection{db, dialect, queries}, nil
+	return Connection{db, dialect, queries, driver}, nil
 }

@@ -19,6 +19,7 @@ namespace App;
 use App\Middleware\CorrelatedErrorMiddleware;
 use App\Middleware\HostHeaderMiddleware;
 use App\Middleware\RequestDiagnosticsMiddleware;
+use App\Lock\Engine\DatabaseLockEngine;
 use App\Plugin\CatalogPlugin;
 use Authentication\AuthenticationService;
 use Authentication\AuthenticationServiceInterface;
@@ -39,6 +40,7 @@ use Cake\Http\Middleware\BodyParserMiddleware;
 use Cake\Http\Middleware\CsrfProtectionMiddleware;
 use Cake\Http\Middleware\SecurityHeadersMiddleware;
 use Cake\Http\MiddlewareQueue;
+use Cake\Lock\Lock;
 use Cake\ORM\Locator\TableLocator;
 use Cake\Routing\Middleware\AssetMiddleware;
 use Cake\Routing\Middleware\RoutingMiddleware;
@@ -73,6 +75,10 @@ class Application extends BaseApplication implements
             'path' => ROOT . DS . 'plugins' . DS . 'Caderno' . DS,
         ]));
         $this->addPlugin(new CatalogPlugin(['name' => 'VeredaCatalog']));
+        // Locks na tabela vereda_locks da base, divididos pelo servidor e pelo console.
+        if (Lock::getConfig('default') === null) {
+            Lock::setConfig('default', ['className' => DatabaseLockEngine::class, 'prefix' => 'cms_', 'ttl' => 300]);
+        }
 
         // By default, does not allow fallback classes.
         FactoryLocator::add(

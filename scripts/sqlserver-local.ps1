@@ -66,6 +66,7 @@ IF SUSER_ID('vereda_app') IS NULL CREATE LOGIN vereda_app WITH PASSWORD = '$app'
     $translationsMigration = Get-Content -Raw (Join-Path $project 'examples/cms/data/sqlserver/008_articles_translations.sql')
     $categoryScopesMigration = Get-Content -Raw (Join-Path $project 'examples/cms/data/sqlserver/009_category_scopes.sql')
     $editorialNotesMigration = Get-Content -Raw (Join-Path $project 'examples/cms/data/sqlserver/010_editorial_notes.sql')
+    $locksMigration = Get-Content -Raw (Join-Path $project 'examples/cms/data/sqlserver/011_locks.sql')
     $seed = if (!$ListaVazia) { Get-Content -Raw (Join-Path $project 'examples/cms/data/seed.sql') }
     Invoke-LabSql $database @"
 SET XACT_ABORT ON;
@@ -96,6 +97,8 @@ $categoryScopesMigration
 GO
 $editorialNotesMigration
 GO
+$locksMigration
+GO
 IF USER_ID('vereda_app') IS NULL CREATE USER vereda_app FOR LOGIN vereda_app;
 GRANT SELECT ON dbo.users TO vereda_app;
 GRANT UPDATE ON dbo.users (article_count, editorial_total, editorial_open, editorial_priority) TO vereda_app;
@@ -106,6 +109,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.categories TO vereda_app;
 GRANT SELECT, UPDATE ON dbo.tree_locks TO vereda_app;
 GRANT SELECT, INSERT, UPDATE ON dbo.articles_translations TO vereda_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.editorial_notes TO vereda_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.vereda_locks TO vereda_app;
 COMMIT;
 SELECT CAST(SERVERPROPERTY('Edition') AS varchar(80)) AS edition,
        CAST(SERVERPROPERTY('ProductVersion') AS varchar(30)) AS build;

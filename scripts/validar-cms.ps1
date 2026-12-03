@@ -20,6 +20,8 @@ param(
     [switch] $BakeApp,
     # Compara migrations e introspeccao em bases vazias novas (sem HTTP).
     [switch] $Migracoes,
+    # Compara locks nomeados entre processos de console (sem HTTP).
+    [switch] $Locks,
     # Composer usado pelo bake plugin do CakePHP.
     [string] $Composer = 'D:/php/php8510/composer.phar',
     # Copia do esqueleto CakePHP 5.4.5 com vendor instalado.
@@ -95,6 +97,11 @@ foreach ($banco in $Bancos) {
     if ($Migracoes) {
         $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
         python -u scripts/comparar-artigos.py --migracoes --migracoes-go $migrateGo --console-cake $Cake --console-php $Php --banco $banco --base-teste $base @phpArgs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    if ($Locks) {
+        $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
+        python -u scripts/comparar-artigos.py --locks --console-go $consoleGo --console-cake $Cake --console-php $Php @phpArgs
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     if ($Console) {
