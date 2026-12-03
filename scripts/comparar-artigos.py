@@ -796,6 +796,7 @@ parser.add_argument("--go", type=int, default=8081)
 parser.add_argument("--cake", type=int, default=8765)
 parser.add_argument("--vazia", action="store_true")
 parser.add_argument("--detalhe", action="store_true", help="Verifica também a busca por slug")
+parser.add_argument("--finders", action="store_true", help="Compara filtros de artigos por tag e autor")
 parser.add_argument("--html", action="store_true",
                     help="Compara também as páginas HTML e a escolha entre HTML e JSON pelo Accept")
 parser.add_argument("--formulario", action="store_true",
@@ -865,6 +866,44 @@ for consulta in PAGINAS:
     if respostas[0] != respostas[1]:
         raise SystemExit(f"Paginação divergente em {consulta}: Go {respostas[0]!r}, CakePHP {respostas[1]!r}")
 print(f"Go e CakePHP: {len(PAGINAS)} combinações de page e limit com o mesmo status, artigos e paginação.")
+
+if args.finders:
+    filtros = [
+        ({"tag": "go", "author": LIA, "limit": 1}, [10], 1),
+        ({"tag": "go", "author": RUI}, [], 0),
+        ({"tag": "", "author": LIA}, [30], 1),
+        ({"author": LIA, "limit": 1, "page": 2}, [30], 2),
+        ({"author": "' OR 1=1"}, [], 0),
+    ]
+    for consulta, ids, contagem in filtros:
+        caminho = "/articles?" + urlencode(consulta)
+        if args.vazia:
+            ids, contagem = [], 0
+        status = 404 if args.vazia and consulta.get("page") == 2 else 200
+        go, cake = [consultar(porta, caminho, status) for _, porta in portas]
+        if go != cake:
+            raise SystemExit(f"Finders com resultados diferentes em {caminho}: {go!r} / {cake!r}")
+        if status == 200:
+            artigos = [artigo for artigo in esperado if artigo["id"] in ids]
+            if go["articles"] != artigos or go["paging"]["totalCount"] != contagem:
+                raise SystemExit(f"Resultado inesperado dos finders em {caminho}: {go!r}")
+    if args.html and not args.vazia:
+        caminho = "/articles?" + urlencode({"author": LIA, "limit": 1})
+        for nome, porta in portas:
+            status, _, tokens = pagina(porta, caminho, NAVEGADOR)
+            proximas = [
+                dict(attrs)["href"]
+                for tipo, tag, *resto in tokens
+                if tipo == "abre" and tag == "a"
+                for attrs in resto
+                if dict(attrs).get("rel") == "next"
+            ]
+            if status != 200 or len(proximas) != 1:
+                raise SystemExit(f"{nome}: link de próxima página ausente ou ambíguo")
+            proxima = consultar(porta, proximas[0])
+            if [artigo["id"] for artigo in proxima["articles"]] != [30] or proxima["paging"]["totalCount"] != 2:
+                raise SystemExit(f"{nome}: link de próxima página não preservou o finder por autor")
+    print("Go e CakePHP: finders por tag e autor, carregamento de Users e paginação conferidos.")
 
 if grava_dados:
     conferir_base_teste(portas)

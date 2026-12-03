@@ -23,55 +23,73 @@ func (t ArticlesTable) FindBySlug(ctx context.Context, slug string) (entity.Arti
 	return t.Find().Contain(t.Users, t.Tags).OneBy(ctx, "slug", slug)
 }
 
-// FindTagged segue o find('tagged') do tutorial: os artigos com alguma das tags
-// informadas ou, sem tags, os artigos sem nenhuma.
-func (t ArticlesTable) FindTagged(ctx context.Context, tags []string) ([]entity.Article, error) {
-	q := t.Find().Contain(t.Users, t.Tags).OrderByID()
+// Tagged seleciona artigos com alguma das tags ou, sem argumentos, artigos sem tags.
+func (t ArticlesTable) Tagged(tags ...string) orm.Finder[entity.Article] {
 	if len(tags) == 0 {
-		q = q.Where(t.Tags.NotMatching())
-	} else {
-		values := make([]any, len(tags))
-		for i, tag := range tags {
-			values[i] = tag
+		return func(q orm.Query[entity.Article]) orm.Query[entity.Article] {
+			return q.Where(t.Tags.NotMatching())
 		}
-		q = q.Where(t.Tags.Matching("title", values...))
 	}
-	return q.All(ctx)
+	values := make([]any, len(tags))
+	for i, tag := range tags {
+		values[i] = tag
+	}
+	condition := t.Tags.Matching("title", values...)
+	return func(q orm.Query[entity.Article]) orm.Query[entity.Article] {
+		return q.Where(condition)
+	}
+}
+
+// OwnedBy filtra pelo e-mail do autor sem exigir que a consulta carregue Users.
+func (t ArticlesTable) OwnedBy(email string) orm.Finder[entity.Article] {
+	return func(q orm.Query[entity.Article]) orm.Query[entity.Article] {
+		return q.Where(orm.Condition{
+			SQL:  "{this}.user_id IN (SELECT id FROM users WHERE email = ?)",
+			Args: []any{email},
+		})
+	}
+}
+
+func (t ArticlesTable) FindTagged(ctx context.Context, tags []string) ([]entity.Article, error) {
+	return t.Find().With(t.Tagged(tags...)).Contain(t.Users, t.Tags).OrderByID().All(ctx)
 }
 
 // NewEntity confere os dados da requisição, como newEntity() com validationDefault() no Cake.
 // Em cada campo, a primeira regra que falha encerra a verificação daquele campo.
 func (t ArticlesTable) NewEntity(in entity.ArticleInput) (entity.Article, error) {
 	var article entity.Article
-	err := patch(&article, in, true)
+	err := patch(&article, in, validation.Create)
 	return article, err
 }
 
 // PatchEntity aplica os campos enviados a um artigo existente, como patchEntity() no Cake.
 // Campos ausentes mantêm o valor atual: requirePresence('...', 'create') só vale na criação.
 func (t ArticlesTable) PatchEntity(article entity.Article, in entity.ArticleInput) (entity.Article, error) {
-	err := patch(&article, in, false)
+	err := patch(&article, in, validation.Update)
 	return article, err
 }
 
-func patch(a *entity.Article, in entity.ArticleInput, create bool) error {
+var articleTitle = validation.FieldRules[string]{
+	RequiredOnCreate: "Campo obrigatório",
+	NotEmpty:         "Informe o título",
+	Empty:            func(value string) bool { return value == "" },
+	TypeRule:         "scalar",
+	TypeMessage:      "Informe um texto",
+	StopOnFailure:    true,
+	Rules: []validation.ValueRule[string]{
+		{Name: "minLength", Message: "O título precisa de pelo menos 10 caracteres", Accept: func(value string) bool {
+			return utf8.RuneCountInString(value) >= 10
+		}},
+		{Name: "maxLength", Message: "O título pode ter no máximo 200 caracteres", Accept: func(value string) bool {
+			return utf8.RuneCountInString(value) <= 200
+		}},
+	},
+}
+
+func patch(a *entity.Article, in entity.ArticleInput, op validation.Operation) error {
 	errs := validation.Errors{}
-	title := in.Title
-	switch {
-	case !title.Present:
-		if create {
-			errs.Add("title", "_required", "Campo obrigatório")
-		}
-	case title.Null || (!title.Invalid && title.Value == ""):
-		errs.Add("title", "_empty", "Informe o título")
-	case title.Invalid:
-		errs.Add("title", "scalar", "Informe um texto")
-	case utf8.RuneCountInString(title.Value) < 10:
-		errs.Add("title", "minLength", "O título precisa de pelo menos 10 caracteres")
-	case utf8.RuneCountInString(title.Value) > 200:
-		errs.Add("title", "maxLength", "O título pode ter no máximo 200 caracteres")
-	default:
-		a.Title = title.Value
+	if articleTitle.Validate(errs, "title", in.Title, op) {
+		a.Title = in.Title.Value
 	}
 	// tag_string é um campo virtual, como no tutorial: só a presença importa.
 	if in.TagString.Present && !in.TagString.Invalid {
@@ -209,20 +227,13 @@ func containsFold(list []string, s string) bool {
 // checkRules faz o papel de buildRules(): existsIn para o autor e, na criação,
 // isUnique para o slug. Na edição o slug não muda, e o Cake só confere campos alterados.
 func (t ArticlesTable) checkRules(ctx context.Context, article entity.Article, create bool) error {
-	errs := validation.Errors{}
-	if ok, err := t.RelatedExists(ctx, t.Users, article.UserID); err != nil {
-		return err
-	} else if !ok {
-		errs.Add("user_id", "_existsIn", "Autor inexistente")
+	checks := []validation.Check{
+		t.ExistsIn("user_id", article.UserID, t.Users.Name, "_existsIn", "Autor inexistente"),
 	}
 	if create {
-		if taken, err := t.ExistsBy(ctx, "slug", article.Slug); err != nil {
-			return err
-		} else if taken {
-			errs.Add("slug", "_isUnique", "Já existe um artigo com este slug")
-		}
+		checks = append(checks, t.Unique("slug", article.Slug, nil, "_isUnique", "Já existe um artigo com este slug"))
 	}
-	return errs.Err()
+	return validation.CheckAll(ctx, checks...)
 }
 
 // withDB devolve a mesma Table ligada a outra conexão, como a transação de Save.

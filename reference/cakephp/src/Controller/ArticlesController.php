@@ -42,8 +42,16 @@ class ArticlesController extends AppController
 
     public function index(): void
     {
-        $query = $this->Articles->find()
-            ->contain(['Users'])
+        $query = $this->Articles->find();
+        $tag = $this->request->getQuery('tag');
+        if (is_string($tag)) {
+            $query->find('tagged', tags: $tag === '' ? [] : [$tag]);
+        }
+        $author = $this->request->getQuery('author');
+        if (is_string($author)) {
+            $query->find('ownedBy', email: $author);
+        }
+        $query->contain(['Users'])
             ->select(self::FIELDS)
             ->orderBy(['Articles.id' => 'ASC']);
 

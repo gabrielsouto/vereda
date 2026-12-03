@@ -73,6 +73,19 @@ func (t Table[T]) Find() Query[T] {
 	return Query[T]{table: t}
 }
 
+// Finder aplica uma regra reutilizável a uma consulta sem acessar o banco.
+// A aplicação pode capturar argumentos tipados quando declara o finder.
+type Finder[T any] func(Query[T]) Query[T]
+
+// With aplica finders na ordem indicada. A consulta continua aceitando Contain,
+// ordenação e paginação antes de ser executada.
+func (q Query[T]) With(finders ...Finder[T]) Query[T] {
+	for _, find := range finders {
+		q = find(q)
+	}
+	return q
+}
+
 // Association é uma associação que Contain sabe carregar: BelongsTo entra
 // como JOIN na consulta principal; BelongsToMany, numa consulta extra com IN,
 // como o contain() do Cake faz para cada tipo.
@@ -352,10 +365,20 @@ func List(ctx context.Context, db Queryer, table, labelColumn, orderColumn strin
 }
 
 func (t Table[T]) exists(ctx context.Context, table, column string, value any) (bool, error) {
+	return t.existsExcept(ctx, table, column, value, nil)
+}
+
+func (t Table[T]) existsExcept(ctx context.Context, table, column string, value any, exceptID *int64) (bool, error) {
 	if !identifier.MatchString(column) {
 		return false, fmt.Errorf("orm: coluna inválida %q", column)
 	}
-	rows, err := t.DB.QueryContext(ctx, "SELECT 1 FROM "+table+" WHERE "+table+"."+column+" = @lookup", sql.Named("lookup", value))
+	statement := "SELECT 1 FROM " + table + " WHERE " + table + "." + column + " = @lookup"
+	args := []any{sql.Named("lookup", value)}
+	if exceptID != nil {
+		statement += " AND " + table + ".id <> @except"
+		args = append(args, sql.Named("except", *exceptID))
+	}
+	rows, err := t.DB.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return false, err
 	}

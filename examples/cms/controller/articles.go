@@ -27,8 +27,19 @@ type ArticleList struct {
 }
 
 func (c ArticlesController) Index(ctx context.Context, query url.Values) (ArticleList, error) {
-	page, err := c.Articles.Find().Contain(c.Articles.Users).OrderByID().
-		Paginate(ctx, articlesPaging.Request(query))
+	articles := c.Articles
+	find := articles.Find()
+	if values := query["tag"]; len(values) > 0 {
+		if tag := values[len(values)-1]; tag != "" {
+			find = find.With(articles.Tagged(tag))
+		} else {
+			find = find.With(articles.Tagged())
+		}
+	}
+	if values := query["author"]; len(values) > 0 {
+		find = find.With(articles.OwnedBy(values[len(values)-1]))
+	}
+	page, err := find.Contain(articles.Users).OrderByID().Paginate(ctx, articlesPaging.Request(query))
 	if errors.Is(err, orm.ErrPageOutOfBounds) {
 		return ArticleList{}, web.ErrNotFound
 	}

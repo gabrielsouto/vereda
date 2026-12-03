@@ -208,6 +208,10 @@ func TestArticlesIndex(t *testing.T) {
 		{"página gigante", "?page=99999999999999999999", false, 404, nil, orm.Paging{}, 1},
 		{"lista vazia", "", true, 200, []int64{}, pg(0, 0, 20, 1, 1, 1, 0, 0, false, false), 2},
 		{"lista vazia, página 2", "?page=2", true, 404, nil, orm.Paging{}, 2},
+		{"autor, segunda página", "?author=lia%40example.org&limit=1&page=2", false, 200, []int64{30}, pg(1, 2, 1, 2, 2, 2, 2, 2, true, false), 2},
+		{"tag e autor", "?tag=go&author=lia%40example.org&limit=1", false, 200, []int64{10}, pg(1, 1, 1, 1, 1, 1, 1, 1, false, false), 2},
+		{"tag e autor sem interseção", "?tag=go&author=rui%40example.org", false, 200, []int64{}, pg(0, 0, 20, 1, 1, 1, 0, 0, false, false), 2},
+		{"sem tags por autor", "?tag=&author=lia%40example.org", false, 200, []int64{30}, pg(1, 1, 20, 1, 1, 1, 1, 1, false, false), 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -231,9 +235,13 @@ func TestArticlesIndex(t *testing.T) {
 			if len(recorded.queries) != tt.queries {
 				t.Fatalf("esperava %d consultas: %q", tt.queries, recorded.queries)
 			}
-			if tt.queries == 2 && (!strings.HasSuffix(recorded.queries[0], "ORDER BY articles.id ASC LIMIT @limit OFFSET @offset") ||
-				recorded.queries[1] != "SELECT COUNT(*) FROM articles INNER JOIN users ON articles.user_id = users.id") {
-				t.Fatalf("consultas inesperadas: %q", recorded.queries)
+			if tt.queries == 2 {
+				order := " ORDER BY articles.id ASC LIMIT @limit OFFSET @offset"
+				_, from, found := strings.Cut(recorded.queries[0], " FROM ")
+				if !found || !strings.HasSuffix(from, order) ||
+					recorded.queries[1] != "SELECT COUNT(*) FROM "+strings.TrimSuffix(from, order) {
+					t.Fatalf("consultas inesperadas: %q", recorded.queries)
+				}
 			}
 			if tt.status != http.StatusOK {
 				if w.Body.String() != `{"error":"Recurso não encontrado"}` {

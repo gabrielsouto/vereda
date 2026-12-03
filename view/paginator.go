@@ -22,10 +22,16 @@ var helperStubs = template.FuncMap{
 
 // helpers liga os helpers à requisição e às mensagens Flash desta resposta.
 func helpers(r *http.Request, flashes []Flash) template.FuncMap {
+	filters := r.URL.Query()
+	for _, key := range []string{"page", "limit", "sort", "direction"} {
+		filters.Del(key)
+	}
 	return template.FuncMap{
-		"paginator": func(p orm.Paging) Paginator { return Paginator{paging: p, path: r.URL.Path} },
-		"form":      formHelper,
-		"postLink":  postLink,
+		"paginator": func(p orm.Paging) Paginator {
+			return Paginator{paging: p, path: r.URL.Path, filters: filters.Encode()}
+		},
+		"form":     formHelper,
+		"postLink": postLink,
 		// No layout, {{identity}} é o e-mail do usuário logado ou vazio.
 		"identity": func() string { return identityFrom(r.Context()) },
 		// No layout, {{flash}} equivale a $this->Flash->render().
@@ -36,8 +42,9 @@ func helpers(r *http.Request, flashes []Flash) template.FuncMap {
 // Paginator gera os links de página com a mesma marcação do PaginatorHelper do
 // CakePHP 5 nas opções padrão. No template: {{with paginator .Paging}}...{{end}}.
 type Paginator struct {
-	paging orm.Paging
-	path   string
+	paging  orm.Paging
+	path    string
+	filters string
 }
 
 // url segue generateUrl(): omite page=1, repete limit quando ele difere do
@@ -57,6 +64,9 @@ func (p Paginator) url(page int) string {
 }
 
 func (p Paginator) join(parts []string) string {
+	if p.filters != "" {
+		parts = append(parts, p.filters)
+	}
 	if len(parts) == 0 {
 		return p.path
 	}

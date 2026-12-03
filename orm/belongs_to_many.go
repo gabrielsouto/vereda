@@ -140,6 +140,10 @@ type txBeginner interface {
 // Transaction executa fn numa transação, como o save() atômico do Cake.
 // Quando db não abre transações (por exemplo, já é uma *sql.Tx), fn usa db direto.
 func Transaction(ctx context.Context, db Queryer, fn func(Queryer) error) error {
+	return transact(ctx, db, false, fn)
+}
+
+func transact(ctx context.Context, db Queryer, requireCommit bool, fn func(Queryer) error) error {
 	var q Queryer
 	var tx *sql.Tx
 	var err error
@@ -150,16 +154,19 @@ func Transaction(ctx context.Context, db Queryer, fn func(Queryer) error) error 
 		tx, err = d.BeginTx(ctx, nil)
 		q = tx
 	default:
-		return fn(db)
+		q = db
 	}
 	if err != nil {
 		return err
 	}
 	if tx == nil {
+		if requireCommit {
+			return ErrTransactionRequired
+		}
 		return fn(q)
 	}
+	defer tx.Rollback()
 	if err := fn(q); err != nil {
-		tx.Rollback()
 		return err
 	}
 	return tx.Commit()

@@ -78,12 +78,10 @@ func (c Cadastro) colunas(ctx context.Context, r *Recurso, entrada Entrada) ([]o
 	for _, campo := range r.Campos {
 		valor, mensagem := validarValor(campo, entrada[campo.Nome])
 		if mensagem == "" && campo.Destino != "" && valor != nil {
-			existe, err := c.tabela(recurso(campo.Destino)).ExistsBy(ctx, "id", valor)
-			if err != nil {
+			destino := recurso(campo.Destino).Tabela
+			regra := c.tabela(r).ExistsIn(campo.Nome, valor, destino, "invalido", "A referência não existe")
+			if err := regra.Apply(ctx, errs); err != nil {
 				return nil, err
-			}
-			if !existe {
-				mensagem = "A referência não existe"
 			}
 		}
 		if mensagem != "" {
@@ -95,44 +93,51 @@ func (c Cadastro) colunas(ctx context.Context, r *Recurso, entrada Entrada) ([]o
 }
 
 func (c Cadastro) salvar(ctx context.Context, r *Recurso, id int64, entrada Entrada) (Registro, error) {
-	var registro Registro
-	err := orm.Transaction(ctx, c.db, func(tx orm.Queryer) error {
-		dentro := Cadastro{tx, c.dialeto}
-		tabela := dentro.tabela(r)
-		if id != 0 {
-			if err := dentro.travarAgregado(ctx, r, id); err != nil {
+	type gravacao struct {
+		id       int64
+		registro Registro
+	}
+	plan := orm.SavePlan[gravacao]{
+		Save: func(ctx context.Context, tx orm.Queryer, g *gravacao) error {
+			dentro := Cadastro{tx, c.dialeto}
+			tabela := dentro.tabela(r)
+			if g.id != 0 {
+				if err := dentro.travarAgregado(ctx, r, g.id); err != nil {
+					return err
+				}
+				if _, err := tabela.Find().OneBy(ctx, "id", g.id); err != nil {
+					return err
+				}
+			}
+			colunas, err := dentro.colunas(ctx, r, entrada)
+			if err != nil {
 				return err
 			}
-			if _, err := tabela.Find().OneBy(ctx, "id", id); err != nil {
+			if g.id == 0 {
+				g.id, err = tabela.InsertID(ctx, colunas...)
 				return err
 			}
-		}
-		colunas, err := dentro.colunas(ctx, r, entrada)
-		if err != nil {
+			return tabela.UpdateByID(ctx, g.id, colunas...)
+		},
+		AfterSave: func(ctx context.Context, tx orm.Queryer, g *gravacao) error {
+			dentro := Cadastro{tx, c.dialeto}
+			var err error
+			g.registro, err = dentro.detalhe(ctx, r, g.id)
 			return err
-		}
-		if id == 0 {
-			id, err = tabela.InsertID(ctx, colunas...)
-		} else {
-			err = tabela.UpdateByID(ctx, id, colunas...)
-		}
-		if err != nil {
-			return err
-		}
-		if r.Nome == "livros" && entrada["autor_ids"] != nil {
-			if err := dentro.salvarAutores(ctx, id, entrada["autor_ids"]); err != nil {
-				return err
-			}
-		}
-		if r.Nome == "pedidos" && entrada["itens"] != nil {
-			if err := dentro.salvarItens(ctx, id, entrada["itens"]); err != nil {
-				return err
-			}
-		}
-		registro, err = dentro.detalhe(ctx, r, id)
-		return err
-	})
-	return registro, err
+		},
+	}
+	switch {
+	case r.Nome == "livros" && entrada["autor_ids"] != nil:
+		plan.Associations = append(plan.Associations, func(ctx context.Context, tx orm.Queryer, g *gravacao) error {
+			return (Cadastro{tx, c.dialeto}).salvarAutores(ctx, g.id, entrada["autor_ids"])
+		})
+	case r.Nome == "pedidos" && entrada["itens"] != nil:
+		plan.Associations = append(plan.Associations, func(ctx context.Context, tx orm.Queryer, g *gravacao) error {
+			return (Cadastro{tx, c.dialeto}).salvarItens(ctx, g.id, entrada["itens"])
+		})
+	}
+	salvo, err := orm.SaveGraph(ctx, c.db, gravacao{id: id}, plan)
+	return salvo.registro, err
 }
 
 func (c Cadastro) travarAgregado(ctx context.Context, r *Recurso, id int64) error {

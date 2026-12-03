@@ -25,8 +25,8 @@ As proteções atuais incluem [middleware de origem](../examples/cms/routes.go) 
 | --- | --- | --- |
 | `Cake\Database` | `database/sql`, [parâmetros posicionais](../orm/positional.go), [dialetos de paginação](../orm/paginate.go), transações e chaves geradas. SQLite, SQL Server e MySQL estão nos exemplos. | Builder de expressões e joins explícitos, agregações, unions, subconsultas, locking, conversão de tipos e operações em lote. |
 | `Cake\Datasource` | [`Queryer`, projeções e tabelas](../orm/table.go), opções de lista, resultados tipados e [paginação](../orm/paginate.go). | Localização de repositórios configuráveis, result sets com transformação, regras reutilizáveis e cache de consultas. |
-| `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go) e [Timestamp](../orm/timestamp.go). A livraria cobre relações opcionais e autorreferentes. Políticas de escrita de coleções são código dos exemplos. | Finders reutilizáveis, tipos compostos, hidratação configurável, gravação de árvores de associações, alternativas de carregamento, callbacks e outros Behaviors. |
-| `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O Bake emite regras a partir do esquema e os exemplos exercitam unicidade e referências. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores, validação aninhada e regras por operação. |
+| `Cake\ORM` | [Tables e persistência](../orm/table.go), structs de entidade, `Contain`, [associações diretas](../orm/direct_associations.go), [N:N, matching e junção](../orm/belongs_to_many.go) e [Timestamp](../orm/timestamp.go). A livraria cobre relações opcionais e autorreferentes. Finders componíveis e regras de gravação têm exemplos no CMS. | Tipos compostos, hidratação configurável, gravação de árvores de associações, alternativas de carregamento, callbacks e outros Behaviors. |
+| `Cake\Validation` | [Campos tipados, presença, nulos e erros por campo](../validation/validation.go). O CMS usa regras por operação. CMS e livraria exercitam unicidade e referências. O Bake emite regras a partir do esquema. | Catálogo de regras e mensagens, conjuntos nomeados, condições, provedores e validação aninhada. |
 | `Cake\Form` | [`web.Form`](../web/form.go) decodifica formulários, chama ações tipadas e volta a exibir erros. [`view.Form`](../view/form.go) renderiza controles e valores. | Formulários sem Table com esquema e validação declarativos, formulários aninhados, campos compostos e execução reutilizável. |
 | `Cake\Event` | Chamadas explícitas nos fluxos dos exemplos. | Registrador de listeners, prioridades, propagação, eventos de Table e eventos após commit. |
 | `Cake\Collection` | Slices, iteração e funções padrão do Go. | Equivalentes demonstrados para pipeline preguiçoso, agrupar, indexar, combinar e reduzir result sets. |
@@ -99,3 +99,37 @@ O CMS usa UTC com precisão de segundos. A migração 005 adiciona as colunas em
 O [teste SQLite](../examples/cms/timestamp_test.go) controla o relógio. O [comparador HTTP](../scripts/comparar-artigos.py) lê as datas na base fictícia e força uma falha no vínculo com tags depois da tentativa de gravar o artigo. Ele confere que o rollback preserva as datas, o título e as tags anteriores e que uma criação revertida fica fora do banco.
 
 Com as duas aplicações na mesma base criada com `-BancoTeste`, execute `python scripts/comparar-artigos.py --timestamp --base-teste $base`. Para MySQL, acrescente `--banco mysql`.
+
+## Finders por tag e autor
+
+A [Table de artigos](../examples/cms/model/table/articles.go) declara os filtros reutilizáveis. No CakePHP, os métodos `findTagged` e `findOwnedBy` recebem uma consulta. No Go, os métodos retornam um `orm.Finder[entity.Article]` que transforma a consulta tipada. A aplicação decide quais finders aplicar antes de carregar `Users` e paginar. [Finders personalizados no CakePHP](https://book.cakephp.org/5.x/orm/retrieving-data-and-resultsets.html#custom-finder-methods)
+
+```php
+$query = $this->Articles->find('tagged', tags: ['go'])
+    ->find('ownedBy', email: 'lia@example.org')
+    ->contain(['Users'])
+    ->orderBy(['Articles.id' => 'ASC']);
+$page = $this->paginate($query);
+```
+
+```go
+page, err := articles.Find().
+    With(articles.Tagged("go"), articles.OwnedBy("lia@example.org")).
+    Contain(articles.Users).OrderByID().Paginate(ctx, settings.Request(query))
+```
+
+`GET /articles?tag=go&author=lia%40example.org&limit=1` exercita os dois filtros. `tag=` seleciona artigos sem tags. Execute `python scripts/comparar-artigos.py --finders --html` para conferir registros, autores, contagem e o link da página seguinte.
+
+## Validação e regras dos artigos
+
+`FieldRules[string]` corresponde à declaração de `validationDefault()` da Table. O título é obrigatório na criação. Na edição, um campo omitido preserva o título. Valor nulo, vazio, de tipo incorreto ou fora dos limites produz o erro de campo correspondente.
+
+Na gravação, `ExistsIn` e `Unique` são regras da Table equivalentes às do `buildRules()` do CakePHP. `Unique` pode excluir o ID do registro editado. A transação usa os mesmos erros de referência e unicidade que o controller já publica. As restrições SQL continuam protegendo a integridade do banco.
+
+A livraria reaproveita `ExistsIn` nos cadastros com chave estrangeira. No CMS, `python scripts/comparar-artigos.py --formulario --escrita --crud --base-teste $base` compara as respostas e efeitos de criação e edição.
+
+## Gravação de registros relacionados
+
+`orm.SaveGraph` executa a gravação principal, as associações e `AfterSave` na mesma transação. `AfterCommit` recebe o resultado somente após o commit. Um erro em qualquer etapa transacional reverte o conjunto. Para garantir essa ordem, a API exige uma conexão que permita ao ORM iniciar e confirmar a transação.
+
+O [cadastro da livraria](../examples/livraria/cadastro/escrita.go) usa as etapas para salvar livro e autores ou pedido e itens. O [teste SQLite](../examples/cms/save_graph_test.go) exercita um artigo com tag, recusa a gravação em `AfterSave` e verifica a visibilidade do vínculo em `AfterCommit`.

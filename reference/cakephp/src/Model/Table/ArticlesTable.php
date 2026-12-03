@@ -124,4 +124,11 @@ class ArticlesTable extends Table
 
         return $query->where(['Articles.id IN' => $linked]);
     }
+
+    public function findOwnedBy(SelectQuery $query, string $email): SelectQuery
+    {
+        $users = $this->Users->find()->select(['Users.id'])->where(['Users.email' => $email]);
+
+        return $query->where(['Articles.user_id IN' => $users]);
+    }
 }
