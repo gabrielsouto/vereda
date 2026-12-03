@@ -58,6 +58,8 @@ func describeError(err error) errorPage {
 		return errorPage{Status: http.StatusBadRequest, Message: "JSON inválido"}
 	case errors.Is(err, ErrConflict):
 		return errorPage{Status: http.StatusConflict, Message: "Conflito com os registros existentes"}
+	case errors.Is(err, ErrUnauthorized):
+		return errorPage{Status: http.StatusUnauthorized, Message: "Autenticação necessária"}
 	case errors.Is(err, ErrForbidden):
 		return errorPage{Status: http.StatusForbidden, Message: "Acesso negado"}
 	default:

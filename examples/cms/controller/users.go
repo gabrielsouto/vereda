@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/gabrielsouto/vereda/auth"
 	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
 	"github.com/gabrielsouto/vereda/examples/cms/model/table"
 	"github.com/gabrielsouto/vereda/view"
@@ -42,8 +41,8 @@ func (c UsersController) Login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		email := r.PostForm.Get("email")
-		user, err := c.Users.FindByEmail(r.Context(), email)
-		if err == nil && auth.CheckPassword(user.Password, r.PostForm.Get("password")) {
+		user, ok, err := c.Users.IdentifyPassword(r.Context(), email, r.PostForm.Get("password"))
+		if err == nil && ok {
 			if err := c.Auth.SignInRequest(w, r, user.ID); err != nil {
 				web.ReplyJSON(w, http.StatusOK, nil, err)
 				return

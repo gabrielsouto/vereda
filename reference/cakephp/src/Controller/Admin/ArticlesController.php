@@ -23,8 +23,8 @@ final class ArticlesController extends AppController
 
     public function index(): void
     {
-        $identity = $this->request->getAttribute('identity');
-        $articles = $this->fetchTable('Articles')->find('ownedBy', email: $identity->get('email'))
+        $query = $this->Authorization->applyScope($this->fetchTable('Articles')->find(), 'owned');
+        $articles = $query
             ->contain(['Users'])->select(self::FIELDS)->orderByAsc('Articles.id')->all();
         $this->set('articles', $articles);
         $this->viewBuilder()->setOption('serialize', ['articles']);

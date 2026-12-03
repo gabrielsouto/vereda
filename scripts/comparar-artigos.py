@@ -1,6 +1,7 @@
 ﻿"""Compara as respostas HTTP locais do Go e do CakePHP com a fixture esperada."""
 
 import argparse
+from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from html import unescape
@@ -527,6 +528,55 @@ def comparar_cliente_http(portas):
             if actual != expected:
                 raise SystemExit(f"{name}: cliente HTTP em {scenario}: {actual!r}, esperava {expected!r}")
     print("Go e CakePHP: sucesso, 404, redirect, certificado, timeout, cancelamento prévio e tentativas conferidos.")
+
+
+def comparar_acesso(portas, artigos):
+    root = "/api/access/articles"
+    summaries = [{key: article[key] for key in ("id", "title", "user_id")} for article in artigos]
+    by_id = {article["id"]: article for article in summaries}
+
+    def basic(email, password=SENHA):
+        return "Basic " + b64encode(f"{email}:{password}".encode("utf-8")).decode("ascii")
+
+    for name, port in portas:
+        empty = Navegador(port)
+        lia = Navegador(port, LIA)
+
+        def get(browser, path, status, expected, authorization=None):
+            request = Request(f"http://127.0.0.1:{port}{path}", headers={"Accept": "application/json"})
+            if authorization is not None:
+                request.add_header("Authorization", authorization)
+            try:
+                response = browser.abrir(request, timeout=15)
+            except HTTPError as error:
+                response = error
+            with response:
+                actual = json.load(response)
+                if response.status != status or actual != expected:
+                    raise SystemExit(f"{name}: {path}: HTTP {response.status} {actual!r}, esperava {status} {expected!r}")
+                if response.headers.get("Cache-Control") != "private, no-store":
+                    raise SystemExit(f"{name}: dados de acesso sem política de cache privada")
+                if status == 401 and response.headers.get("WWW-Authenticate") != 'Basic realm="Vereda CMS"':
+                    raise SystemExit(f"{name}: HTTP 401 sem desafio Basic")
+
+        unauthorized = {"error": "Autenticação necessária"}
+        forbidden = {"error": "Acesso negado"}
+        get(empty, root, 401, unauthorized)
+        get(empty, root + "/10", 401, unauthorized)
+        for browser, header, method, owner, can_view, denied in [
+            (lia, None, "session", 7, 10, 20),
+            (empty, basic(RUI), "basic", 9, 20, 10),
+            (lia, basic(RUI), "basic", 9, 20, 10),
+        ]:
+            get(browser, root, 200, {"method": method, "articles": [a for a in summaries if a["user_id"] == owner]}, header)
+            get(browser, root + f"/{can_view}", 200, {"method": method, "article": by_id[can_view]}, header)
+            get(browser, root + f"/{denied}", 403, forbidden, header)
+            get(browser, root + "/999999", 404, {"error": "Recurso não encontrado"}, header)
+        get(lia, root, 401, unauthorized, basic(RUI, "incorreta"))
+        get(lia, root, 401, unauthorized, "Basic @invalid@")
+        get(empty, root, 401, unauthorized)
+        get(lia, root, 200, {"method": "session", "articles": [a for a in summaries if a["user_id"] == 7]})
+    print("Go e CakePHP: sessão, Basic, precedência, desafio 401 e visibilidade por autor conferidos.")
 
 
 class Tokens(HTMLParser):
@@ -1784,6 +1834,7 @@ parser.add_argument("--politicas-http", action="store_true", help="Compara uploa
 parser.add_argument("--diagnosticos-http", action="store_true", help="Compara cabeçalhos, HTTPS e renderização dos erros")
 parser.add_argument("--resumo-editorial", action="store_true", help="Compara mensagens, moeda, fuso e calendário do resumo editorial")
 parser.add_argument("--cliente-http", action="store_true", help="Compara clientes HTTP contra o servidor local de teste")
+parser.add_argument("--acesso", action="store_true", help="Compara estratégias de autenticação e escopo por autor")
 parser.add_argument("--diagnosticos-log-go", help="Arquivo local do logger Go para conferir a correlação")
 parser.add_argument("--diagnosticos-log-cake", help="Arquivo local do logger CakePHP para conferir a correlação")
 parser.add_argument("--escrita", action="store_true",
@@ -1792,7 +1843,7 @@ parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserve
                     help="Banco dos servidores comparados, usado para restaurar os dados ao final")
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
-grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita, args.validacao_composta, args.contato, args.politicas_http,
+grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita, args.validacao_composta, args.contato, args.politicas_http, args.acesso,
                   args.auth, args.timestamp, args.editorial, args.eventos, args.rotas, args.tree, args.tree_advanced, args.translate))
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
     parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
@@ -1913,6 +1964,8 @@ if args.resumo_editorial:
     comparar_resumo_editorial(portas, esperado)
 if args.cliente_http:
     comparar_cliente_http(portas)
+if args.acesso:
+    comparar_acesso(portas, esperado)
 
 if args.html and not args.vazia:
     comparar_html(portas)

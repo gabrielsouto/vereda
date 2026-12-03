@@ -131,11 +131,24 @@ class Application extends BaseApplication implements
      */
     public function getAuthenticationService(ServerRequestInterface $request): AuthenticationServiceInterface
     {
+        $fields = ['username' => 'email', 'password' => 'password'];
+        if (($request->getAttribute('params', [])['controller'] ?? null) === 'ArticleAccess') {
+            $service = new AuthenticationService();
+            $peer = $request->getServerParams()['REMOTE_ADDR'] ?? '';
+            $secure = $request->getUri()->getScheme() === 'https' || in_array($peer, ['127.0.0.1', '::1'], true);
+            if ($request->hasHeader('Authorization') && $secure) {
+                // A solicitação explícita de Basic tem precedência sobre o cookie.
+                $service->loadAuthenticator('Authentication.HttpBasic', ['fields' => $fields, 'skipChallenge' => true]);
+            } else {
+                $service->loadAuthenticator('Authentication.Session');
+            }
+
+            return $service;
+        }
         $service = new AuthenticationService([
             'unauthenticatedRedirect' => '/users/login',
             'queryParam' => 'redirect',
         ]);
-        $fields = ['username' => 'email', 'password' => 'password'];
         $service->loadAuthenticator('Authentication.Session');
         $service->loadAuthenticator('Authentication.Form', [
             'fields' => $fields,

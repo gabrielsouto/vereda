@@ -19,12 +19,11 @@ type ArticleList struct {
 }
 
 func (c ArticlesController) Index(ctx context.Context, _ url.Values) (ArticleList, error) {
-	user, ok := web.Identity[entity.User](ctx)
-	if !ok {
-		return ArticleList{}, web.ErrForbidden
+	query, err := policy.ScopeOwner(ctx, c.Articles.Find())
+	if err != nil {
+		return ArticleList{}, err
 	}
-	t := c.Articles
-	articles, err := t.Find().With(t.OwnedBy(user.Email)).Contain(t.Users).OrderByID().All(ctx)
+	articles, err := query.Contain(c.Articles.Users).OrderByID().All(ctx)
 	return ArticleList{Articles: articles}, err
 }
 

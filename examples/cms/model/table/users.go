@@ -2,7 +2,10 @@ package table
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 
+	"github.com/gabrielsouto/vereda/auth"
 	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
 	"github.com/gabrielsouto/vereda/orm"
 )
@@ -29,4 +32,19 @@ func (t UsersTable) Get(ctx context.Context, id int64) (entity.User, error) {
 // FindByEmail devolve sql.ErrNoRows quando o e-mail não existe.
 func (t UsersTable) FindByEmail(ctx context.Context, email string) (entity.User, error) {
 	return t.Find().OneBy(ctx, "email", email)
+}
+
+// IdentifyPassword é o identificador compartilhado pelo formulário e por Basic.
+func (t UsersTable) IdentifyPassword(ctx context.Context, email, password string) (entity.User, bool, error) {
+	user, err := t.FindByEmail(ctx, email)
+	if errors.Is(err, sql.ErrNoRows) {
+		return entity.User{}, false, nil
+	}
+	if err != nil {
+		return entity.User{}, false, err
+	}
+	if !auth.CheckPassword(user.Password, password) {
+		return entity.User{}, false, nil
+	}
+	return user, true, nil
 }

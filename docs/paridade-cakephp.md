@@ -53,8 +53,8 @@ O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-e
 
 | Projeto | Situação no Vereda |
 | --- | --- |
-| Authentication | [Senha, login e middleware de identidade](../web/auth.go). Provedores, autenticação por outros identificadores e estratégias combináveis são casos futuros. |
-| Authorization | O CMS aplica uma [política tipada](../web/policy.go) de autoria no controller. Escopos de consulta e mensagens por decisão estão em aberto. |
+| Authentication | [Login e sessão](../web/auth.go), identificadores tipados e [composição de estratégias](#sessão-basic-e-escopo-de-autoria). O CMS combina sessão e HTTP Basic na API de acesso. |
+| Authorization | [Política tipada de autoria](../examples/cms/policy/article.go) para decidir o acesso ao artigo e restringir a consulta antes de executá-la. |
 | Bake | [Gera CRUD e associações](../bake/generate.go). Gerar estrutura de aplicação, comandos, configurações por projeto e opções adicionais de scaffolding são casos futuros. |
 | Chronos | `time` e [`calendar`](../calendar/calendar.go) cobrem fusos, início da semana e recorrência mensal com relógio injetável. O CakePHP da referência fixa `cakephp/chronos` 3.5.2. |
 | Debug Kit | Diagnóstico hoje por testes, logs e coleta do benchmark. Uma inspeção local de requests, consultas, cache e tempos está em aberto. |
@@ -717,3 +717,32 @@ python scripts/comparar-artigos.py --cliente-http --detalhe --go 8080 --cake 876
 [Cliente Go](../httpclient/client.go) · [Fixture HTTP/TLS](../scripts/http-fixture.py) · [Referência em CakePHP](../reference/cakephp/src/Controller/NetworkCheckController.php) · [Cliente HTTP do CakePHP](https://book.cakephp.org/5.x/core-libraries/httpclient.html)
 
 A comparação `--cliente-http --detalhe` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Conferiu o cabeçalho recebido pelo servidor local, 503 seguido de sucesso em duas tentativas, 404 em uma tentativa, redirect desabilitado, timeout, rejeição de certificado e cancelamento antes do envio. Os testes Go cobriram também o limite de tentativas, corpos reproduzíveis, TLS com uma raiz confiável e cancelamento durante a requisição e o intervalo de retry. [Testes do cliente](../httpclient/client_test.go) · [Teste do CMS](../examples/cms/http_client_test.go)
+
+## Sessão, Basic e escopo de autoria
+
+`GET /api/access/articles` lista os artigos do autor autenticado, em ordem de ID. `GET /api/access/articles/{id}` também verifica a autoria. As duas rotas aceitam o cookie do login ou HTTP Basic com o mesmo identificador de e-mail e senha. O JSON indica a estratégia escolhida em `method`.
+
+```go
+scope := router.Scope("/api/access", "access:").With(
+    web.Authenticate(authn.Label, basic, authn.SessionStrategy()),
+    web.RequireAPI[entity.User](`Basic realm="Vereda CMS"`),
+)
+query, err := policy.ScopeOwner(ctx, articles.Find())
+```
+
+```php
+$query = $this->Authorization->applyScope($this->fetchTable('Articles')->find(), 'owned');
+$allowed = $this->Authorization->can($article, 'viewInAdmin');
+```
+
+A declaração põe Basic primeiro. Se chegar um cabeçalho `Authorization` inválido, a resposta é 401 mesmo quando há uma sessão válida. O cliente anônimo também recebe 401, com `WWW-Authenticate`. Um artigo de outro autor recebe 403. O escopo de listagem inclui `articles.user_id` no SQL. A interface HTML administrativa reutiliza o escopo. A referência usa os autenticadores e identificadores do plugin Authentication e as políticas ORM do plugin Authorization.
+
+O exemplo aceita HTTP Basic pelo loopback do laboratório e por HTTPS. Para experimentar com o CMS em execução no modo de demonstração, use o usuário fictício.
+
+```powershell
+curl.exe -u "lia@example.org:vereda-lab" http://127.0.0.1:8080/api/access/articles
+```
+
+[Estratégias Go](../web/auth_strategy.go) · [Política Go](../examples/cms/policy/article.go) · [Escopo CakePHP](../reference/cakephp/src/Policy/ArticlesTablePolicy.php) · [AuthorizationComponent](https://book.cakephp.org/authorization/3/component.html)
+
+`comparar-artigos.py --acesso --rotas --detalhe` passou com CakePHP 5.4.5 em bases fictícias no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. A comparação conferiu sessão, Basic, precedência com cookie, desafio 401, autoria na listagem e no detalhe, artigo ausente e painel administrativo. Os testes em Go confirmaram o predicado de autoria no SQL, o tratamento de erros e a recusa de Basic por HTTP fora do loopback. `go test -count=1` e `go vet` passaram nos três módulos. [Testes do middleware](../web/auth_strategy_test.go) · [Teste HTTP do CMS](../examples/cms/access_test.go)

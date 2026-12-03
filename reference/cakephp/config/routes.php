@@ -51,6 +51,8 @@ return function (RouteBuilder $routes): void {
         });
     });
     $routes->scope('/api', ['_namePrefix' => 'api:'], function (RouteBuilder $api): void {
+        $api->get('/access/articles', 'ArticleAccess::index');
+        $api->get('/access/articles/{id}', 'ArticleAccess::view')->setPass(['id']);
         $api->resources('Articles', [
             'only' => ['index'], 'actions' => ['index' => 'resourceIndex'],
             'connectOptions' => ['_name' => 'articles:index'],

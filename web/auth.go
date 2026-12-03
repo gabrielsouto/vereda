@@ -9,8 +9,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"github.com/gabrielsouto/vereda/view"
 )
 
 // ErrForbidden corresponde à ForbiddenException do plugin Authorization: o
@@ -45,32 +43,26 @@ func Identity[I any](ctx context.Context) (I, bool) {
 // Middleware carrega a identidade da sessão em todas as requisições,
 // como o AuthenticationMiddleware.
 func (a Auth[I]) Middleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return Authenticate(a.Label, a.SessionStrategy())(next)
+}
+
+// SessionStrategy recarrega a identidade registrada na sessão.
+func (a Auth[I]) SessionStrategy() Strategy[I] {
+	return Strategy[I]{Name: "session", Resolve: func(r *http.Request) (I, AuthState, error) {
+		var zero I
 		id, ok, err := a.readSession(r)
+		if err != nil || !ok {
+			return zero, NoCredentials, err
+		}
+		user, err := a.Load(r.Context(), id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return zero, NoCredentials, nil
+		}
 		if err != nil {
-			reportHTTPError(w, http.StatusInternalServerError, err)
-			http.Error(w, "Erro interno", http.StatusInternalServerError)
-			return
+			return zero, Rejected, err
 		}
-		if ok {
-			identity, err := a.Load(r.Context(), id)
-			switch {
-			case err == nil:
-				ctx := context.WithValue(r.Context(), identityKey{}, identity)
-				if a.Label != nil {
-					ctx = view.WithIdentity(ctx, a.Label(identity))
-				}
-				r = r.WithContext(ctx)
-			case !errors.Is(err, sql.ErrNoRows):
-				// Banco fora do ar não é o mesmo que sessão vencida: responde 500.
-				reportHTTPError(w, http.StatusInternalServerError, err)
-				http.Error(w, "Erro interno", http.StatusInternalServerError)
-				return
-			}
-			// Usuário apagado: segue sem identidade, como uma sessão vencida.
-		}
-		next.ServeHTTP(w, r)
-	})
+		return user, Authenticated, nil
+	}}
 }
 
 // Require exige login, como uma action fora de allowUnauthenticated(): sem
