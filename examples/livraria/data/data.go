@@ -117,5 +117,8 @@ func Prepare(ctx context.Context, db *sql.DB, livros int, driver string) error {
 	if err := insert("item_pedido", "id, pedido_id, livro_id, quantidade", []string{"(1, 1, 1, 2)", "(2, 1, 3, 1)"}); err != nil {
 		return err
 	}
+	if err := insert("devolucao", "id, pedido_id, quantidade", []string{"(1, 1, 1)", "(2, 1, 2)"}); err != nil {
+		return err
+	}
 	return tx.Commit()
 }

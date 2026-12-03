@@ -88,3 +88,52 @@ func TestRelatorioPrecosPorEditora(t *testing.T) {
 		}
 	}
 }
+
+func TestRelatorioMovimentosPorCliente(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { db.Close() })
+	if err := data.Prepare(t.Context(), db, 8, "sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	// Duas devoluções projetam o mesmo pedido. DISTINCT deve produzir uma linha.
+	devolucoes := orm.Select(db, "devolucao", func(id *int64) []any { return []any{id} }, orm.Col("pedido_id"))
+	ids, err := devolucoes.Distinct().All(t.Context())
+	if err != nil || len(ids) != 1 || ids[0] != 1 {
+		t.Fatalf("pedidos distintos = %v, %v", ids, err)
+	}
+	for _, tc := range []struct {
+		query string
+		row   string
+		total int
+	}{
+		{"?limit=1", `{"cliente_id":1,"movimentos":3,"unidades_devolvidas":3}`, 2},
+		{"?unicos=1&limit=1", `{"cliente_id":1,"movimentos":1,"unidades_devolvidas":3}`, 2},
+		{"?limit=1&page=2", `{"cliente_id":2,"movimentos":1,"unidades_devolvidas":null}`, 2},
+		{"?unidades=2&minimo=2", `{"cliente_id":1,"movimentos":2,"unidades_devolvidas":2}`, 1},
+		{"?cliente=Cliente%2002", `{"cliente_id":2,"movimentos":1,"unidades_devolvidas":null}`, 1},
+		{"?unicos=1&minimo=2", "", 0},
+	} {
+		record := &recordingDB{DB: db}
+		w := httptest.NewRecorder()
+		routes(record, orm.SQLite, false).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/relatorios/movimentos-por-cliente"+tc.query, nil))
+		var response struct {
+			Clientes json.RawMessage `json:"clientes"`
+			Paging   orm.Paging      `json:"paging"`
+		}
+		err := json.Unmarshal(w.Body.Bytes(), &response)
+		if err != nil || w.Code != 200 || string(response.Clientes) != "["+tc.row+"]" || response.Paging.TotalCount != tc.total || record.queries != 2 {
+			t.Fatalf("%s: HTTP %d, %d consultas, %s (%v)", tc.query, w.Code, record.queries, w.Body, err)
+		}
+	}
+	for query, code := range map[string]int{"?minimo=2&limit=1&page=2": 404, "?minimo=0": 422} {
+		w := httptest.NewRecorder()
+		routes(db, orm.SQLite, false).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/relatorios/movimentos-por-cliente"+query, nil))
+		if w.Code != code {
+			t.Fatalf("%s: HTTP %d, esperava %d: %s", query, w.Code, code, w.Body)
+		}
+	}
+}

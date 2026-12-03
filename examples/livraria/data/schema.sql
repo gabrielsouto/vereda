@@ -70,3 +70,10 @@ CREATE TABLE item_pedido (
     FOREIGN KEY (livro_id) REFERENCES livro(id)
 );
 CREATE INDEX ix_item_pedido_livro ON item_pedido(livro_id);
+CREATE TABLE devolucao (
+    id INT NOT NULL PRIMARY KEY,
+    pedido_id INT NOT NULL,
+    quantidade INT NOT NULL CHECK (quantidade > 0),
+    FOREIGN KEY (pedido_id) REFERENCES pedido(id)
+);
+CREATE INDEX ix_devolucao_pedido ON devolucao(pedido_id);

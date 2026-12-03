@@ -63,6 +63,11 @@ type selectJoin struct {
 	on          Predicate
 }
 
+type selectUnion struct {
+	query SelectStatement
+	all   bool
+}
+
 type sortTerm struct {
 	expr Expr
 	desc bool
@@ -71,15 +76,18 @@ type sortTerm struct {
 // SelectQuery monta uma projeção tipada. Cada método devolve uma consulta que
 // pode ser modificada sem interferir na consulta de origem.
 type SelectQuery[T any] struct {
-	db      Queryer
-	table   string
-	targets func(*T) []any
-	fields  []Expr
-	joins   []selectJoin
-	where   []Predicate
-	group   []Expr
-	having  []Predicate
-	order   []sortTerm
+	db       Queryer
+	table    string
+	source   SelectStatement
+	targets  func(*T) []any
+	fields   []Expr
+	joins    []selectJoin
+	where    []Predicate
+	group    []Expr
+	having   []Predicate
+	order    []sortTerm
+	distinct bool
+	unions   []selectUnion
 }
 
 // Select inicia uma consulta. targets informa os destinos de Scan na mesma
@@ -121,11 +129,33 @@ func (q SelectQuery[T]) OrderBy(field Expr, descending bool) SelectQuery[T] {
 // Build devolve o SQL e os parâmetros. No MySQL, use a conexão Positional.
 func (q SelectQuery[T]) Build() (string, []any, error) {
 	b := selectSQL{}
+	statement := q.compile(&b)
+	if b.err != nil {
+		return "", nil, b.err
+	}
+	return statement, b.args, nil
+}
+
+func (q SelectQuery[T]) arity() int     { return len(q.fields) }
+func (q SelectQuery[T]) ordered() bool  { return len(q.order) > 0 }
+func (q SelectQuery[T]) compound() bool { return len(q.unions) > 0 }
+
+func (q SelectQuery[T]) compile(b *selectSQL) string {
 	if len(q.fields) == 0 {
-		return "", nil, fmt.Errorf("orm: SELECT sem campos")
+		b.fail("SELECT sem campos")
+		return ""
 	}
 	var statement strings.Builder
-	statement.WriteString("SELECT " + b.expressions(q.fields) + " FROM " + b.identifier(q.table, true))
+	statement.WriteString("SELECT ")
+	if q.distinct {
+		statement.WriteString("DISTINCT ")
+	}
+	statement.WriteString(b.expressions(q.fields) + " FROM ")
+	if q.source == nil {
+		statement.WriteString(b.identifier(q.table, true))
+	} else {
+		statement.WriteString("(" + b.subquery(q.source) + ") AS " + b.identifier(q.table, false))
+	}
 	for _, join := range q.joins {
 		statement.WriteString(" " + join.kind + " JOIN " + b.identifier(join.table, true) + " ON " + b.expr(join.on.Expr))
 	}
@@ -138,6 +168,21 @@ func (q SelectQuery[T]) Build() (string, []any, error) {
 	if len(q.having) > 0 {
 		statement.WriteString(" HAVING " + b.predicates(q.having, " AND "))
 	}
+	for _, union := range q.unions {
+		if union.query == nil || union.query.arity() != q.arity() {
+			b.fail("UNION exige projeções com a mesma quantidade de campos")
+			break
+		}
+		statement.WriteString(" UNION ")
+		if union.all {
+			statement.WriteString("ALL ")
+		}
+		operand := b.subquery(union.query)
+		if union.query.compound() {
+			operand = "SELECT * FROM (" + operand + ") AS vereda_union"
+		}
+		statement.WriteString(operand)
+	}
 	if len(q.order) > 0 {
 		terms := make([]string, 0, len(q.order))
 		for _, order := range q.order {
@@ -149,10 +194,7 @@ func (q SelectQuery[T]) Build() (string, []any, error) {
 		}
 		statement.WriteString(" ORDER BY " + strings.Join(terms, ", "))
 	}
-	if b.err != nil {
-		return "", nil, b.err
-	}
-	return statement.String(), b.args, nil
+	return statement.String()
 }
 
 func (q SelectQuery[T]) All(ctx context.Context) ([]T, error) {
@@ -160,6 +202,10 @@ func (q SelectQuery[T]) All(ctx context.Context) ([]T, error) {
 	if err != nil {
 		return nil, err
 	}
+	return q.list(ctx, statement, args...)
+}
+
+func (q SelectQuery[T]) list(ctx context.Context, statement string, args ...any) ([]T, error) {
 	if q.db == nil || q.targets == nil {
 		return nil, fmt.Errorf("orm: SELECT exige conexão e destinos de leitura")
 	}

@@ -134,6 +134,41 @@ def comparar_precos(portas, livros):
     print("Relatório de preços igual em Go e CakePHP, com agregações, nulos, lista vazia e filtro de título literal.")
 
 
+def comparar_movimentos(portas):
+    base = "/relatorios/movimentos-por-cliente"
+    todos = [(1, 3, 3), (2, 1, None)]
+    for query, rows, total, page, limit in (
+        ("", todos, 2, 1, 20),
+        ("?unicos=1", [(1, 1, 3), (2, 1, None)], 2, 1, 20),
+        ("?limit=1", todos[:1], 2, 1, 1),
+        ("?limit=1&page=2", todos[1:], 2, 2, 1),
+        ("?unidades=2&minimo=2", [(1, 2, 2)], 1, 1, 20),
+        ("?unidades=3", [(1, 1, None), (2, 1, None)], 2, 1, 20),
+        ("?cliente=Cliente%2002", todos[1:], 1, 1, 20),
+        ("?unicos=1&minimo=2", [], 0, 1, 20),
+    ):
+        clientes = [{"cliente_id": i, "movimentos": n, "unidades_devolvidas": q} for i, n, q in rows]
+        pages = max(1, (total + limit - 1) // limit)
+        start = (page - 1) * limit + 1 if rows else 0
+        paging = {"count": len(rows), "totalCount": total, "perPage": limit, "pageCount": pages,
+                  "currentPage": page, "requestedPage": page, "start": start,
+                  "end": start + len(rows) - 1 if rows else 0, "hasPrevPage": page > 1, "hasNextPage": page < pages}
+        for porta in portas:
+            resposta = consultar(porta, base + query)
+            if resposta != (200, {"clientes": clientes, "paging": paging}):
+                raise SystemExit(f"Porta {porta}, movimentos divergentes em {base + query}: {resposta!r}")
+    not_found = {"error": "Recurso não encontrado"}
+    erro = {"errors": {"filtros": {"formato": "Filtros de movimentos inválidos"}}}
+    for porta in portas:
+        for query in ("?limit=1&page=3", "?minimo=2&limit=1&page=2"):
+            if consultar(porta, base + query) != (404, not_found):
+                raise SystemExit(f"Porta {porta}, página acima do total filtrado: {query}")
+        for query in ("?unicos=2", "?minimo=0", "?unidades=abc", "?cliente%5B%5D=Cliente"):
+            if consultar(porta, base + query) != (422, erro):
+                raise SystemExit(f"Porta {porta}, filtro de movimentos inválido aceito: {query}")
+    print("Relatório de movimentos igual em Go e CakePHP, com UNION, UNION ALL, subconsultas e paginação por cliente.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--go", type=int, default=8090)
@@ -141,6 +176,7 @@ if __name__ == "__main__":
     parser.add_argument("--livros", type=int, default=20000)
     parser.add_argument("--relatorios", action="store_true", help="Compara o relatório de livros por editora")
     parser.add_argument("--precos", action="store_true", help="Compara as estatísticas de preço por editora")
+    parser.add_argument("--movimentos", action="store_true", help="Compara pedidos e devoluções agrupados por cliente")
     parser.add_argument("--escrita", action="store_true", help="Executa o CRUD cruzado em uma base fictícia de teste")
     args = parser.parse_args()
     if args.livros < 8:
@@ -150,6 +186,8 @@ if __name__ == "__main__":
         comparar_relatorio((args.go, args.cake), args.livros)
     if args.precos:
         comparar_precos((args.go, args.cake), args.livros)
+    if args.movimentos:
+        comparar_movimentos((args.go, args.cake))
     if args.escrita:
         from livraria_cadastro import conferir_cadastro
 

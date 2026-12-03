@@ -135,19 +135,26 @@ func (q Query[T]) Paginate(ctx context.Context, req PageRequest) (Page[T], error
 		return page, err
 	}
 
+	return finishPage(page, req, total)
+}
+
+func finishPage[T any](page Page[T], req PageRequest, total int) (Page[T], error) {
 	p := Paging{Count: len(page.Items), TotalCount: total, PerPage: req.Limit, RequestedPage: req.Page}
 	if req.custom {
 		p.Limit = req.Limit
 	}
 	p.Sort, p.Direction = req.Sort, req.Direction
-	p.PageCount = max((total+req.Limit-1)/req.Limit, 1)
+	p.PageCount = 1
+	if total > 0 {
+		p.PageCount = 1 + (total-1)/req.Limit
+	}
 	p.CurrentPage = min(req.Page, p.PageCount)
 	if p.Count > 0 {
 		p.Start = (p.CurrentPage-1)*req.Limit + 1
 		p.End = p.Start + p.Count - 1
 	}
 	p.HasPrevPage = p.CurrentPage > 1
-	p.HasNextPage = total > p.CurrentPage*req.Limit
+	p.HasNextPage = p.CurrentPage < p.PageCount
 	page.Paging = p
 	if req.Page > p.CurrentPage {
 		return page, ErrPageOutOfBounds
@@ -161,6 +168,10 @@ func (q Query[T]) count(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	return scanCount(rows)
+}
+
+func scanCount(rows *sql.Rows) (int, error) {
 	defer rows.Close()
 	var total int
 	if rows.Next() {

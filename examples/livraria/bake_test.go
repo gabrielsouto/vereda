@@ -68,9 +68,9 @@ func TestBakeRelacoes(t *testing.T) {
 			}
 		}
 	}
-	pedido := check("pedido", nil, []key{{"item_pedido", "pedido_id"}})
+	pedido := check("pedido", nil, []key{{"devolucao", "pedido_id"}, {"item_pedido", "pedido_id"}})
 	if !strings.Contains(pedido["model/table/pedido.go"], "orm.HasMany[entity.Pedido, entity.ItemPedido]") ||
-		!strings.Contains(pedido["model/table/pedido.go"], "Contain(t.Cliente, t.Funcionario, t.ItemPedido)") ||
+		!strings.Contains(pedido["model/table/pedido.go"], "Contain(t.Cliente, t.Funcionario, t.Devolucao, t.ItemPedido)") ||
 		!strings.Contains(pedido["model/table/pedido.go"], `t.ExistsIn("cliente_id", e.ClienteID,`) ||
 		!strings.Contains(pedido["controller/pedido.go"], `orm.List(ctx, c.Pedido.DB, "cliente", "nome", "nome")`) ||
 		!strings.Contains(pedido["templates/Pedido/add.html"], `{{.Select "cliente_id" "Cliente" "Selecione" $.Data.ClienteOptions}}`) ||
