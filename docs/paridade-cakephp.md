@@ -233,6 +233,8 @@ Go e CakePHP adquirem a mesma linha de bloqueio antes de alterar categorias. O V
 
 Prepare uma base nova com `-BancoTeste`, inicie os dois servidores contra essa base e execute `python scripts/comparar-artigos.py --tree --base-teste $base` nas portas configuradas. Acrescente `--banco mysql` para MySQL. O comparador cria e remove categorias fictícias em cada versão, verifica a ordem, os caminhos, os descendentes e força um erro de banco durante o movimento. Depois compara no SQL os pais e os limites de cada nó. [Teste SQLite](../examples/cms/tree_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)
 
+A regressão de fechamento passou com CakePHP 5.4.5 no SQL Server 2025 e no MySQL 8.4.13. Ela repetiu a criação, a leitura, o movimento de ramo, a rejeição de ciclos e o rollback com inspeção do estado do banco.
+
 ## Rotas de recursos no CMS
 
 `GET /api/articles` lista artigos e devolve links HTTP para o índice e o primeiro item da página. Esses links usam os nomes `api:articles:index` e `api:articles:view`. O detalhe `GET /api/articles/10/tags/2` devolve a tag 2 do artigo 10. O recurso de tags oferece somente detalhe dentro desse escopo.
@@ -252,6 +254,8 @@ $api->resources('Articles', ['only' => ['index', 'view']], function (RouteBuilde
 O nome de um recurso inclui o escopo e a ação. No CakePHP da referência, `connectOptions` configura os nomes explícitos usados para gerar os mesmos links. O Go registra apenas os handlers fornecidos e delega ao `ServeMux` a resposta para métodos indisponíveis. A referência declara a resposta `OPTIONS` do detalhe que o comparador exercita. [Configuração Go](../examples/cms/routes_resources.go) · [Configuração CakePHP](../reference/cakephp/config/routes.php) · [Rotas de recursos no CakePHP](https://book.cakephp.org/5.x/development/routing.html#resource-routing)
 
 O comparador `--recursos` confere a lista, abre o detalhe pelo link gerado, consulta a tag com dois IDs e verifica 404 para o índice aninhado omitido e 405 para o método indisponível. [Teste com SQLite](../examples/cms/resources_test.go) · [Comparador HTTP](../scripts/comparar-artigos.py)
+
+A regressão de fechamento passou com CakePHP 5.4.5 nos dois bancos com `.\scripts\validar-cms.ps1 -Comparar '--tree','--recursos','--detalhe'`.
 
 ## Translate nos artigos
 
