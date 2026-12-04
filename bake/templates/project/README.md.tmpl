@@ -125,6 +125,32 @@ esses prazos. `duration_seconds: 0` grava sem vencimento. `engine: "null"`
 mantém o perfil disponível, sempre sem acerto de leitura. O valor `null`
 em uma entrada de `caches` remove o perfil da configuração.
 
+## E-mail
+
+Em `config/app_local.json`, `email` guarda os perfis de mensagem e
+`email_transports` guarda os transportes nomeados. Um perfil pode definir
+`from`, `to`, `cc`, `bcc`, `reply_to`, `subject`, `headers` e `layout`.
+Endereços podem incluir nome de exibição. Os transportes aceitam os motores
+`smtp`, `debug`, `memory` e `disabled`.
+
+```json
+{
+  "email": {"default": {"from": "Equipe <equipe@example.test>"}},
+  "email_transports": {"default": {"engine": "smtp", "address": "127.0.0.1:2525", "timeout_seconds": 5}}
+}
+```
+
+`APP_EMAIL_FROM` altera o remetente padrão e `APP_EMAIL_TRANSPORT` seleciona
+um transporte registrado para o perfil padrão. `APP_EMAIL_TRANSPORT_URL`
+configura o transporte chamado `default`. Uma URL `smtp://host:porta` aceita
+credenciais, `client`, `timeout` em segundos e `tls=true` para exigir STARTTLS.
+Sem escolha explícita, o projeto usa debug em desenvolvimento e devolve erro
+de envio em produção. O transporte de debug escreve a mensagem em stderr.
+
+A action usa `mailer.FromContext(r.Context(), "default")` para obter o perfil,
+`profile.New()` para criar a mensagem, `profile.Render` para aplicar os templates
+de texto e HTML e `profile.Send(r.Context(), msg)` para entregar.
+
 `APP_DEBUG=false` desativa a página inicial de demonstração. Substitua a action
 `showHome` em `routes.go` ao definir a página inicial da sua aplicação.
 

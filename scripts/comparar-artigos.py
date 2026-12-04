@@ -677,6 +677,24 @@ def comparar_configuracao_cache(projeto, cake_root, php, php_args):
     print("Go e CakePHP: duração em debug e produção, arquivo compartilhado, prefixos, grupos, memória, perfil desativado e expiração conferidos.")
 
 
+def comparar_configuracao_email(projeto, cake_root, php, php_args):
+    """Compara a seleção do transporte e o envio de perfis ao SMTP local."""
+    import tempfile
+
+    fixtures = Path(__file__).resolve().parents[1] / "reference" / "cake-standard"
+    project = Path(projeto).resolve()
+    with tempfile.TemporaryDirectory(prefix="vereda-email-config-") as temp:
+        overlay = Path(temp) / "overlay.json"
+        overlay.write_text(json.dumps({"Replace": {str(project / "email_config_compare_test.go"):
+                                                   str(fixtures / "email_config_compare_test.go.txt")}}), encoding="utf-8")
+        env = {**os.environ, "VEREDA_CAKE_EMAIL_PHP": php, "VEREDA_CAKE_EMAIL_PHP_ARGS": json.dumps(php_args),
+               "VEREDA_CAKE_EMAIL_ROOT": str(Path(cake_root).resolve()),
+               "VEREDA_CAKE_EMAIL_FIXTURE": str(fixtures / "email-config-fixture.php")}
+        subprocess.run(["go", "test", "-overlay", str(overlay), "-run", "^TestComparacaoDaConfiguracaoDeEmail$", "-count=1", "-v", "."],
+                       cwd=project, env=env, check=True, timeout=120)
+    print("Go e CakePHP: transporte escolhido por URL, perfil nomeado, envelope, cabeçalhos, corpo e recusa SMTP conferidos.")
+
+
 def comparar_instalacao_padrao(portas, producao=False):
     """Verifica a primeira navegação em apps novos do Composer e do Bake."""
     class Stylesheets(HTMLParser):
@@ -3381,6 +3399,7 @@ parser.add_argument("--console-padrao", help="Binário vereda para comparar vers
 parser.add_argument("--views-padrao", help="Diretório gerado pelo Bake para comparar Ajax, Flash e e-mail")
 parser.add_argument("--configuracao-logs", help="Diretório gerado pelo Bake para comparar a configuração de logs")
 parser.add_argument("--configuracao-cache", help="Diretório gerado pelo Bake para comparar os perfis de cache")
+parser.add_argument("--configuracao-email", help="Diretório gerado pelo Bake para comparar os perfis e transportes de e-mail")
 parser.add_argument("--protecao-formulario", help="Diretório gerado pelo Bake para comparar a proteção dos formulários")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
 parser.add_argument("--sessao-padrao", help="Diretório gerado pelo Bake para comparar o store de sessões configurado")
@@ -3440,6 +3459,12 @@ if args.configuracao_cache:
     if not args.console_cake:
         parser.error("--configuracao-cache exige --console-cake")
     comparar_configuracao_cache(args.configuracao_cache, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.configuracao_email:
+    if not args.console_cake:
+        parser.error("--configuracao-email exige --console-cake")
+    comparar_configuracao_email(args.configuracao_email, args.console_cake, args.console_php, args.console_php_arg)
     raise SystemExit(0)
 
 if args.console_padrao:

@@ -20,6 +20,8 @@ type Config struct {
 	Database DatabaseConfig `json:"database"`
 	Caches config.Named[CacheConfig] `json:"caches"`
 	CacheDirectory string `json:"cache_directory"`
+	Email config.Named[EmailProfileConfig] `json:"email"`
+	EmailTransports config.Named[EmailTransportConfig] `json:"email_transports"`
 	Logs LogProfiles `json:"logs"`
 	LogDirectory string `json:"log_directory"`
 	LogRequests bool `json:"log_requests"`
@@ -68,6 +70,8 @@ func loadConfig(files fs.FS) (Config, error) {
 			c.Session = SessionConfig{Engine: "memory", Name: "vereda_session", Minutes: 480, Directory: "var/sessions", CleanupSeconds: 60}
 			c.Logs, c.LogDirectory = defaultLogs(), "logs"
 			c.Caches, c.CacheDirectory = defaultCaches(), "var/cache"
+			c.Email = config.Named[EmailProfileConfig]{"default": {Transport: "default", From: "you@localhost"}}
+			c.EmailTransports = config.Named[EmailTransportConfig]{"default": {}}
 			return nil
 		}},
 		config.JSON[Config](files, "app.json"),
@@ -103,6 +107,7 @@ func loadConfig(files fs.FS) (Config, error) {
 				}
 				c.LogRequests = flag
 			}
+			applyEmailEnv(c, lookup)
 			if raw, ok := lookup("APP_SESSION_MINUTES"); ok {
 				minutes, err := strconv.Atoi(raw)
 				if err != nil {

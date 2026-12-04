@@ -18,7 +18,11 @@ import (
 type Mailer struct {
 	Transport Transport
 	From      Address
+	To        []Address
+	Cc        []Address
+	Bcc       []Address
 	ReplyTo   []Address
+	Subject   string
 	Headers   map[string]string
 	Templates *Templates
 	// Layout é o layout padrão dos templates; vazio dispensa layout.
@@ -30,7 +34,28 @@ type Mailer struct {
 
 // New devolve uma mensagem com os padrões do perfil.
 func (m *Mailer) New() *Message {
-	return &Message{From: m.From, ReplyTo: append([]Address(nil), m.ReplyTo...), Headers: maps.Clone(m.Headers)}
+	return &Message{
+		From: m.From, To: append([]Address(nil), m.To...), Cc: append([]Address(nil), m.Cc...),
+		Bcc: append([]Address(nil), m.Bcc...), ReplyTo: append([]Address(nil), m.ReplyTo...),
+		Subject: m.Subject, Headers: maps.Clone(m.Headers),
+	}
+}
+
+// Profiles reúne os perfis de e-mail da aplicação por nome.
+type Profiles map[string]*Mailer
+
+type profilesKey struct{}
+
+// WithProfiles disponibiliza os perfis para o código que atende a requisição.
+func WithProfiles(ctx context.Context, profiles Profiles) context.Context {
+	return context.WithValue(ctx, profilesKey{}, profiles)
+}
+
+// FromContext obtém um perfil de e-mail configurado pela aplicação.
+func FromContext(ctx context.Context, name string) (*Mailer, bool) {
+	profiles, _ := ctx.Value(profilesKey{}).(Profiles)
+	profile, ok := profiles[name]
+	return profile, ok
 }
 
 // Render preenche o texto e o HTML da mensagem a partir do template, como

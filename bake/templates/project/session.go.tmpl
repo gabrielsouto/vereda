@@ -44,6 +44,10 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	if err != nil {
 		return nil, nil, err
 	}
+	email, err := openEmail(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
 	logger, closeLogs, err := openLogs(cfg)
 	if err != nil {
 		return nil, nil, err
@@ -64,9 +68,10 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	if cfg.LogRequests {
 		app = logging.Requests(logger)(app)
 	}
-	return withCaches(registry, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	app = withCaches(registry, withEmail(email, app))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		app.ServeHTTP(w, r.WithContext(logging.WithLogger(r.Context(), logger)))
-	})), func() error {
+	}), func() error {
 		stop()
 		var err error
 		if closeStore != nil {

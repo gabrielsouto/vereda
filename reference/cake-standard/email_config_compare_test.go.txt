@@ -1,0 +1,114 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/gabrielsouto/vereda/mailer"
+	"github.com/gabrielsouto/vereda/mailer/smtptest"
+)
+
+func TestComparacaoDaConfiguracaoDeEmail(t *testing.T) {
+	const rejected = "recusado@example.test"
+	lab := &smtptest.Server{Reject: func(recipient string) bool { return recipient == rejected }}
+	if err := lab.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lab.Close() })
+	dsn := "smtp://" + lab.Addr() + "?client=vereda.local&timeout=5"
+	t.Setenv("APP_EMAIL_TRANSPORT_URL", dsn)
+	cfg, err := loadConfig(fstest.MapFS{
+		"app.json": {Data: []byte(`{"email":{"editorial":{"transport":"default","from":"Equipe <equipe@example.test>","to":["Lia <lia@example.test>"],"reply_to":["Editor <editor@example.test>"],"cc":["rui@example.test"],"bcc":["arquivo@example.test"],"subject":"Pauta editorial","headers":{"X-Fixture":"editorial"}}}}`)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := openEmail(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := profiles["editorial"]
+	msg := p.New()
+	msg.Text = "Olá, equipe."
+	if err := p.Send(t.Context(), msg); err != nil {
+		t.Fatal(err)
+	}
+	msg = p.New()
+	msg.Text = "Olá, equipe."
+	msg.To = []mailer.Address{mailer.Addr(rejected, "")}
+	var refused *mailer.RecipientError
+	if err := p.Send(t.Context(), msg); !errors.As(err, &refused) || refused.Address != rejected {
+		t.Fatalf("recusa SMTP no Go: %v", err)
+	}
+	if len(lab.Deliveries()) != 1 {
+		t.Fatal("esperava apenas a mensagem Go aceita")
+	}
+	var phpArgs []string
+	if err := json.Unmarshal([]byte(os.Getenv("VEREDA_CAKE_EMAIL_PHP_ARGS")), &phpArgs); err != nil {
+		t.Fatal(err)
+	}
+	// A referência inicializa um contexto TLS mesmo com SMTP local sem STARTTLS.
+	certServer := httptest.NewTLSServer(nil)
+	cert := certServer.Certificate()
+	certServer.Close()
+	caFile := filepath.Join(t.TempDir(), "certificado.pem")
+	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	phpArgs = append(phpArgs, os.Getenv("VEREDA_CAKE_EMAIL_FIXTURE"), caFile)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	php := exec.CommandContext(ctx, os.Getenv("VEREDA_CAKE_EMAIL_PHP"), phpArgs...)
+	php.Dir = os.Getenv("VEREDA_CAKE_EMAIL_ROOT")
+	php.Env = append(os.Environ(), "EMAIL_TRANSPORT_DEFAULT_URL="+dsn)
+	output, err := php.CombinedOutput()
+	if err != nil {
+		t.Fatalf("envio na referência: %v\n%s", err, output)
+	}
+	var outcome struct{ Refused bool }
+	if err := json.Unmarshal(output, &outcome); err != nil || !outcome.Refused {
+		t.Fatalf("recusa SMTP na referência: %s (%v)", output, err)
+	}
+	deliveries := lab.Deliveries()
+	if len(deliveries) != 2 {
+		t.Fatalf("esperava duas mensagens aceitas, recebi %d", len(deliveries))
+	}
+	type summary struct {
+		EnvelopeFrom            string
+		EnvelopeTo              []string
+		From                    mailer.Address
+		To, Cc, ReplyTo         []mailer.Address
+		Subject, Text, Fixture  string
+		HasDateAndID, BccHidden bool
+	}
+	summarize := func(delivery smtptest.Delivery) summary {
+		t.Helper()
+		parsed, err := mailer.Parse(delivery.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		headers, _, _ := strings.Cut(string(delivery.Data), "\r\n\r\n")
+		return summary{delivery.From, delivery.To, parsed.From, parsed.To, parsed.Cc, parsed.ReplyTo,
+			parsed.Subject, strings.TrimSpace(parsed.Text), parsed.Headers["X-Fixture"],
+			!parsed.Date.IsZero() && parsed.MessageID != "", !strings.Contains(headers, "arquivo@example.test")}
+	}
+	goEmail, cakeEmail := summarize(deliveries[0]), summarize(deliveries[1])
+	if !reflect.DeepEqual(goEmail, cakeEmail) {
+		t.Fatalf("envio divergente:\nGo %+v\nCakePHP %+v", goEmail, cakeEmail)
+	}
+	if !goEmail.BccHidden || !goEmail.HasDateAndID || goEmail.Fixture != "editorial" ||
+		!reflect.DeepEqual(goEmail.EnvelopeTo, []string{"lia@example.test", "rui@example.test", "arquivo@example.test"}) {
+		t.Fatalf("entrega incompleta: %+v", goEmail)
+	}
+}
