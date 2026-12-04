@@ -36,7 +36,9 @@ func TestRotasDoEscopoEConferencia(t *testing.T) {
 	web.NewRouter(outer).Scope("/diagnostics", "diagnostics:").Handle("result", "GET /{scenario}", ok)
 	outer.Handle("/", inner)
 	router := web.NewRouter(inner)
-	router.Handle("articles:view", "GET /articles/{slug}", ok)
+	router.HandleRoute("articles:view", "GET /articles/{slug}", web.RouteOptions{
+		Destination: web.Destination{Controller: "Articles", Action: "view"},
+	}, ok)
 	admin := router.Prefix("Admin").Scope("/articles", "articles:")
 	admin.Handle("index", "GET /", ok)
 	admin.Handle("view", "GET /{slug}", ok)
@@ -72,6 +74,17 @@ func TestRotasDoEscopoEConferencia(t *testing.T) {
 	}
 	if code, _, _ := exec("", "routes", "check"); code != console.ExitUsage {
 		t.Fatalf("sem endereço deveria ser erro de uso: %d", code)
+	}
+	for _, args := range [][]string{
+		{"_name:articles:view", "primeira-pauta", "#:pauta"},
+		{"controller:Articles", "action:view", "slug:primeira-pauta", "#:pauta"},
+	} {
+		if code, out, errs := exec("", append([]string{"routes", "generate"}, args...)...); code != 0 || out != "> /articles/primeira-pauta#pauta\n" {
+			t.Errorf("generate %v: %d %q %q", args, code, out, errs)
+		}
+	}
+	if code, out, errs := exec("", "routes", "generate", "_name:inexistente"); code != console.ExitError || out != "" || !strings.Contains(errs, "nenhuma rota") {
+		t.Fatalf("generate sem correspondência: %d %q %q", code, out, errs)
 	}
 }
 
@@ -130,6 +143,53 @@ func TestComandosDeCache(t *testing.T) {
 		if code, out, errs := exec("", args...); code != console.ExitError || out != "" || errs == "" {
 			t.Errorf("%v deveria falhar com código 1: %d %q %q", args, code, out, errs)
 		}
+	}
+}
+
+func TestInicializacaoDeCatalogos(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name string) string {
+		t.Helper()
+		content, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(content)
+	}
+	exec := program(t, func(app *console.Program) error {
+		return command.I18nInit(app, dir, func(plugin string) (string, error) {
+			if plugin != "Caderno" {
+				t.Fatalf("plugin inesperado: %s", plugin)
+			}
+			return dir, nil
+		})
+	})
+	const original = "msgid \"Pauta\"\nmsgstr \"\"\n"
+	write("editorial.pot", original)
+	write("README.md", "outro arquivo")
+	if code, out, errs := exec("pt_BR\n\n", "i18n", "init", "--plugin", "Caderno"); code != 0 || !strings.Contains(out, "1 arquivos") {
+		t.Fatalf("init interativo: %d %q %q", code, out, errs)
+	}
+	po := filepath.Join("pt_BR", "editorial.po")
+	if read(po) != original {
+		t.Fatalf("catálogo original: %q", read(po))
+	}
+	write(po, "tradução existente")
+	args := []string{"i18n", "init", "pt_BR", "--source", dir}
+	if code, _, _ := exec("n\n", args...); code != 0 || read(po) != "tradução existente" {
+		t.Fatalf("resposta negativa: %d", code)
+	}
+	if code, _, errs := exec("y\n", args...); code != 0 || read(po) != original {
+		t.Fatalf("resposta afirmativa: %d %s", code, errs)
+	}
+	if code, _, _ := exec("", "i18n", "init", "../escape", "--source", dir); code != console.ExitError {
+		t.Fatalf("locale inválido: %d", code)
 	}
 }
 

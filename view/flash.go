@@ -1,23 +1,49 @@
 package view
 
-import "html/template"
+import (
+	"bytes"
+	"html/template"
+)
 
 // Flash é uma mensagem para a próxima tela, como $this->Flash->success() no Cake.
-// Kind é o nome do elemento: "success" ou "error".
+// Kind seleciona default, success, error, warning ou info.
 type Flash struct {
 	Kind    string `json:"kind"`
 	Message string `json:"message"`
 }
 
-// render segue templates/element/flash/{success,error}.php do esqueleto do Cake.
-func renderFlashes(flashes []Flash) template.HTML {
-	var out string
-	for _, f := range flashes {
-		semicolon := ""
-		if f.Kind == "error" {
-			semicolon = ";" // o elemento de erro do esqueleto termina o onclick com ";"
-		}
-		out += `<div class="message ` + esc(f.Kind) + `" onclick="this.classList.add('hidden')` + semicolon + `">` + esc(f.Message) + `</div>`
+// FlashKind normaliza o tipo padrão e aceita os elementos do esqueleto.
+func FlashKind(kind string) (string, bool) {
+	switch kind {
+	case "", "default":
+		return "default", true
+	case "success", "error", "warning", "info":
+		return kind, true
+	default:
+		return "", false
 	}
-	return template.HTML(out)
+}
+
+func renderFlashElements(t *template.Template, flashes []Flash) (template.HTML, error) {
+	var body bytes.Buffer
+	for _, f := range flashes {
+		kind, known := FlashKind(f.Kind)
+		if !known {
+			kind = f.Kind
+		} else if name := "element/flash/" + kind; t.Lookup(name) != nil {
+			if err := t.ExecuteTemplate(&body, name, f); err != nil {
+				return "", err
+			}
+			continue
+		}
+		class, semicolon := "message", ";"
+		if kind != "default" && kind != "info" {
+			class += " " + esc(kind)
+		}
+		if kind == "success" || !known {
+			semicolon = ""
+		}
+		body.WriteString(`<div class="` + class + `" onclick="this.classList.add('hidden')` + semicolon + `">` + esc(f.Message) + `</div>`)
+	}
+	return template.HTML(body.String()), nil
 }

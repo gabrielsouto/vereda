@@ -1,0 +1,166 @@
+# Paridade com uma instalação padrão do CakePHP
+
+Este roteiro cobre o que um desenvolvedor pode usar a partir de uma instalação limpa do CakePHP, incluindo as ferramentas que o Composer instala por padrão em desenvolvimento. O equivalente no Vereda pode ser uma API Go, um comando ou um recurso da biblioteca padrão. O critério é que a aplicação consiga realizar a mesma tarefa, com resultados equivalentes nos casos normais, nos erros e nas opções documentadas.
+
+## Referência reproduzida
+
+```powershell
+composer create-project --no-interaction --prefer-dist cakephp/app cake-padrao 5.4.0
+Set-Location cake-padrao
+composer show --locked
+php bin/cake.php --help
+```
+
+A instalação observada com PHP 8.5.10 e Composer 2.10.3 resolveu `cakephp/cakephp` 5.4.5, `migrations` 5.2.6, `bake` 3.8.1, `debug_kit` 5.2.4, `chronos` 3.5.2, `twig-view` 2.1.3, `plugin-installer` 2.0.3, `cakephp-codesniffer` 5.3.2, `mobiledetectlib` 4.11.0, `dotenv` 4.0.0 e `phpunit` 13.4.8. O Composer instalou 89 pacotes, incluindo transitivos. O comando de ajuda exibiu `twig-view compile` mesmo com Twig chegando de forma transitiva. O SHA-256 do lock observado foi `7AE32C281F4589AC4BD22EE29E1CE0DE8B95B173B43383083E34E46B7E2704FC`. Uma nova resolução pode atualizar os transitivos dentro das restrições do esqueleto. [Esqueleto 5.4.0](https://github.com/cakephp/app/tree/5.4.0) · [Núcleo 5.4.5](https://github.com/cakephp/cakephp/tree/5.4.5)
+
+`composer check` passou na referência recém-instalada, com 9 testes, 23 asserções e a checagem de estilo dos 11 arquivos selecionados pelo esqueleto.
+
+O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidades que precisam de um serviço ou extensão para serem ativadas. As bibliotecas transitivas entram pelo comportamento que oferecem à aplicação e às ferramentas instaladas. Authentication, Authorization, Queue, Elasticsearch e REPL exigem instalação à parte nessa referência. O CMS e a livraria servem como ambientes de prova. O framework, a CLI e o esqueleto de aplicação são o produto avaliado. [Manifesto Composer](https://github.com/cakephp/app/blob/5.4.0/composer.json) · [Plugins habilitados pelo esqueleto](https://github.com/cakephp/app/blob/5.4.0/config/plugins.php)
+
+## Lista de implementação e verificação
+
+**Implementar** identifica um delta confirmado no código ou no inventário do Vereda. **Conferir** requer comparação detalhada e implementação de cada diferença revelada. **Em andamento** indica que já há código ou evidência para parte do critério. O [inventário anterior](paridade-cakephp.md) indica onde reaproveitar os testes, e o [roteiro anterior](roteiro-vereda.md) registra as entregas já aceitas.
+
+### Aplicação nova, console e plugins
+
+| ID | Estado | Trabalho e critério de aceite |
+| --- | --- | --- |
+| IP-01 | Em andamento | Completar a jornada da instalação limpa. Comparar o projeto gerado pelo `bake project` com o esqueleto quanto a entrada web/CLI, startup, página inicial, estáticos, páginas e erros 400/500, layouts padrão/Ajax/e-mail, variantes de Flash, testes iniciais e schemas de sessão e tradução. Demonstrar tudo após instalar o Vereda por versão num diretório vazio, sem acesso a este checkout. [Primeira navegação](#ip-01-e-ip-02--aplicação-gerada). |
+| IP-02 | Em andamento | Completar bootstrap e configuração de aplicação. Cobrir prioridades de configuração padrão/local/ambiente, `.env`, configuração de logs, cache, e-mail, bancos, sessão, locale e debug; verificar configuração ausente ou inválida e isolamento entre desenvolvimento e produção. [Comportamento do modo debug](#ip-01-e-ip-02--aplicação-gerada). |
+| IP-03 | Em andamento | Completar ferramentas do console do núcleo. Cobrir `server`, `version`, `benchmark` e recomputação de contadores (`counter_cache`). Manter comportamento equivalente de ajuda, argumentos, autocompletar, código de saída e falha. Para o servidor, testar execução e encerramento com o runner de desenvolvimento e as possibilidades de serviço oferecidas pelo comando da referência. [Aceites executados](#ip-03--console-da-instalação). |
+| IP-04 | Em andamento | Completar `routes generate` e `i18n init`; fechar a comparação de `routes`, `routes check`, `cache list/clear/clear_all/clear_group`, `schema_cache build/clear` e `i18n extract`, incluindo opções, falhas, saída e seleção de configuração. [Aceites já executados](#ip-04--comandos-de-manutenção). |
+| IP-05 | Implementar | Completar instalação, descoberta, registro e ciclo de plugins no Go. Cobrir `plugin list/loaded/load/unload`, disponibilidade por ambiente/CLI, dependências, hooks, escopo de rotas e persistência da configuração. Testar plugins locais e vindos de outro módulo. |
+| IP-06 | Implementar | Completar `plugin assets copy/remove/symlink`, incluindo fallback de cópia, remoção seletiva, publicação e serviço de arquivos por plugin. Verificar caminhos de compilação, execução e desenvolvimento. |
+
+### HTTP, controllers e apresentação
+
+| ID | Estado | Trabalho e critério de aceite |
+| --- | --- | --- |
+| IP-07 | Conferir | Fechar variantes de rotas `DashedRoute`, `EntityRoute`, `InflectedRoute`, `PluginShortRoute`, `RedirectRoute` e rotas genéricas. Comparar parâmetros opcionais, defaults, destino, host, método, extensões, prefixos, fallback, precedência e ida e volta entre casar e gerar URL. |
+| IP-08 | Conferir | Fechar controllers e componentes. Testar seleção de actions por convenção, composição, ordem e interrupção de callbacks, redirect, renderização e fallback, Pages, Flash, paginação e revalidação. Cobrir também extensões via plugins e respostas de erro. |
+| IP-09 | Conferir | Fechar o contrato HTTP de entrada e saída. Cobrir cookies e atributos, redirecionamento, URL/base/host/proxy, negociação de tipo/idioma, cabeçalhos, streaming, download/ranges, detecção de método e dispositivo móvel/tablet, limites e formas de upload. Comparar casos inválidos e conteúdo vazio. |
+| IP-10 | Conferir | Fechar a pilha padrão do esqueleto (`ErrorHandler`, validação de host, `Asset`, `Routing`, `BodyParser`, `CsrfProtection`). Conferir também os middlewares disponíveis no núcleo, incluindo cookie criptografado, CSRF com sessão, segurança de cabeçalhos, CSP, HTTPS e rate limit. Verificar ordem, configuração por rota e respostas esperadas com dados fictícios. |
+| IP-11 | Conferir | Completar sessões configuráveis, incluindo armazenamento em arquivo, cache, banco e implementação fornecida pela aplicação, com regeneração, expiração, destruição e cookies. Comparar a proteção dos formulários, campos desbloqueados, inputs gerados, mensagens e sessão em múltiplas requisições. |
+| IP-12 | Conferir | Completar o cliente HTTP e as operações de rede úteis à aplicação. Exercitar métodos, payloads/formulários/multipart, autenticação, cookies, redirects, proxy, certificados, timeout e cancelamento, codificação do corpo, leitura/streams e respostas inválidas. Usar servidor de teste local. |
+| IP-13 | Conferir | Fechar o sistema de views. Comparar resolução de arquivos por app/plugin/tema, prioridade e cache de layouts e elements, blocks, cells, helpers personalizados, serialização JSON/XML, Ajax, respostas de erro e views de e-mail. |
+| IP-14 | Conferir | Fechar funções dos helpers `Breadcrumbs`, `Flash`, `Form`, `Html`, `Number`, `Paginator`, `Text`, `Time` e `Url`. Cobrir controles e widgets, selects agrupados, inputs associados, atributos, templates, contexto de erro, ativos, links POST, navegação, escape e localização. Comparar DOM e comportamento dos formulários. |
+| IP-15 | Implementar | Dar um equivalente à superfície de `twig-view` instalada. Demonstrar layouts/include, filtros, funções/helpers, extensões, templates por plugin, escape, cache e pré-compilação com o equivalente a `twig-view compile`. Usar templates Go onde o mesmo comportamento puder ser demonstrado. |
+| IP-16 | Conferir | Completar tratamento de erros de HTTP, console e bootstrap. Comparar mapeamento de erros por status e tipo, páginas, serialização, handlers alternativos, ambiente de debug, logs, recuperação de panic e saídas de CLI. |
+
+### Banco, migrations, ORM e modelos
+
+| ID | Estado | Trabalho e critério de aceite |
+| --- | --- | --- |
+| IP-17 | Implementar | Acrescentar PostgreSQL. A referência traz MySQL, PostgreSQL, SQLite e SQL Server. Provar PostgreSQL do driver ao Bake, passando por bind, quoting, identidade, tipos, transações, introspecção, DDL, migrations, ORM e testes HTTP. Preservar o aceite nos três dialetos existentes. |
+| IP-18 | Conferir | Fechar conexões, pool, transações e esquema. Cobrir conexões nomeadas, URLs/DSNs, múltiplas bases, aliases, tipos customizados, conversão de lotes, savepoints, catálogos e constraints. Validar por dialeto os tipos booleanos, UUID/binário, temporal com precisão/fuso, decimal, JSON, enum e nulos. |
+| IP-19 | Conferir | Completar o construtor de consultas. Conferir operações de leitura e escrita, binds, expressões compostas, funções, projeções, joins, subconsultas, operações de conjuntos, CTEs, janelas, consultas correlacionadas, tuple comparisons, hints e bloqueios quando expostos pelo dialeto. Comparar tipos, resultados, alterações de estado e erros. |
+| IP-20 | Conferir | Completar o ciclo de Tables/Entities. Conferir descoberta e aliases, tabelas genéricas, `get`/finders nomeados, hidratação e seleção de colunas, valores virtuais/ocultos, alterações parciais, marshalling de campos permitidos e aninhados, ciclo de eventos e regras de aplicação. |
+| IP-21 | Conferir | Fechar associações em leitura. Exercitar os quatro tipos, nomes chaves e aliases, estratégias `join`/`select`/`subquery` disponíveis, joins opcionais, junction data, `contain`, matching/anti-matching, associações aninhadas e compostas, filtros, paginação e ausência de N+1 nos casos em que o Cake agrupa as consultas. |
+| IP-22 | Conferir | Fechar persistência de entidades e grafos. Conferir criação, edição, `saveMany`/`deleteMany`, operações em lote, estratégias de append/replace, `link`/`unlink`, regras, cascatas, gravações com chaves compostas e rollback em falha. Usar as mesmas fixtures e conferir as tabelas e associações após cada operação. |
+| IP-23 | Conferir | Fechar `Timestamp`, `CounterCache`, `Tree` e `Translate`, incluindo estratégias de tradução, configuração, finders, hooks, escopos, reconstrução, atualização em lote e limites transacionais. Aproveitar os testes atuais do CMS e acrescentar as variantes que faltam. |
+| IP-24 | Conferir | Completar validação e Forms, incluindo catálogo de regras por tipo e locale, mensagens e contexto, conjuntos e condições em create/update, dados ausentes/zero/nulos, callbacks, formulários sem tabela, arrays aninhados e regras relacionais de unicidade e referência. |
+| IP-25 | Implementar | Completar operações de schema e geração de migrations. Cobrir mudança/rename de coluna e tabela, índices e constraints, opções por dialeto, snapshot e diff, emissão repetível e reversibilidade. Aplicar o resultado em banco vazio e sobre uma versão anterior. |
+| IP-26 | Implementar | Completar CLI de migrations. Comparar `dump`, `mark_migrated`, `migrate`, `reset`, `rollback`, `status`, `upgrade` com os equivalentes Go, incluindo versões-alvo, seleção por conexão/plugin, estado legado, histórico e interrupção. Executar comandos que escrevem apenas em bases fictícias. |
+| IP-27 | Implementar | Completar seeds gerados e versionados, com `seeds run/status/reset`, seleção, ordenação/dependências e controle de execução. Verificar reaplicação, falha parcial e isolamento de conexão. |
+
+### Cache, logs, correio, localização e APIs auxiliares
+
+| ID | Estado | Trabalho e critério de aceite |
+| --- | --- | --- |
+| IP-28 | Implementar | Completar cache com Redis, Memcached, equivalente Go para APCu (memória local compartilhada entre os workers do runtime aplicável) e engine nula. Fechar também operações múltiplas/atômicas, contadores, grupos, configurações, fallback, misses e expiração nos engines existentes. Provar alcance de compartilhamento, concorrência e falha do backend. |
+| IP-29 | Implementar | Completar locks com engines de arquivo, Redis, Memcached e nulo. Comparar espera, posse, expiração, renovação e liberação em processos distintos, inclusive perda da posse. |
+| IP-30 | Implementar | Completar logs de arquivo com rotação/retenção, syslog, console configurável/colorido e coleta em memória. Testar scopes, níveis, formatação, falha de destino e concorrência, além do log de consultas e da correlação que já existem. |
+| IP-31 | Implementar | Completar SMTP com `LOGIN` e `XOAUTH2`, seleção de mecanismo, envio local equivalente a `MailTransport` e verificar perfis, headers, encoding, anexos, HTML/texto, entrega debug e handlers personalizados. Aceitar por envelope e mensagem capturada num transporte de laboratório. |
+| IP-32 | Conferir | Fechar i18n e Chronos. Comparar resolução de locale, fallback, domínios, contexto, plural, interpolação, datas/horas, semanas, intervalos, calendário, DST, formatação/parse de números, moedas e fusos. Estender extração aos templates com comentários, domínios e atualização de `.po`/`.pot`. |
+| IP-33 | Conferir | Completar Coleções e resultados de consultas, com agrupamento, indexação, combinação, ordenação, agregação, janelas de iteração, reuso/materialização e operações aninhadas. Comparar vazios, chaves duplicadas, estabilidade da ordem e propagação de erros. |
+| IP-34 | Conferir | Fechar utilitários de aplicação: caminhos de dados (`Hash`), inflexão, texto/Unicode, comparação, UUID, serialização/XML e funções de segurança disponíveis no núcleo. Registrar equivalentes por símbolo ou família quando a biblioteca padrão Go já resolve a tarefa. |
+| IP-35 | Conferir | Fechar configuração, container e eventos. Comparar serviços compartilhados/transientes, factories, escopos, tags e extensões documentadas, substituição em testes, registro e introspecção, ordem de callbacks, resultado e interrupção. Validar pontos de extensão do framework e dos plugins. |
+
+### Desenvolvimento, Bake e Debug Kit
+
+| ID | Estado | Trabalho e critério de aceite |
+| --- | --- | --- |
+| IP-36 | Implementar | Completar Bake de models, controllers, fixtures e templates, isoladamente e em lote (`all` e variantes `model/controller/fixture/template all`). Comparar opções de conexão/plugin, descoberta de esquema e convenções, campos incomuns e CRUD gerado, incluindo testes executáveis por banco. |
+| IP-37 | Implementar | Completar geradores `behavior`, `cell`, `command_helper`, `component`, `enum`, `form`, `helper`, `mailer`, `middleware`, `plugin`, `test` e as variantes de `command`. Conectar `migration`, `migration_diff`, `migration_snapshot` e `seed` aos fluxos de schema e seeds. Cada saída deve compilar, exercitar o ponto de extensão e incluir teste quando o Bake de referência o gera. |
+| IP-38 | Conferir | Fechar personalização do Bake. Comparar seleção de tema/templates, opções, escopo, nomes, regeneração parcial, confirmação de sobrescrita, extensões de comandos e geração automatizada sem interação. |
+| IP-39 | Implementar | Completar Debug Kit. Acrescentar interface navegável e histórico correlacionado, com equivalentes dos painéis de cache, depreciações, ambiente, histórico, arquivos, logs, e-mail, pacotes, plugins, request, rotas, sessão, SQL, tempo e variáveis. Cobrir renderização, comandos/rotas que o expõem, acionamento em desenvolvimento, limites e configuração de storage. |
+| IP-40 | Conferir | Completar TestSuite e o workflow instalado de teste. Demonstrar fixtures, seleção de bases, teste HTTP/CLI, mocks e pontos de substituição, headers/sessão/cookies/forms/uploads, inspeção de eventos/logs/e-mails, asserções, filtros e relatórios/cobertura quando oferecidos pelo runner. Mapear para `testing`, `httptest`, `go test` e helpers do Vereda. |
+| IP-41 | Implementar | Entregar o equivalente Go à verificação de estilo e ao comando `check` do esqueleto. Uma instalação nova deve ter um fluxo documentado que formate, inspecione e teste a aplicação, com controle de escopo e código de saída confiável. Usar `gofmt`, `go vet` e `go test` onde atendem aos comportamentos do processo de desenvolvimento. |
+
+### Fechamento da cobertura
+
+| ID | Estado | Trabalho e critério de aceite |
+| --- | --- | --- |
+| IP-42 | Em andamento | Congelar uma referência reproduzível com lock das dependências, manifesto do esqueleto e inventário de comandos e opções em modo padrão e produção. Listar as APIs públicas suportadas e pontos de extensão do núcleo e dos plugins instalados. Comparar também ferramentas instaladas mas habilitadas sob condição, assets e configuração de amostra. Atribuir cada capacidade a um ID deste roteiro; abrir itens para as diferenças descobertas. [Inventário executado](#ip-42--referência-congelada). |
+| IP-43 | Conferir | Manter evidência por capacidade, com fonte upstream fixada, trecho PHP lado a lado com Go, ambiente, teste reproduzível, resultado e status. Um equivalente da biblioteca padrão precisa de exemplo de uso e teste quando ele sustenta uma afirmação de cobertura. Cobrir variantes configuráveis, erros e diferenças por dialeto conforme o contrato upstream. Exigir zero lacunas e zero casos sem evidência no inventário antes de declarar paridade integral. |
+| IP-44 | Conferir | Repetir o fluxo de instalação em ambiente limpo com artefatos versionados e rodar a comparação completa. Cobrir esqueleto, CLI, desenvolvimento, execução em produção e CRUD gerado. Usar SQLite em memória para feedback rápido e serviços reais fictícios para os quatro bancos, SMTP e engines externas nos cenários aplicáveis. Registrar a versão verificada e o comando de reprodução de cada suíte. |
+
+## Ordem de execução
+
+1. Capturar o manifesto e o inventário de IP-42. Em paralelo com o inventário, IP-01 a IP-04 oferecem um fluxo limpo para rodar os primeiros testes da instalação.
+2. Completar PostgreSQL, contratos de schema e conexões (IP-17 a IP-19 e IP-25). Esses contratos alimentam migrations, seeds e Bake.
+3. Avançar nos fluxos verticais de aplicação, do HTTP à persistência e às views. Fechar plugins antes da aceitação final de assets, Bake e templates por plugin.
+4. Fechar ferramentas do ambiente de desenvolvimento e serviços externos com fixtures. Registrar a evidência IP-43 em cada entrega e executar IP-44 na versão candidata.
+
+O número de IDs representa frentes de trabalho. Cada frente pode gerar subtarefas quando opções, métodos ou pontos de extensão do inventário forem comparados. As 38 entregas anteriores entram como evidência nos casos que já cobrem.
+
+## Evidências desta implementação
+
+### IP-01 e IP-02 · Aplicação gerada
+
+O `bake project` passou a gerar um layout HTML, a view `Pages/home`, páginas de erro e CSS incluídos no executável. A página inicial oferece JSON quando solicitado por `Accept: application/json`. `APP_DEBUG` prevalece sobre o arquivo de configuração e desativa a página de demonstração em produção.
+
+O teste HTTP comparou a aplicação recém-gerada com o esqueleto CakePHP, usando `scripts/comparar-artigos.py --instalacao-padrao desenvolvimento --go <porta> --cake <porta>` com `APP_DEBUG=true`, `DEBUG=true` e `DATABASE_URL=sqlite://localhost/:memory:` na referência CakePHP. Passaram a página inicial em HTML, o CSS local, `/pages/home` e o 404 de rota desconhecida. A variante `--instalacao-padrao producao` conferiu o 404 da página de demonstração nos dois caminhos com debug desligado. As outras variantes de templates, schemas e configuração ainda fazem parte do aceite.
+
+`validar-modulo.py` instalou o gerador pela pseudoversão local `v0.0.0-20261204033153-944461c6d59b`, usando um cache de módulos novo. O consumidor externo resolveu a versão sem `replace`. O aplicativo gerado fora do checkout passou nos testes e executou o comando `hello`. O proxy de teste disponibiliza também o metadado `@latest` consultado pelo `go install`.
+
+O projeto gerado aplica padrões, `config/app.json`, `config/app_local.json`, `config/.env` e o ambiente do processo, nessa ordem. O Bake fornece exemplos para os dois arquivos locais e os inclui no `.gitignore`. O leitor `.env` usa `godotenv` sem alterar o ambiente global. O teste da aplicação confirmou a precedência do JSON local, a rejeição de JSON inválido e a precedência do processo em execução HTTP. Na referência PHP, o loader opcional com `skipExisting('putenv')` confirmou que `.env` fornece a chave ausente e preserva a variável presente. Ainda falta comparar o catálogo de sintaxe e os grupos de serviços da configuração padrão.
+
+O esqueleto também passou a gerar layouts Ajax e de erro, a view de e-mail nos formatos HTML e texto e os cinco elementos Flash. `view.Config.Layouts` seleciona o layout por página. O servidor usa o layout Ajax quando recebe `X-Requested-With: XMLHttpRequest`, e serve arquivos regulares do `webroot` embutido. `--views-padrao` comparou o fragmento Ajax, as cinco variantes Flash com texto escapado, o assunto e corpo dos e-mails e os erros HTML 400/500 contra o CakePHP 5.4.5. O teste Go também conferiu o consumo do cookie Flash após a página seguinte.
+
+`--schemas-padrao` executou o DDL original do CakePHP no MySQL e o DDL gerado no SQLite em memória, no MySQL e no SQL Server. Todos preservaram os bytes da sessão e o vencimento, aceitaram duas traduções em locales distintos e rejeitaram a duplicata da chave composta. As bases temporárias criadas pela comparação foram removidas ao final. Os scripts em `config/schema/<dialeto>` são opcionais. O aplicativo inicial ainda depende de configuração dos serviços para usar as tabelas, e a atribuição automática de `created`/`modified` do schema MySQL deve ser verificada junto do backend de sessão.
+
+A regressão `--detalhe --html` do CMS passou nas bases fictícias `vereda_teste_12c2f1623f84` (SQL Server 2025) e `vereda_teste_bccb7b0b0215` (MySQL 8.4.13). O roteiro de comparação conferiu listagem, slug, paginação, negociação HTML/JSON e navegação da ficha da tag.
+
+`validar-modulo.py --revision bd40bf131c2c6a0de88cd2d4de7526e4e50085b4 --console-cake <instalação>` executou os dois comparadores no projeto novo gerado pela pseudoversão local `v0.0.0-20261204091406-bd40bf131c2c`, sem `replace` e com cache de módulos externo ao checkout.
+
+```powershell
+go run ./cmd/vereda bake project $projeto --module example.com/demo --replace (Get-Location).Path
+go -C $projeto mod tidy
+python scripts/comparar-artigos.py --views-padrao $projeto --console-cake $dev
+python scripts/comparar-artigos.py --schemas-padrao $projeto --console-cake $dev
+python scripts/validar-modulo.py --revision <commit> --console-cake $dev
+```
+
+### IP-03 · Console da instalação
+
+- O executável gerado responde a `server -H 127.0.0.1 -p <porta>`. A comparação abriu o Vereda e o `bin/cake.php server` em portas próprias no Windows, conferiu a primeira navegação e o CSS, enviou Ctrl+Break e verificou o fechamento das duas portas. O processo Go saiu com código zero. As opções específicas de execução do CakePHP, incluindo seleção de runner e diretório público em tempo de execução, ainda precisam de equivalentes ou de evidência.
+- O gerador e o console gerado mostram sua versão compilada com `version`, e o modo `-v` também informa o runtime. O CLI de desenvolvimento `vereda benchmark` faz GETs sequenciais, lê o corpo inteiro e respeita o limite total de tempo. O comparador `--console-padrao` conferiu o modo verboso e três requisições contra a mesma fixture local. A comparação verificou o comando, sem usar as estatísticas para medir diferença de desempenho entre os frameworks.
+- `validar-modulo.py` instalou a pseudoversão local `v0.0.0-20261204085901-1c8c3ec9dfc7`, conferiu a versão informada pelo binário e compilou e testou um novo projeto fora do checkout. O console gerado informou a mesma versão da dependência.
+- O CMS ganhou `counter_cache <modelo>` com `--assoc`, `--limit` e `--page`, incluindo `-a`, `-l` e `-p`. O teste SQLite e a comparação de `Articles` comprovaram que a página 2 corrigiu só o segundo autor e que a rodada completa restaurou os contadores. A repetição manteve o mesmo resultado. `validar-cms.ps1 -CounterCache` passou no SQL Server 2025 (`vereda_teste_9aac76fbafbe`) e no MySQL 8.4.13 (`vereda_teste_a94fb387e1ca`). O comando registrado para `EditorialNotes` usa as mesmas contagens filtradas das gravações do CMS. A comparação direta dessa variante e a ampliação para chaves de ligação diferentes de `id` fazem parte do trabalho restante.
+
+```powershell
+go build -o "$env:TEMP/vereda.exe" ./cmd/vereda
+python scripts/comparar-artigos.py --console-padrao "$env:TEMP/vereda.exe" --console-cake $dev
+.\scripts\validar-cms.ps1 -CounterCache
+```
+
+### IP-42 · Referência congelada
+
+Os [manifestos fixados e comandos de reprodução](../reference/cake-standard/README.md) montam o esqueleto em dois diretórios. O gerador de inventário registrou 100 arquivos do esqueleto, 63 comandos de desenvolvimento e 35 comandos na instalação de produção (`--no-dev`, `DEBUG=false`). O levantamento sintático registrou 13.451 declarações públicas ou protegidas em 1.401 arquivos, com os respectivos IDs. A lista é a entrada para a auditoria de equivalência, que ainda precisa detalhar opções, capacidades documentadas e diferenças por aplicação.
+
+### IP-04 · Comandos de manutenção
+
+- `routes generate` passou na comparação por destino da action, parâmetro posicional, fragmento e rota ausente. O teste Go cobre também geração pelo nome. O CLI usa a tabela de rotas registrada no `ServeMux`.
+- `i18n init` passou na comparação de bytes do catálogo inicial, recusa de sobrescrita e sobrescrita confirmada. O teste Go cobre também resolver a pasta por plugin, ignorar arquivos que não são `.pot` e rejeitar um código de idioma que escape da pasta de catálogos. `--source` permite escolher a pasta de forma não interativa.
+- Ainda falta a conferência completa das variantes, incluindo as opções dos demais comandos de manutenção, a seleção de plugin no CMS e as opções genéricas da CLI do CakePHP.
+
+`validar-cms.ps1 -Manutencao` passou com CakePHP 5.4.5, SQL Server 2025 (`vereda_teste_29b93ef71ee6`) e MySQL 8.4.13 (`vereda_teste_95eb14241b36`). Além dos dois comandos novos, a rodada conferiu listagem e conferência de rotas, invalidação de cache, cache de esquema e extração de traduções.
+
+```powershell
+go -C examples/cms build -o "$env:TEMP/vereda-cms.exe" .
+python scripts/comparar-artigos.py --geracao-rotas --servidor-go "$env:TEMP/vereda-cms.exe" --console-cake "$env:LOCALAPPDATA/Vereda/cake-cms"
+python scripts/comparar-artigos.py --i18n-init --servidor-go "$env:TEMP/vereda-cms.exe" --console-cake $dev
+```
+
+Para `--geracao-rotas`, use o CMS CakePHP de referência com as variáveis fictícias do bootstrap, como descrito no [README](../README.md). O comando apenas monta as rotas. Para `--i18n-init`, `$dev` é a instalação limpa do [procedimento da referência](../reference/cake-standard/README.md).

@@ -56,7 +56,24 @@ func (t Templates) Project(o ProjectOptions) ([]File, error) {
 		{"project/config.go.tmpl", "config.go"},
 		{"project/routes.go.tmpl", "routes.go"},
 		{"project/routes_test.go.tmpl", "routes_test.go"},
+		{"project/layout.html.tmpl", "templates/layout/default.html"},
+		{"project/ajax.html.tmpl", "templates/layout/ajax.html"},
+		{"project/error.html.tmpl", "templates/layout/error.html"},
+		{"project/home.html.tmpl", "templates/Pages/home.html"},
+		{"project/home_ajax.html.tmpl", "templates/Pages/home_ajax.html"},
+		{"project/home_content.html.tmpl", "templates/element/home_content.html"},
+		{"project/not_found.html.tmpl", "templates/Error/not_found.html"},
+		{"project/http_error.html.tmpl", "templates/Error/http_error.html"},
+		{"project/error500.html.tmpl", "templates/Error/error500.html"},
+		{"project/email_layout.html.tmpl", "templates/layout/email/html/default.html"},
+		{"project/email_layout.txt.tmpl", "templates/layout/email/text/default.txt"},
+		{"project/email_message.html.tmpl", "templates/email/html/default.html"},
+		{"project/email_message.txt.tmpl", "templates/email/text/default.txt"},
+		{"project/app.css.tmpl", "webroot/css/app.css"},
 		{"project/app.json.tmpl", "config/app.json"},
+		{"project/app_local.example.json.tmpl", "config/app_local.example.json"},
+		{"project/env.example.tmpl", "config/.env.example"},
+		{"project/gitignore.tmpl", ".gitignore"},
 		{"project/bake.json.tmpl", ConfigFile},
 		{"project/console.go.tmpl", path.Join(d.Commands, "main.go")},
 		{"project/README.md.tmpl", "README.md"},
@@ -69,6 +86,24 @@ func (t Templates) Project(o ProjectOptions) ([]File, error) {
 		}
 		files = append(files, f)
 	}
+	for _, element := range []struct{ Kind, Classes, Terminator string }{
+		{"default", "message", ";"},
+		{"success", "message success", ""},
+		{"error", "message error", ";"},
+		{"warning", "message warning", ";"},
+		{"info", "message", ";"},
+	} {
+		file, err := t.file("project/flash.html.tmpl", "templates/element/flash/"+element.Kind+".html", element)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, file)
+	}
+	schemas, err := projectSchemas()
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, schemas...)
 	hello, err := t.Command(d.Commands, "hello")
 	if err != nil {
 		return nil, err

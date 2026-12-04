@@ -204,6 +204,11 @@ var articleCount = orm.CounterCache{
 	Owners: "users", Column: "article_count", Dependents: "articles", ForeignKey: "user_id",
 }
 
+// RebuildCounters recompõe a contagem de artigos da associação Users.
+func (t ArticlesTable) RebuildCounters(ctx context.Context, limit, page int) error {
+	return articleCount.Rebuild(ctx, t.DB, t.Dialect, limit, page)
+}
+
 func (t ArticlesTable) articlePlan() orm.SavePlan[entity.Article] {
 	return orm.SavePlan[entity.Article]{
 		AfterCommit: t.invalidate,

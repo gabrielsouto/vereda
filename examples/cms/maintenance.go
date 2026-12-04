@@ -10,6 +10,7 @@ import (
 	"github.com/gabrielsouto/vereda/command"
 	"github.com/gabrielsouto/vereda/console"
 	"github.com/gabrielsouto/vereda/examples/cms/data"
+	"github.com/gabrielsouto/vereda/examples/cms/model/table"
 	"github.com/gabrielsouto/vereda/orm"
 	"github.com/gabrielsouto/vereda/schema"
 )
@@ -43,7 +44,34 @@ func maintenance() (*console.Program, error) {
 	if err == nil {
 		err = command.I18nExtract(app)
 	}
+	if err == nil {
+		err = command.I18nInit(app, "locales", nil)
+	}
+	if err == nil {
+		err = command.Version(app)
+	}
+	if err == nil {
+		err = command.CounterCache(app, map[string]map[string]command.CounterRebuild{
+			"Articles": {"Users": withCounterDB(func(db data.Connection) command.CounterRebuild {
+				return table.NewArticles(db.Queries, db.Dialect).RebuildCounters
+			})},
+			"EditorialNotes": {"Users": withCounterDB(func(db data.Connection) command.CounterRebuild {
+				return table.NewEditorialNotes(db.Queries, db.Dialect).RebuildCounters
+			})},
+		})
+	}
 	return app, err
+}
+
+func withCounterDB(model func(data.Connection) command.CounterRebuild) command.CounterRebuild {
+	return func(ctx context.Context, limit, page int) error {
+		conn, err := data.Open(ctx)
+		if err != nil {
+			return err
+		}
+		defer conn.DB.Close()
+		return model(conn)(ctx, limit, page)
+	}
 }
 
 // caches reúne as configurações do CMS, como Cache::configured() no Cake.

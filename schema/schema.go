@@ -21,6 +21,7 @@ const (
 	BigInteger Type = "biginteger"
 	String     Type = "string"  // Length obrigatório
 	Text       Type = "text"    // texto longo
+	Blob       Type = "blob"    // dados binários
 	Boolean    Type = "boolean" //
 	Decimal    Type = "decimal" // Precision e Scale obrigatórios
 	Date       Type = "date"
@@ -113,7 +114,7 @@ func (c Column) validate() error {
 		if c.Precision < 1 || c.Precision > 38 || c.Scale < 0 || c.Scale > c.Precision {
 			return fmt.Errorf("schema: %s: decimal exige Precision 1..38 e Scale até Precision", c.Name)
 		}
-	case Integer, BigInteger, Text, Boolean, Date, DateTime:
+	case Integer, BigInteger, Text, Blob, Boolean, Date, DateTime:
 	default:
 		return fmt.Errorf("schema: %s: tipo desconhecido %q", c.Name, c.Type)
 	}
@@ -239,6 +240,11 @@ func columnType(d migrate.Dialect, c Column) string {
 			return "NVARCHAR(MAX)"
 		}
 		return "TEXT"
+	case Blob:
+		if d == migrate.SQLServer {
+			return "VARBINARY(MAX)"
+		}
+		return "BLOB"
 	case Boolean:
 		switch d {
 		case migrate.SQLServer:

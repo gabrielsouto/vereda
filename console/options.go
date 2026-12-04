@@ -29,20 +29,28 @@ func validate(c Command) error {
 	}
 	names := make(map[string]bool)
 	optional := false
-	for _, argument := range c.Arguments {
-		if !identifier.MatchString(argument.Name) || names[argument.Name] || (optional && argument.Required) {
+	for index, argument := range c.Arguments {
+		if !identifier.MatchString(argument.Name) || names[argument.Name] || (optional && argument.Required) ||
+			(argument.Repeated && index != len(c.Arguments)-1) {
 			return fmt.Errorf("console: argumento inválido %q em %q", argument.Name, c.Name)
 		}
 		names[argument.Name] = true
 		optional = !argument.Required
 	}
 	clear(names)
+	shortNames := map[string]bool{"h": true}
 	for _, option := range c.Options {
 		if !identifier.MatchString(option.Name) || option.Name == "help" || names[option.Name] {
 			return fmt.Errorf("console: opção inválida %q em %q", option.Name, c.Name)
 		}
 		if option.Default != "" && !validValue(option, option.Default) {
 			return fmt.Errorf("console: padrão inválido para --%s", option.Name)
+		}
+		if alias := option.Short; alias != "" {
+			if len(alias) != 1 || !identifier.MatchString(alias) || shortNames[alias] {
+				return fmt.Errorf("console: nome abreviado inválido para --%s", option.Name)
+			}
+			shortNames[alias] = true
 		}
 		names[option.Name] = true
 	}
@@ -58,6 +66,7 @@ func validValue(option Option, value string) bool {
 
 type input struct {
 	args, options map[string]string
+	repeated      []string
 	position      int
 	literal, help bool
 	pending       string
@@ -72,7 +81,7 @@ func parse(command Command, tokens []string) (input, error) {
 		return in, invalid("a opção --%s exige um valor", in.pending)
 	}
 	for _, argument := range command.Arguments[in.position:] {
-		if argument.Required {
+		if argument.Required && (!argument.Repeated || len(in.repeated) == 0) {
 			return in, invalid("falta o argumento %s", argument.Name)
 		}
 	}
@@ -83,8 +92,12 @@ func parse(command Command, tokens []string) (input, error) {
 func scan(command Command, tokens []string) (input, error) {
 	in := input{args: make(map[string]string), options: make(map[string]string)}
 	schema := make(map[string]Option)
+	aliases := make(map[string]string)
 	for _, option := range command.Options {
 		schema[option.Name] = option
+		if option.Short != "" {
+			aliases[option.Short] = option.Name
+		}
 		in.options[option.Name] = option.Default
 	}
 	for _, token := range tokens {
@@ -106,7 +119,16 @@ func scan(command Command, tokens []string) (input, error) {
 				in.literal = true
 				continue
 			}
-			if flag, ok := strings.CutPrefix(token, "--"); ok {
+			flag, isOption := strings.CutPrefix(token, "--")
+			if short, ok := strings.CutPrefix(token, "-"); !isOption && ok {
+				key, value, supplied := strings.Cut(short, "=")
+				flag = aliases[key]
+				isOption = flag != ""
+				if isOption && supplied {
+					flag += "=" + value
+				}
+			}
+			if isOption {
 				name, value, supplied := strings.Cut(flag, "=")
 				option, exists := schema[name]
 				if !exists {
@@ -133,8 +155,15 @@ func scan(command Command, tokens []string) (input, error) {
 		if len(argument.Choices) > 0 && !slices.Contains(argument.Choices, token) {
 			return in, invalid("valor inválido para %s: %q", argument.Name, token)
 		}
-		in.args[argument.Name] = token
-		in.position++
+		if argument.Repeated {
+			if len(in.repeated) == 0 {
+				in.args[argument.Name] = token
+			}
+			in.repeated = append(in.repeated, token)
+		} else {
+			in.args[argument.Name] = token
+			in.position++
+		}
 	}
 	return in, nil
 }

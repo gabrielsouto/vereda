@@ -6,10 +6,39 @@ Aplicação gerada pelo `bake project` do Vereda.
 go mod tidy
 go test ./...
 go run .                       # servidor em http://127.0.0.1:8080/
+go run . server -H 127.0.0.1 -p 8765
 go run ./[[.Commands]] hello      # comando de console
+go run ./[[.Commands]] version -v # versão do framework e runtime Go
 go tool vereda bake command "report daily"
 ```
 
 O `vereda-bake.json` guarda as preferências do gerador. Um arquivo em
 `bake/templates` com o nome de um template do framework, como
 `command/command.go.tmpl`, substitui só esse template.
+
+A página inicial usa `templates/Pages/home.html` e `templates/layout/default.html`.
+O CSS fica em `webroot/css/app.css`. Views e arquivos públicos em `webroot`
+são incluídos no executável durante a compilação. Envie `Accept: application/json` para consultar a página
+inicial em JSON.
+
+`X-Requested-With: XMLHttpRequest` seleciona um fragmento HTML com o layout
+`templates/layout/ajax.html`. As páginas de erro usam `templates/layout/error.html`.
+Os elementos em `templates/element/flash` personalizam as mensagens da próxima
+página. As variantes HTML e texto de e-mail seguem `templates/email` e
+`templates/layout/email`, com a API `mailer.Templates`.
+
+`config/schema/<dialeto>/` contém scripts opcionais para as tabelas `sessions`
+e `i18n`. Escolha `sqlite`, `mysql` ou `sqlserver` conforme a base da aplicação.
+O servidor inicial só exibe a página de demonstração e não executa esses scripts.
+
+`APP_DEBUG=false` desativa a página inicial de demonstração. Substitua a action
+`showHome` em `routes.go` ao definir a página inicial da sua aplicação.
+
+O projeto aplica `config/app.json`, depois `config/app_local.json`, quando
+presente, e por último as variáveis de ambiente. Para ajustes locais, copie
+`config/app_local.example.json` para `config/app_local.json`. O Git ignora
+esse arquivo.
+
+Para experimentar variáveis de ambiente localmente, copie `config/.env.example`
+para `config/.env`. O arquivo aceita `APP_GREETING` e `APP_DEBUG`. As variáveis
+já definidas no processo têm prioridade. `config/.env` também fica fora do Git.

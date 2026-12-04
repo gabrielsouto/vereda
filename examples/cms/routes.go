@@ -143,7 +143,9 @@ func buildApp(db orm.Queryer, dialect orm.Dialect, diagnostics bool, logger *slo
 	tagged := web.Render(views, "Articles/tagged", web.Param("tags", articles.Tagged))
 	mux.HandleFunc("GET /articles/tagged", tagged)
 	mux.HandleFunc("GET /articles/tagged/{tags...}", tagged)
-	named.Handle("articles:view", "GET /articles/{slug}", web.Render(views, "Articles/view", web.Param("slug", articles.View)))
+	named.HandleRoute("articles:view", "GET /articles/{slug}", web.RouteOptions{
+		Destination: web.Destination{Controller: "Articles", Action: "view"},
+	}, web.Render(views, "Articles/view", web.Param("slug", articles.View)))
 
 	// Escrita só com login; editar e excluir só para o autor (ArticlesController.owned).
 	add := articleForm{

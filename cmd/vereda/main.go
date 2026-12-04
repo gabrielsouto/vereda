@@ -14,11 +14,18 @@ import (
 	"os/signal"
 
 	"github.com/gabrielsouto/vereda/bake"
+	"github.com/gabrielsouto/vereda/command"
 	"github.com/gabrielsouto/vereda/console"
 )
 
 func newProgram() (*console.Program, error) {
 	program := console.New("vereda")
+	if err := command.Version(program); err != nil {
+		return nil, err
+	}
+	if err := command.Benchmark(program); err != nil {
+		return nil, err
+	}
 	return program, bake.Register(program, bake.CLI{})
 }
 

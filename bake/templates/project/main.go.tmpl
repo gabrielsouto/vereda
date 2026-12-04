@@ -4,28 +4,48 @@
 package main
 
 import (
+	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+
+	"github.com/gabrielsouto/vereda/command"
+	"github.com/gabrielsouto/vereda/console"
 )
 
 func main() {
-	if err := run(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	program, err := serverProgram()
+	if err != nil {
+		stop()
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(console.ExitError)
 	}
+	args := os.Args[1:]
+	if len(args) == 0 {
+		args = []string{"server"}
+	}
+	code := program.Execute(ctx, args, console.Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
+	stop()
+	os.Exit(code)
 }
 
-func run() error {
-	cfg, err := loadConfig(os.DirFS("config"))
-	if err != nil {
-		return err
-	}
+func serverProgram() (*console.Program, error) {
 	addr := os.Getenv("APP_HTTP_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
-	slog.Info("servidor iniciado", "app", cfg.Name, "addr", addr)
-	return http.ListenAndServe(addr, routes(cfg))
+	program := console.New("[[.Name]]")
+	if err := command.Version(program); err != nil {
+		return nil, err
+	}
+	err := command.Server(program, addr, func(_ context.Context) (http.Handler, error) {
+		cfg, err := loadConfig(os.DirFS("config"))
+		if err != nil {
+			return nil, err
+		}
+		return routes(cfg)
+	})
+	return program, err
 }

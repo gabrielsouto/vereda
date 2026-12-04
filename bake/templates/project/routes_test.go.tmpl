@@ -4,22 +4,150 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/gabrielsouto/vereda/mailer"
+	"github.com/gabrielsouto/vereda/view"
+	"github.com/gabrielsouto/vereda/web"
 )
 
 func TestHome(t *testing.T) {
+	t.Setenv("APP_DEBUG", "true")
 	cfg, err := loadConfig(fstest.MapFS{"app.json": {Data: []byte(`{"name": "teste"}`)}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	app, err := routes(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, example := range []struct {
+		path, contentType, body string
+		status int
+	}{
+		{"/", "text/html", "<h1>Olá, teste!</h1>", http.StatusOK},
+		{"/pages/home", "text/html", `href="/css/app.css"`, http.StatusOK},
+		{"/pages/ausente", "text/html", "Página não encontrada", http.StatusNotFound},
+		{"/css/app.css", "text/css", "font:", http.StatusOK},
+		{"/css/inexistente.css", "text/html", "Página não encontrada", http.StatusNotFound},
+		{"/css/", "text/html", "Página não encontrada", http.StatusNotFound},
+	} {
+		response := httptest.NewRecorder()
+		app.ServeHTTP(response, httptest.NewRequest(http.MethodGet, example.path, nil))
+		if response.Code != example.status || !strings.HasPrefix(response.Header().Get("Content-Type"), example.contentType) ||
+			!strings.Contains(response.Body.String(), example.body) {
+			t.Errorf("GET %s: %d %q", example.path, response.Code, response.Body.String())
+		}
+	}
 	response := httptest.NewRecorder()
-	routes(cfg).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.Header.Set("Accept", "application/json")
+	app.ServeHTTP(response, request)
 	var body home
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || response.Code != http.StatusOK ||
 		body != (home{App: "teste", Message: "Olá, teste!"}) {
 		t.Fatalf("GET /: %d %q %v", response.Code, response.Body, err)
+	}
+}
+
+func TestPaginaInicialDeDesenvolvimento(t *testing.T) {
+	t.Setenv("APP_DEBUG", "false")
+	cfg, err := loadConfig(fstest.MapFS{"app.json": {Data: []byte(`{"debug": true}`)}})
+	if err != nil || cfg.Debug {
+		t.Fatalf("configuração efetiva: %+v %v", cfg, err)
+	}
+	app, err := routes(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	app.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("GET / em produção: %d", response.Code)
+	}
+}
+
+func TestConfiguracaoLocal(t *testing.T) {
+	t.Setenv("APP_GREETING", "")
+	t.Setenv("APP_DEBUG", "false")
+	files := fstest.MapFS{
+		"app.json": {Data: []byte(`{"name":"teste","greeting":"Padrão","debug":false}`)},
+		"app_local.json": {Data: []byte(`{"greeting":"Local","debug":true}`)},
+	}
+	cfg, err := loadConfig(files)
+	if err != nil || cfg.Name != "teste" || cfg.Greeting != "Local" || cfg.Debug {
+		t.Fatalf("configuração efetiva: %+v %v", cfg, err)
+	}
+	files["app_local.json"].Data = []byte(`{"debug":"sim"}`)
+	if _, err := loadConfig(files); err == nil || !strings.Contains(err.Error(), "app_local.json") {
+		t.Fatalf("arquivo local inválido: %v", err)
+	}
+}
+
+func TestLayoutsEFlash(t *testing.T) {
+	app, err := routes(Config{Name: "teste", Greeting: "Olá", Debug: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/pages/home", nil)
+	request.Header.Set("X-Requested-With", "XMLHttpRequest")
+	response := httptest.NewRecorder()
+	app.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != "<h1>Olá, teste!</h1>" {
+		t.Fatalf("Ajax: %d %q", response.Code, response.Body.String())
+	}
+
+	issued := httptest.NewRecorder()
+	web.SetFlash(issued, view.Flash{Message: "Geral"}, view.Flash{Kind: "success", Message: "Salvo"},
+		view.Flash{Kind: "error", Message: "Falhou"}, view.Flash{Kind: "warning", Message: "<aviso>"},
+		view.Flash{Kind: "info", Message: "Detalhe"})
+	request = httptest.NewRequest(http.MethodGet, "/", nil)
+	request.AddCookie(issued.Result().Cookies()[0])
+	response = httptest.NewRecorder()
+	app.ServeHTTP(response, request)
+	for _, want := range []string{"Geral", "message success", "message error", "message warning", "&lt;aviso&gt;", "Detalhe"} {
+		if !strings.Contains(response.Body.String(), want) {
+			t.Errorf("Flash %q não foi renderizado: %s", want, response.Body.String())
+		}
+	}
+	cleared := response.Result().Cookies()
+	if len(cleared) != 1 || cleared[0].MaxAge != -1 {
+		t.Fatalf("Flash deveria ser consumido: %+v", cleared)
+	}
+
+	views, err := loadViews()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ err error; status int; text string }{
+		{web.HTTPError{Status: http.StatusBadRequest, Message: "Entrada inválida"}, http.StatusBadRequest, "Entrada inválida"},
+		{errors.New("detalhe privado"), http.StatusInternalServerError, "Erro interno"},
+	} {
+		handler := web.Render(views, "Pages/home", func(_ *http.Request) (home, error) { return home{}, test.err })
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+		body := response.Body.String()
+		if response.Code != test.status || !strings.Contains(body, "<!doctype html>") || !strings.Contains(body, test.text) || strings.Contains(body, "detalhe privado") {
+			t.Errorf("erro HTML: %d %s", response.Code, body)
+		}
+	}
+}
+
+func TestTemplatesDeEmail(t *testing.T) {
+	root, err := fs.Sub(files, "templates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mail := mailer.Templates{FS: root}
+	text, html, err := mail.Render("default", "default", struct{ Subject, Message string }{"Pauta", "Olá <equipe>"})
+	if err != nil || strings.TrimSpace(text) != "Olá <equipe>" || !strings.Contains(html, "<title>Pauta</title>") ||
+		!strings.Contains(html, "<p>Olá &lt;equipe&gt;</p>") {
+		t.Fatalf("e-mail: %q %q (%v)", text, html, err)
 	}
 }

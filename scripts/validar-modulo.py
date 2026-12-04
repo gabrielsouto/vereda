@@ -11,6 +11,7 @@ from posixpath import normpath
 import re
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import zipfile
 
@@ -77,9 +78,10 @@ def module_proxy(directory, revision):
     version = f"v0.0.0-{instant:%Y%m%d%H%M%S}-{commit[:12]}"
     metadata = directory / MODULE / "@v"
     metadata.mkdir(parents=True)
-    (metadata / f"{version}.info").write_text(
-        json.dumps({"Version": version, "Time": instant.isoformat()}), encoding="utf-8",
-    )
+    info = json.dumps({"Version": version, "Time": instant.isoformat()})
+    (metadata / f"{version}.info").write_text(info, encoding="utf-8")
+    # go install também consulta @latest para verificar a depreciação do módulo.
+    (metadata.parent / "@latest").write_text(info, encoding="utf-8")
     # O protocolo lista tags aqui. A pseudoversão é consultada pelo nome exato.
     (metadata / "list").write_bytes(b"")
     with zipfile.ZipFile(BytesIO(git("archive", "--format=zip", commit))) as tree:
@@ -93,7 +95,7 @@ def module_proxy(directory, revision):
     return version
 
 
-def verify(directory, revision):
+def verify(directory, revision, cake=None):
     proxy = directory / "proxy"
     version = module_proxy(proxy, revision)
     app = directory / "consumer"
@@ -123,13 +125,25 @@ def verify(directory, revision):
     info = run("go", "version", "-m", str(binary), capture=True)
     if f"\tmod\t{MODULE}\t{version}\t" not in info:
         raise ValueError("o binário foi compilado com outra versão do módulo")
+    if run(str(binary), "version", capture=True).strip() != version:
+        raise ValueError("version no gerador deve mostrar a versão compilada")
     project = directory / "generated"
     run(str(binary), "bake", "project", str(project), "--module", "example.com/demo")
     # Seleciona explicitamente a versão em ensaio antes de resolver os imports.
     run("go", "mod", "edit", f"-require={MODULE}@{version}", cwd=project)
     run("go", "mod", "tidy", cwd=project)
+    generated_module = json.loads(run("go", "list", "-m", "-json", MODULE, cwd=project, capture=True))
+    if generated_module.get("Version") != version or generated_module.get("Replace") or generated_module["Dir"] != module["Dir"]:
+        raise ValueError("o projeto gerado deve resolver o mesmo módulo versionado, sem replace")
     run("go", "test", "-count=1", "./...", cwd=project)
     run("go", "run", "./cmd/demo", "hello", cwd=project)
+    output = run("go", "run", "./cmd/demo", "version", cwd=project, capture=True)
+    if output.strip() != version:
+        raise ValueError("version na aplicação gerada deve mostrar a versão da dependência")
+    if cake is not None:
+        comparator = str(ROOT / "scripts" / "comparar-artigos.py")
+        for check in ("--views-padrao", "--schemas-padrao"):
+            run(sys.executable, comparator, check, str(project), "--console-cake", str(cake), cwd=project)
     print(f"Compatibilidade confirmada para {version}.", flush=True)
 
 
@@ -137,6 +151,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", default="HEAD", help="commit do Vereda a empacotar e auditar")
     parser.add_argument("--audit-only", action="store_true", help="valida apenas a rastreabilidade no Git e na matriz")
+    parser.add_argument("--console-cake", type=Path, help="instalação limpa para comparar views e schemas do projeto gerado")
     args = parser.parse_args()
     revision = git("rev-parse", f"{args.revision}^{{commit}}").decode().strip()
     audit(revision)
@@ -146,7 +161,7 @@ def main():
         temp = Path(directory).resolve()
         if temp.is_relative_to(ROOT):
             raise ValueError("TMP deve ficar fora do repositório")
-        verify(temp, revision)
+        verify(temp, revision, args.console_cake.resolve() if args.console_cake else None)
 
 
 if __name__ == "__main__":

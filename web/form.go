@@ -60,7 +60,7 @@ func (f Form[In, Out, Data]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, err := f.Save(r.Context(), key, in)
 		switch {
 		case err == nil:
-			setFlash(w, view.Flash{Kind: "success", Message: f.Saved})
+			SetFlash(w, view.Flash{Kind: "success", Message: f.Saved})
 			http.Redirect(w, r, f.Redirect, http.StatusFound)
 			return
 		case errors.As(err, &errs):
@@ -89,7 +89,7 @@ func Post(v *view.View, param, redirect string, action func(ctx context.Context,
 			writeHTML(w, r, v, "", nil, err)
 			return
 		}
-		setFlash(w, view.Flash{Kind: "success", Message: message})
+		SetFlash(w, view.Flash{Kind: "success", Message: message})
 		http.Redirect(w, r, redirect, http.StatusFound)
 	}
 }

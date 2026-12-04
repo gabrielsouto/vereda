@@ -3,22 +3,75 @@
 package main
 
 import (
+	"embed"
+	"io/fs"
 	"net/http"
+	"strings"
 
+	"github.com/gabrielsouto/vereda/view"
 	"github.com/gabrielsouto/vereda/web"
 )
+
+//go:embed templates webroot
+var files embed.FS
 
 type home struct {
 	App     string `json:"app"`
 	Message string `json:"message"`
 }
 
+func loadViews() (*view.View, error) {
+	templates, err := fs.Sub(files, "templates")
+	if err != nil {
+		return nil, err
+	}
+	return view.NewConfigured(templates, view.Config{Layouts: map[string]string{
+		"Pages/home_ajax": "ajax", "Error/http_error": "error", "Error/not_found": "error", "Error/error500": "error",
+	}})
+}
+
 // routes liga os caminhos às actions, como o config/routes.php do Cake.
-func routes(cfg Config) http.Handler {
+func routes(cfg Config) (http.Handler, error) {
+	views, err := loadViews()
+	if err != nil {
+		return nil, err
+	}
+	assets, err := fs.Sub(files, "webroot")
+	if err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
 	router := web.NewRouter(mux)
-	router.Handle("home", "GET /{$}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		web.ReplyJSON(w, http.StatusOK, home{App: cfg.Name, Message: cfg.Greeting + ", " + cfg.Name + "!"}, nil)
-	}))
-	return mux
+	loadHome := func(_ *http.Request) (home, error) {
+		if !cfg.Debug {
+			return home{}, web.ErrNotFound
+		}
+		return home{App: cfg.Name, Message: cfg.Greeting + ", " + cfg.Name + "!"}, nil
+	}
+	page := web.Render(views, "Pages/home", loadHome)
+	fragment := web.Render(views, "Pages/home_ajax", loadHome)
+	showHome := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Vary", "Accept, X-Requested-With")
+		if strings.EqualFold(r.Header.Get("X-Requested-With"), "XMLHttpRequest") {
+			fragment(w, r)
+			return
+		}
+		page(w, r)
+	})
+	router.Handle("home", "GET /{$}", showHome)
+	router.Handle("pages:home", "GET /pages/home", showHome)
+	notFound := web.Render(views, "Pages/home", func(_ *http.Request) (home, error) {
+		return home{}, web.ErrNotFound
+	})
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if fs.ValidPath(name) {
+			if asset, err := fs.Stat(assets, name); err == nil && asset.Mode().IsRegular() {
+				http.ServeFileFS(w, r, assets, name)
+				return
+			}
+		}
+		notFound(w, r)
+	})
+	return (web.ErrorHandler{Views: views}).Middleware(mux), nil
 }

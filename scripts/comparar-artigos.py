@@ -545,6 +545,108 @@ def comparar_console(go_binary, cake_root, php, php_args, artigos):
     print("Go e CakePHP: console direto, encadeado, interativo, ajuda, completion e erros conferidos.")
 
 
+def comparar_console_padrao(vereda, cake_root, php, php_args):
+    """Compara identificação da versão e requisições da sondagem CLI local."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    class Fixture(BaseHTTPRequestHandler):
+        requests = 0
+
+        def do_GET(self):
+            Fixture.requests += 1
+            self.send_response(200)
+            self.send_header("Content-Length", "5")
+            self.end_headers()
+            self.wfile.write(b"pauta")
+
+        def log_message(self, *_):
+            pass
+
+    configs = (
+        ("Go", [str(Path(vereda).resolve())], None, "Go:", "Requisições concluídas:"),
+        ("CakePHP", [php, *php_args, "bin/cake.php"], Path(cake_root).resolve(), "PHP:", "Total Requests made:"),
+    )
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        worker = Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            endpoint = f"http://127.0.0.1:{server.server_port}/pauta"
+            for nome, cmd, cwd, runtime, counter in configs:
+                version = subprocess.run([*cmd, "version", "-v"], cwd=cwd, text=True, encoding="utf-8",
+                                         check=True, capture_output=True, timeout=30).stdout.splitlines()
+                if not version or not version[0] or not any(line.startswith(runtime) for line in version):
+                    raise SystemExit(f"{nome} version -v não mostrou a versão e o runtime: {version!r}")
+                before = Fixture.requests
+                output = subprocess.run([*cmd, "benchmark", endpoint, "--n", "3", "--t", "5"], cwd=cwd,
+                                        text=True, encoding="utf-8", check=True, capture_output=True, timeout=30).stdout
+                if Fixture.requests - before != 3 or f"{counter} 3" not in output.splitlines():
+                    raise SystemExit(f"{nome} benchmark não executou e reportou três GETs: {output!r}")
+        finally:
+            server.shutdown()
+            worker.join()
+    print("Go e CakePHP: version -v identificou cada versão e runtime, e benchmark realizou três GETs locais.")
+
+
+def comparar_views_padrao(projeto, cake_root, php, php_args):
+    """Compara templates reais do Bake e do Cake em uma aplicação gerada."""
+    import tempfile
+
+    fixtures = Path(__file__).resolve().parents[1] / "reference" / "cake-standard"
+    project = Path(projeto).resolve()
+    result = subprocess.run([php, *php_args, str(fixtures / "views-fixture.php")], cwd=Path(cake_root).resolve(),
+                            check=True, capture_output=True, encoding="utf-8", timeout=30)
+    with tempfile.TemporaryDirectory(prefix="vereda-views-padrao-") as temp:
+        report = Path(temp) / "views.json"
+        report.write_text(result.stdout, encoding="utf-8")
+        overlay = Path(temp) / "overlay.json"
+        overlay.write_text(json.dumps({"Replace": {str(project / "views_compare_test.go"):
+                                                   str(fixtures / "views_compare_test.go.txt")}}), encoding="utf-8")
+        subprocess.run(["go", "test", "-overlay", str(overlay), "-run", "^TestComparacaoDeViewsComCakePHP$", "-count=1", "-v", "."],
+                       cwd=project, env={**os.environ, "VEREDA_CAKE_VIEWS_FIXTURE": str(report)}, check=True, timeout=120)
+    print("Go e CakePHP: Ajax, cinco elementos Flash, e-mail HTML/texto e erros HTML 400/500 conferidos.")
+
+
+def comparar_instalacao_padrao(portas, producao=False):
+    """Verifica a primeira navegação em apps novos do Composer e do Bake."""
+    class Stylesheets(HTMLParser):
+        def __init__(self, html):
+            super().__init__()
+            self.urls = []
+            self.feed(html)
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            href = attrs.get("href", "")
+            if tag == "link" and attrs.get("rel") == "stylesheet" and href.startswith("/css/"):
+                self.urls.append(href)
+
+    def resposta(porta, caminho, status, tipo):
+        try:
+            res = urlopen(f"http://127.0.0.1:{porta}{caminho}", timeout=15)
+        except HTTPError as erro:
+            res = erro
+        with res:
+            recebido = res.headers.get_content_type()
+            if res.status != status or recebido != tipo:
+                raise SystemExit(f"{porta} {caminho}: {res.status} {recebido}, esperava {status} {tipo}")
+            return res.read().decode("utf-8")
+
+    for porta in portas:
+        if producao:
+            resposta(porta, "/", 404, "text/html")
+            resposta(porta, "/pages/home", 404, "text/html")
+            continue
+        home = resposta(porta, "/", 200, "text/html")
+        estilos = Stylesheets(home).urls
+        if not estilos or not resposta(porta, estilos[0], 200, "text/css").strip():
+            raise SystemExit(f"{porta}: a página inicial deveria carregar CSS local")
+        resposta(porta, "/pages/home", 200, "text/html")
+        resposta(porta, "/controller-inexistente/index", 404, "text/html")
+    print("Go e CakePHP: página de demonstração desativada em produção." if producao else
+          "Go e CakePHP: instalação nova com página inicial, CSS local, página por convenção e 404 em HTML.")
+
+
 def comparar_bake_app(framework, cake_root, php, php_args, composer):
     """Bake de aplicações: estrutura, comando, template local e regeneração.
 
@@ -2336,6 +2438,55 @@ def comparar_mailer(go_binary, cake_root, php, php_args, smtp_lab):
             lab.kill()
 
 
+def comparar_geracao_rotas(servidor_go, cake_root, php, php_args):
+    """Compara a geração de rotas por destino no CMS, sem acessar o banco."""
+    executaveis = (
+        ([str(Path(servidor_go).resolve())], None),
+        ([php, *php_args, "bin/cake.php"], Path(cake_root).resolve()),
+    )
+    for argumentos, codigo, url in (
+        (["controller:Articles", "action:view", "primeira-pauta"], 0, "/articles/primeira-pauta"),
+        (["controller:Articles", "action:view", "primeira-pauta", "#:pauta"], 0, "/articles/primeira-pauta#pauta"),
+        (["_name:rota-ficticia-inexistente"], 1, None),
+    ):
+        for comando, cwd in executaveis:
+            resultado = subprocess.run([*comando, "routes", "generate", *argumentos], cwd=cwd, text=True,
+                                       encoding="utf-8", capture_output=True, timeout=30)
+            geradas = [linha[2:] for linha in resultado.stdout.splitlines() if linha.startswith("> ")]
+            if resultado.returncode != codigo or geradas != ([url] if url else []):
+                raise SystemExit(f"routes generate {argumentos!r} divergiu:\n{resultado.stdout}\n{resultado.stderr}")
+    print("Go e CakePHP: routes generate conferiu destino, parâmetro posicional, fragmento e ausência de rota.")
+
+
+def comparar_i18n_init(servidor_go, cake_root, php, php_args):
+    """Inicializa e protege traduções usando diretórios fictícios independentes."""
+    import tempfile
+
+    pot = b'msgid ""\nmsgstr ""\n\nmsgid "Pauta"\nmsgstr ""\n'
+    translated = pot.replace(b'"Pauta"\nmsgstr ""', b'"Pauta"\nmsgstr "Editorial"')
+    go_cmd = str(Path(servidor_go).resolve())
+    with tempfile.TemporaryDirectory(prefix="vereda-init-po-") as temp:
+        for nome in ("Go", "CakePHP"):
+            fonte = Path(temp) / nome
+            fonte.mkdir()
+            (fonte / "editorial.pot").write_bytes(pot)
+            po = fonte / "pt_BR" / "editorial.po"
+            if nome == "Go":
+                cmd, cwd, entrada = [go_cmd, "i18n", "init", "pt_BR", "--source", str(fonte)], None, ""
+            else:
+                cmd = [php, *php_args, "bin/cake.php", "i18n", "init", "pt_BR"]
+                cwd, entrada = Path(cake_root).resolve(), f"{fonte}\n"
+            for resposta, esperado in (("", pot), ("n\n", translated), ("y\n", pot)):
+                resultado = subprocess.run(cmd, cwd=cwd, input=entrada + resposta, text=True, encoding="utf-8",
+                                           capture_output=True, timeout=30)
+                if resultado.returncode != 0 or not po.exists() or po.read_bytes() != esperado:
+                    raise SystemExit(f"{nome} i18n init divergiu após {resposta.strip()!r}:\n"
+                                     f"{resultado.stdout}\n{resultado.stderr}")
+                if not resposta:
+                    po.write_bytes(translated)
+    print("Go e CakePHP: i18n init gerou o mesmo .po, preservou a tradução com n e substituiu com y.")
+
+
 def comparar_manutencao(servidor_go, console_go, cake_root, php, php_args, banco):
     """Comandos de manutenção nas duas aplicações: rotas com nome de um
     escopo e conferência de endereços, operações nas configurações de cache
@@ -2480,6 +2631,8 @@ def comparar_manutencao(servidor_go, console_go, cake_root, php, php_args, banco
     rodar("Go", "manut", "i18n", "extract", "--paths", str(pasta / "nada"), "--output", str(saidas["Go"]), codigo=1)
     print(f"Go e CakePHP: i18n extract gerou o mesmo editorial.pot ({len(antes)} mensagens, com plural); "
           "sem confirmação o arquivo ficou como estava e com --overwrite ganhou a mensagem nova.")
+    comparar_geracao_rotas(servidor_go, cake_root, php, php_args)
+    comparar_i18n_init(servidor_go, cake_root, php, php_args)
 
 
 def comparar_locks(go_binary, cake_root, php, php_args):
@@ -2787,6 +2940,117 @@ def sql_laboratorio(banco, sql, base=""):
     return resultado.stdout
 
 
+def comparar_counter_cache(go_binary, cake_root, php, php_args, banco, base_teste):
+    """Sabota contadores somente na base fictícia e compara a recuperação."""
+    vars_banco = ("CMS_SQLSERVER_DSN", "CMS_MYSQL_DSN", "CMS_MYSQL_URL")
+    ativas = vars_banco[:1] if banco == "sqlserver" else vars_banco[1:]
+    env = {k: v for k, v in os.environ.items() if k not in vars_banco or k in ativas}
+    if banco == "sqlserver":
+        dsn = urlparse(env.get("CMS_SQLSERVER_DSN", ""))
+        correto = (dsn.hostname, dsn.port, dict(parse_qsl(dsn.query)).get("database")) == ("127.0.0.1", 11433, base_teste)
+    else:
+        url = urlparse(env.get("CMS_MYSQL_URL", ""))
+        dsn = env.get("CMS_MYSQL_DSN", "")
+        correto = ((url.hostname, url.port, url.path) == ("127.0.0.1", 13306, "/" + base_teste) and
+                   re.search(r"@tcp\(127\.0\.0\.1:13306\)/" + base_teste + r"(?:\?|$)", dsn))
+    if not correto:
+        raise SystemExit(f"As conexões de {banco} não apontam para {base_teste}")
+
+    def consulta(sql):
+        prefixo = "SET NOCOUNT ON;\n" if banco == "sqlserver" else ""
+        return sql_laboratorio(banco, prefixo + sql, base_teste)
+
+    def linhas(sql):
+        return [tuple(map(int, linha.split())) for linha in consulta(sql).splitlines() if linha.strip()]
+
+    original = linhas("SELECT id, article_count FROM users ORDER BY id;")
+    esperado = linhas("SELECT id, (SELECT COUNT(*) FROM articles WHERE user_id = users.id) FROM users ORDER BY id;")
+    if [id for id, _ in esperado] != [7, 9] or [n for _, n in esperado] != [2, 1]:
+        raise SystemExit("A base não contém os autores e os artigos da fixture inicial")
+    comandos = (
+        ("Go", [str(Path(go_binary).resolve())], None),
+        ("CakePHP", [php, *php_args, "bin/cake.php"], Path(cake_root).resolve()),
+    )
+    try:
+        for nome, comando, cwd in comandos:
+            consulta("UPDATE users SET article_count = 42;")
+            for args, want in (
+                (["-a", "Users", "-l", "1", "-p", "2"], [(7, 42), esperado[1]]),
+                (["--limit", "1"], esperado),
+                ([], esperado),
+            ):
+                res = subprocess.run([*comando, "counter_cache", "Articles", *args], cwd=cwd, env=env,
+                                     text=True, encoding="utf-8", capture_output=True, timeout=30)
+                if res.returncode != 0 or linhas("SELECT id, article_count FROM users ORDER BY id;") != want:
+                    raise SystemExit(f"{nome} counter_cache divergiu: {args!r}\n{res.stdout}\n{res.stderr}")
+    finally:
+        consulta("\n".join(f"UPDATE users SET article_count = {n} WHERE id = {id};" for id, n in original))
+    print("Go e CakePHP: counter_cache atualizou apenas a página 2, recuperou todos os contadores e pôde ser repetido.")
+
+
+def comparar_schemas_padrao(projeto, cake_root):
+    """Aplica os schemas do esqueleto em bases de laboratório criadas aqui."""
+    import sqlite3
+
+    generated = Path(projeto).resolve() / "config" / "schema"
+    reference = Path(cake_root).resolve() / "config" / "schema"
+    inserts = """
+INSERT INTO i18n (locale, model, foreign_key, field, content) VALUES ('pt_BR', 'Articles', 7, 'title', 'Pauta');
+INSERT INTO i18n (locale, model, foreign_key, field, content) VALUES ('en_US', 'Articles', 7, 'title', 'Brief');
+"""
+    duplicate = "INSERT INTO i18n (locale, model, foreign_key, field, content) VALUES ('pt_BR', 'Articles', 7, 'title', 'Duplicado');"
+    translation = "SELECT content FROM i18n WHERE model = 'Articles' AND foreign_key = 7 AND field = 'title' ORDER BY locale;"
+    expected = ("0061ff", "2000000000", "Brief", "Pauta")
+
+    def ddl(folder):
+        return "\n".join((folder / (name + ".sql")).read_text(encoding="utf-8") for name in ("sessions", "i18n"))
+
+    with sqlite3.connect(":memory:") as conn:
+        conn.executescript(ddl(generated / "sqlite") + inserts)
+        conn.execute("INSERT INTO sessions (id, data, expires) VALUES (?, ?, ?)", ("pauta", bytes.fromhex("0061ff"), 2000000000))
+        try:
+            conn.execute(duplicate)
+        except sqlite3.IntegrityError:
+            pass
+        else:
+            raise SystemExit("SQLite aceitou uma tradução duplicada")
+        session = conn.execute("SELECT lower(hex(data)), expires FROM sessions WHERE id = 'pauta'").fetchone()
+        actual = (*map(str, session), *(row[0] for row in conn.execute(translation)))
+        if actual != expected:
+            raise SystemExit(f"SQLite armazenou {actual!r}, esperava {expected!r}")
+
+    mysql_duplicate = duplicate.replace("INSERT INTO", "INSERT IGNORE INTO", 1) + "\nSELECT ROW_COUNT();\n"
+    sqlserver_duplicate = f"""
+BEGIN TRY
+    {duplicate}
+    THROW 50001, 'Duplicata aceita inesperadamente', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() NOT IN (2601, 2627) THROW;
+END CATCH;
+"""
+    for banco, folder in (("mysql", reference), ("mysql", generated / "mysql"), ("sqlserver", generated / "sqlserver")):
+        base = "vereda_esqueleto_" + uuid4().hex[:12]
+        sql_laboratorio(banco, f"CREATE DATABASE {base};\n")
+        try:
+            sql = ddl(folder) + inserts
+            if banco == "mysql":
+                sql += "INSERT INTO sessions (id, data, expires) VALUES ('pauta', X'0061ff', 2000000000);\n"
+                sql += "SELECT lower(hex(data)), expires FROM sessions WHERE id = 'pauta';\n" + mysql_duplicate
+                want = (*expected[:2], "0", *expected[2:])
+            else:
+                sql = "SET NOCOUNT ON;\n" + sql
+                sql += "INSERT INTO sessions (id, data, expires) VALUES ('pauta', 0x0061ff, 2000000000);\n"
+                sql += "SELECT lower(CONVERT(varchar(8), data, 2)), expires FROM sessions WHERE id = 'pauta';\n" + sqlserver_duplicate
+                want = expected
+            got = tuple(sql_laboratorio(banco, sql + translation, base).split())
+            if got != want:
+                raise SystemExit(f"{banco} {folder}: {got!r} != {want!r}")
+        finally:
+            sql_laboratorio(banco, f"DROP DATABASE {base};\n")
+    print("Go e CakePHP: schemas guardaram sessão binária e aceitaram dois idiomas, rejeitando tradução duplicada.")
+
+
 def comparar_migracoes(go_binary, cake_root, php, php_args, banco, base_teste):
     """Aplica as mesmas versões com o runner Go e com o plugin Migrations do Cake,
     cada um em uma base vazia nova, e compara o esquema lido pela introspecção Go."""
@@ -2966,6 +3230,14 @@ parser.add_argument("--cache-go-dir", help="Pasta do cache em arquivos do servid
 parser.add_argument("--cache-cake-dir", help="Pasta do cache em arquivos do servidor CakePHP")
 parser.add_argument("--cache-duracao", type=int, default=3, help="Duração do cache, em segundos, dada aos dois servidores")
 parser.add_argument("--manutencao", action="store_true", help="Compara routes, cache, schema_cache e i18n extract (sem HTTP)")
+parser.add_argument("--counter-cache", action="store_true", help="Compara counter_cache numa base fictícia (sem HTTP)")
+parser.add_argument("--i18n-init", action="store_true", help="Compara a criação de arquivos PO em pastas fictícias")
+parser.add_argument("--geracao-rotas", action="store_true", help="Compara URLs geradas pelo console do CMS")
+parser.add_argument("--instalacao-padrao", nargs="?", const="desenvolvimento", choices=("desenvolvimento", "producao"),
+                    help="Compara duas aplicações novas, nas portas --go e --cake")
+parser.add_argument("--console-padrao", help="Binário vereda para comparar version e benchmark via CLI")
+parser.add_argument("--views-padrao", help="Diretório gerado pelo Bake para comparar Ajax, Flash e e-mail")
+parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
 parser.add_argument("--servidor-go", help="Executável do CMS Go, que também traz os comandos de manutenção")
 parser.add_argument("--mailer", action="store_true", help="Compara o resumo do catálogo entregue a um SMTP de laboratório (sem HTTP)")
 parser.add_argument("--smtp-lab", help="Executável do servidor SMTP de laboratório (examples/cms/cmd/smtplab)")
@@ -2992,6 +3264,40 @@ parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserve
                     help="Banco dos servidores comparados, usado para restaurar os dados ao final")
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
+
+if args.schemas_padrao:
+    if not args.console_cake:
+        parser.error("--schemas-padrao exige --console-cake")
+    comparar_schemas_padrao(args.schemas_padrao, args.console_cake)
+    raise SystemExit(0)
+
+if args.views_padrao:
+    if not args.console_cake:
+        parser.error("--views-padrao exige --console-cake")
+    comparar_views_padrao(args.views_padrao, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.console_padrao:
+    if not args.console_cake:
+        parser.error("--console-padrao exige --console-cake")
+    comparar_console_padrao(args.console_padrao, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.instalacao_padrao:
+    comparar_instalacao_padrao((args.go, args.cake), producao=args.instalacao_padrao == "producao")
+    raise SystemExit(0)
+
+if args.geracao_rotas:
+    if not args.servidor_go or not args.console_cake:
+        parser.error("--geracao-rotas exige --servidor-go e --console-cake")
+    comparar_geracao_rotas(args.servidor_go, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.i18n_init:
+    if not args.servidor_go or not args.console_cake:
+        parser.error("--i18n-init exige --servidor-go e --console-cake")
+    comparar_i18n_init(args.servidor_go, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
 grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrita, args.validacao_composta, args.contato, args.politicas_http, args.acesso,
                   args.auth, args.cache, args.timestamp, args.editorial, args.eventos, args.rotas, args.tree, args.tree_advanced, args.translate))
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
@@ -3000,6 +3306,13 @@ if grava_dados and (not args.base_teste or args.vazia):
     parser.error("Os cenários de escrita precisam de --base-teste com dados fictícios, sem --vazia")
 SERVIDOR = args.banco
 portas = [("Go", args.go), ("CakePHP", args.cake)]
+
+if args.counter_cache:
+    if not args.servidor_go or not args.console_cake or not args.base_teste or args.vazia:
+        parser.error("--counter-cache exige --servidor-go, --console-cake e --base-teste com a fixture")
+    comparar_counter_cache(args.servidor_go, args.console_cake, args.console_php, args.console_php_arg,
+                           args.banco, args.base_teste)
+    raise SystemExit(0)
 
 esperado = []
 if not args.vazia:

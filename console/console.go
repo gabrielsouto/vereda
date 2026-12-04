@@ -27,11 +27,13 @@ type Streams struct {
 type Argument struct {
 	Name, Help string
 	Required   bool
+	Repeated   bool // Permite repetir apenas o último argumento.
 	Choices    []string
 }
 
 type Option struct {
 	Name, Help, Default string
+	Short               string // Letra única, sem hífen, para o nome abreviado.
 	Boolean             bool
 	Choices             []string
 }
@@ -101,17 +103,21 @@ type session struct {
 
 // Invocation é uma execução, com argumentos e opções já validados.
 type Invocation struct {
-	program *Program
-	session *session
-	args    map[string]string
-	options map[string]string
+	program  *Program
+	session  *session
+	args     map[string]string
+	options  map[string]string
+	repeated []string
 }
 
 func (i *Invocation) Argument(name string) string { return i.args[name] }
-func (i *Invocation) Option(name string) string   { return i.options[name] }
-func (i *Invocation) Bool(name string) bool       { return i.options[name] == "true" }
-func (i *Invocation) Out() io.Writer              { return i.session.out }
-func (i *Invocation) Err() io.Writer              { return i.session.err }
+
+// Repeated devolve os valores do último argumento quando declarado repetível.
+func (i *Invocation) Repeated() []string        { return slices.Clone(i.repeated) }
+func (i *Invocation) Option(name string) string { return i.options[name] }
+func (i *Invocation) Bool(name string) bool     { return i.options[name] == "true" }
+func (i *Invocation) Out() io.Writer            { return i.session.out }
+func (i *Invocation) Err() io.Writer            { return i.session.err }
 
 // Call executa outro comando com a mesma entrada e saída e devolve seu erro.
 func (i *Invocation) Call(ctx context.Context, args ...string) error {
@@ -175,7 +181,7 @@ func (p *Program) invoke(ctx context.Context, s *session, args []string) error {
 		if parsed.help {
 			return p.printHelp(s.out, name)
 		}
-		return command.Run(ctx, &Invocation{p, s, parsed.args, parsed.options})
+		return command.Run(ctx, &Invocation{p, s, parsed.args, parsed.options, parsed.repeated})
 	}
 	if len(rest) == 0 || (len(rest) == 1 && rest[0] == "--help") {
 		return p.printHelp(s.out, name)

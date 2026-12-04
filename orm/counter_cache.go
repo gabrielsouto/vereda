@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 )
@@ -24,6 +25,54 @@ type CounterCache struct {
 type CounterField struct {
 	Column string
 	Filter Predicate
+}
+
+// Rebuild atualiza os contadores dos donos existentes em ordem de ID. Uma
+// página zero percorre todas as páginas e é adequada para executar novamente
+// uma recomputação interrompida. Cada lote usa a conexão fornecida pelo caller.
+func (c CounterCache) Rebuild(ctx context.Context, db Queryer, dialect Dialect, limit, page int) error {
+	if _, err := c.fields(); err != nil {
+		return err
+	}
+	if dialect.limit == nil || limit < 1 || page < 0 {
+		return fmt.Errorf("orm: dialeto, limite ou página inválidos para recomputar contadores")
+	}
+	statement := dialect.limit("SELECT id FROM " + c.Owners + " ORDER BY id")
+	for current := max(page, 1); ; current++ {
+		if current-1 > math.MaxInt/limit {
+			return fmt.Errorf("orm: página excede o intervalo da recomputação")
+		}
+		ids, err := counterOwners(ctx, db, statement, limit, (current-1)*limit)
+		if err != nil {
+			return err
+		}
+		if err := c.Refresh(ctx, db, ids...); err != nil {
+			return err
+		}
+		if page > 0 || len(ids) < limit {
+			return nil
+		}
+		if current == math.MaxInt {
+			return fmt.Errorf("orm: página excede o intervalo da recomputação")
+		}
+	}
+}
+
+func counterOwners(ctx context.Context, db Queryer, query string, limit, offset int) ([]int64, error) {
+	rows, err := db.QueryContext(ctx, query, sql.Named("limit", limit), sql.Named("offset", offset))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // Refresh recalcula os donos afetados usando a conexão da gravação.

@@ -27,6 +27,11 @@ type EditorialNotesTable struct {
 	orm.Table[entity.EditorialNote]
 }
 
+// RebuildCounters recompõe as contagens editoriais da associação Users.
+func (t EditorialNotesTable) RebuildCounters(ctx context.Context, limit, page int) error {
+	return editorialCounters.Rebuild(ctx, t.DB, t.Dialect, limit, page)
+}
+
 func NewEditorialNotes(db orm.Queryer, dialect orm.Dialect) EditorialNotesTable {
 	return EditorialNotesTable{orm.Table[entity.EditorialNote]{
 		DB: db, Dialect: dialect,

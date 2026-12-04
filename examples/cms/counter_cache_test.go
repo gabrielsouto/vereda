@@ -1,12 +1,70 @@
 package main
 
 import (
+	"bytes"
+	"reflect"
 	"testing"
 
+	"github.com/gabrielsouto/vereda/command"
+	"github.com/gabrielsouto/vereda/console"
 	"github.com/gabrielsouto/vereda/examples/cms/model/entity"
 	"github.com/gabrielsouto/vereda/examples/cms/model/table"
 	"github.com/gabrielsouto/vereda/orm"
 )
+
+func TestRecomputaContadoresPorPagina(t *testing.T) {
+	ctx := t.Context()
+	db, err := demoDB(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.ExecContext(ctx, "UPDATE users SET article_count = 42"); err != nil {
+		t.Fatal(err)
+	}
+	app := console.New("cms")
+	if err := command.CounterCache(app, map[string]map[string]command.CounterRebuild{
+		"Articles": {"Users": table.NewArticles(db, orm.SQLite).RebuildCounters},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		arguments []string
+		code      int
+		want      []int
+	}{
+		{[]string{"Articles", "--assoc", "Tags"}, console.ExitError, []int{42, 42}},
+		{[]string{"Articles", "--page", "0"}, console.ExitError, []int{42, 42}},
+		{[]string{"Articles", "--assoc", "Users", "--limit", "1", "--page", "2"}, console.ExitOK, []int{42, 1}},
+		{[]string{"Articles", "--limit", "1"}, console.ExitOK, []int{2, 1}},
+		{[]string{"Articles"}, console.ExitOK, []int{2, 1}},
+	} {
+		var errs bytes.Buffer
+		code := app.Execute(ctx, append([]string{"counter_cache"}, test.arguments...), console.Streams{Err: &errs})
+		if code != test.code {
+			t.Fatalf("%v: saída %d, esperava %d: %s", test.arguments, code, test.code, &errs)
+		}
+		rows, err := db.QueryContext(ctx, "SELECT article_count FROM users ORDER BY id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int
+		for rows.Next() {
+			var count int
+			if err := rows.Scan(&count); err != nil {
+				rows.Close()
+				t.Fatal(err)
+			}
+			got = append(got, count)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, test.want) {
+			t.Fatalf("%v: contagens %v, esperava %v", test.arguments, got, test.want)
+		}
+	}
+}
 
 func TestCounterCacheDosArtigos(t *testing.T) {
 	ctx := t.Context()

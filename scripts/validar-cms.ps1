@@ -32,6 +32,8 @@ param(
     [switch] $Mailer,
     # Compara routes, cache, schema_cache e i18n extract (sem HTTP).
     [switch] $Manutencao,
+    # Compara a recomputacao de contadores em uma base ficticia (sem HTTP).
+    [switch] $CounterCache,
     # Composer usado pelo bake plugin do CakePHP.
     [string] $Composer = 'D:/php/php8510/composer.phar',
     # Copia do esqueleto CakePHP 5.4.5 com vendor instalado.
@@ -117,6 +119,11 @@ foreach ($banco in $Bancos) {
     if ($Manutencao) {
         $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
         python -u scripts/comparar-artigos.py --manutencao --banco $banco --servidor-go $servidor --console-go $consoleGo --console-cake $Cake --console-php $Php @phpArgs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    if ($CounterCache) {
+        $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
+        python -u scripts/comparar-artigos.py --counter-cache --banco $banco --base-teste $base --servidor-go $servidor --console-cake $Cake --console-php $Php @phpArgs
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     if ($Mailer) {

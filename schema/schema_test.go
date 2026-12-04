@@ -23,6 +23,7 @@ func volumes() schema.Table {
 			{Name: "acquired_on", Type: schema.Date, Null: true},
 			{Name: "checked_at", Type: schema.DateTime, Null: true},
 			{Name: "copies", Type: schema.BigInteger},
+			{Name: "attachment", Type: schema.Blob, Null: true},
 		},
 		PrimaryKey: []string{"id"},
 		Indexes: []schema.Index{
@@ -43,17 +44,17 @@ func TestDDLPorDialeto(t *testing.T) {
 	}{
 		{migrate.SQLServer, []string{
 			"[id] INT IDENTITY(1,1) NOT NULL", "[title] NVARCHAR(150) NOT NULL", "[available] BIT NOT NULL",
-			"[checked_at] DATETIME2(0) NULL", "CONSTRAINT [pk_volumes] PRIMARY KEY ([id])",
+			"[checked_at] DATETIME2(0) NULL", "[attachment] VARBINARY(MAX) NULL", "CONSTRAINT [pk_volumes] PRIMARY KEY ([id])",
 			"CONSTRAINT [volumes_shelf_fk] FOREIGN KEY ([shelf_id]) REFERENCES [shelves] ([id]) ON DELETE CASCADE",
 			"CREATE UNIQUE INDEX [volumes_shelf_title_unique] ON [volumes] ([shelf_id], [title])",
 			"ALTER TABLE [volumes] ADD [summary] NVARCHAR(MAX) NULL", "DROP INDEX [volumes_price_idx] ON [volumes]",
 		}},
 		{migrate.MySQL, []string{
-			"`id` INT NOT NULL AUTO_INCREMENT", "`available` TINYINT(1) NOT NULL", "`price` DECIMAL(10,2) NULL",
+			"`id` INT NOT NULL AUTO_INCREMENT", "`available` TINYINT(1) NOT NULL", "`price` DECIMAL(10,2) NULL", "`attachment` BLOB NULL",
 			"INDEX `volumes_shelf_idx` (`shelf_id`)", "UNIQUE INDEX `volumes_shelf_title_unique` (`shelf_id`, `title`)",
 			"ALTER TABLE `volumes` ADD COLUMN `summary` TEXT NULL", "DROP INDEX `volumes_price_idx` ON `volumes`",
 		}},
-		{migrate.SQLite, []string{`"id" INTEGER PRIMARY KEY`, `"available" BOOLEAN NOT NULL`, `DROP INDEX "volumes_price_idx"`}},
+		{migrate.SQLite, []string{`"id" INTEGER PRIMARY KEY`, `"available" BOOLEAN NOT NULL`, `"attachment" BLOB NULL`, `DROP INDEX "volumes_price_idx"`}},
 	} {
 		m, err := schema.Migration(1, "teste", tc.dialect, schema.CreateTable(volumes()),
 			schema.AddIndex("volumes", schema.Index{Name: "volumes_price_idx", Columns: []string{"price"}}),

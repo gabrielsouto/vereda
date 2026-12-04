@@ -37,8 +37,8 @@ func register(app *console.Program, commands ...console.Command) error {
 	return nil
 }
 
-// Routes registra "routes list" e "routes check", como "bin/cake routes" e
-// "bin/cake routes check". O console Go não deixa um nome ser comando e
+// Routes registra listagem, conferência e geração de URLs, como os comandos
+// "bin/cake routes". O console Go não deixa um nome ser comando e
 // grupo ao mesmo tempo, por isso a listagem é "routes list". routes devolve
 // os ServeMux da aplicação na ordem do despacho: quando um deles encaminha
 // o restante a outro, a conferência tenta o seguinte.
@@ -107,6 +107,7 @@ func Routes(app *console.Program, routes func() ([]*http.ServeMux, error)) error
 				return w.Flush()
 			},
 		},
+		routesGenerate(routes),
 	)
 }
 

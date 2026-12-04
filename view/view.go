@@ -33,6 +33,9 @@ type Config struct {
 	Helpers template.FuncMap
 	Cells   map[string]Cell
 	Themes  map[string]fs.FS
+	// Layouts associa nome da página ao nome do layout, sem .html.
+	// Por exemplo, "Error/error500": "error" usa layout/error.html.
+	Layouts map[string]string
 }
 
 // New lê o layout e todos os templates de fsys. Cada template é combinado ao
@@ -57,7 +60,7 @@ func NewConfigured(fsys fs.FS, config Config) (*View, error) {
 		funcs[name] = call
 	}
 	funcs["cell"] = func(string) (any, error) { return nil, nil } // Substituída ao renderizar.
-	pages, err := compilePages(base, funcs)
+	pages, err := compilePages(base, funcs, config.Layouts)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +84,7 @@ func NewConfigured(fsys fs.FS, config Config) (*View, error) {
 				overrides[file] = source
 			}
 		}
-		v.themes[name], err = compilePages(overrides, funcs)
+		v.themes[name], err = compilePages(overrides, funcs, config.Layouts)
 		if err != nil {
 			return nil, fmt.Errorf("view: tema %q: %w", name, err)
 		}
@@ -105,36 +108,52 @@ func readTemplates(fsys fs.FS) (map[string]string, error) {
 	return files, err
 }
 
-func compilePages(files map[string]string, funcs template.FuncMap) (map[string]*template.Template, error) {
+func compilePages(files map[string]string, funcs template.FuncMap, layouts map[string]string) (map[string]*template.Template, error) {
 	pages := make(map[string]*template.Template)
 	base := template.New(path.Base(layout)).Funcs(funcs).Funcs(helperStubs)
 	if _, err := base.Parse(navigationTemplates); err != nil {
 		return nil, err
 	}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if !strings.HasPrefix(name, "element/") && !strings.HasPrefix(name, "cell/") && name != layout {
+		if !strings.HasPrefix(name, "element/") && !strings.HasPrefix(name, "cell/") {
 			continue
 		}
-		part := base
-		if name != layout {
-			part = base.New(strings.TrimSuffix(name, ".html"))
-		}
+		part := base.New(strings.TrimSuffix(name, ".html"))
 		if _, err := part.Parse(files[name]); err != nil {
 			return nil, fmt.Errorf("view: %s: %w", name, err)
 		}
 	}
+	frames := make(map[string]*template.Template)
 	for _, file := range slices.Sorted(maps.Keys(files)) {
-		if strings.HasPrefix(file, "layout/") || strings.HasPrefix(file, "element/") || strings.HasPrefix(file, "cell/") {
+		if strings.HasPrefix(file, "layout/") || strings.HasPrefix(file, "element/") ||
+			strings.HasPrefix(file, "cell/") || strings.HasPrefix(file, "email/") {
 			continue
 		}
-		if _, ok := files[layout]; !ok {
-			return nil, fmt.Errorf("view: layout %s não encontrado", layout)
+		name := strings.TrimSuffix(file, ".html")
+		frame := layout
+		if selected := layouts[name]; selected != "" {
+			frame = "layout/" + selected + ".html"
 		}
-		t, err := base.Clone()
+		shared := frames[frame]
+		if shared == nil {
+			source, ok := files[frame]
+			if !ok {
+				return nil, fmt.Errorf("view: layout %s não encontrado para %s", frame, file)
+			}
+			var err error
+			shared, err = base.Clone()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := shared.Parse(source); err != nil {
+				return nil, fmt.Errorf("view: %s: %w", frame, err)
+			}
+			frames[frame] = shared
+		}
+		t, err := shared.Clone()
 		if err != nil {
 			return nil, err
 		}
-		name := strings.TrimSuffix(file, ".html")
 		if _, err := t.New(name).Parse(files[file]); err != nil {
 			return nil, fmt.Errorf("view: %s: %w", file, err)
 		}
@@ -174,7 +193,8 @@ func (v *View) RenderTheme(w io.Writer, r *http.Request, theme, name string, dat
 	if err != nil {
 		return err
 	}
-	t.Funcs(helpers(r, flashes))
+	t.Funcs(helpers(r))
+	t.Funcs(template.FuncMap{"flash": func() (template.HTML, error) { return renderFlashElements(t, flashes) }})
 	t.Funcs(template.FuncMap{"cell": func(name string) (any, error) {
 		load, ok := v.cells[name]
 		if !ok {

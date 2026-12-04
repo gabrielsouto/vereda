@@ -12,10 +12,14 @@ func (p *Program) printHelp(out io.Writer, name string) error {
 	if c, ok := p.commands[name]; ok {
 		fmt.Fprintf(&text, "%s\n\nUso: %s %s", c.Summary, p.name, name)
 		for _, argument := range c.Arguments {
+			label := argument.Name
+			if argument.Repeated {
+				label += "..."
+			}
 			if argument.Required {
-				fmt.Fprintf(&text, " <%s>", argument.Name)
+				fmt.Fprintf(&text, " <%s>", label)
 			} else {
-				fmt.Fprintf(&text, " [%s]", argument.Name)
+				fmt.Fprintf(&text, " [%s]", label)
 			}
 		}
 		fmt.Fprintln(&text, " [opções]")
@@ -23,7 +27,11 @@ func (p *Program) printHelp(out io.Writer, name string) error {
 			fmt.Fprintf(&text, "  %s\t%s%s\n", a.Name, a.Help, choices(a.Choices))
 		}
 		for _, option := range c.Options {
-			fmt.Fprintf(&text, "  --%s\t%s%s", option.Name, option.Help, choices(option.Choices))
+			fmt.Fprintf(&text, "  --%s", option.Name)
+			if option.Short != "" {
+				fmt.Fprintf(&text, ", -%s", option.Short)
+			}
+			fmt.Fprintf(&text, "\t%s%s", option.Help, choices(option.Choices))
 			if option.Default != "" {
 				fmt.Fprintf(&text, " (padrão: %s)", option.Default)
 			}
@@ -100,6 +108,15 @@ func commandCandidates(command Command, tokens []string, partial string) []strin
 		out := []string{"--help"}
 		for _, option := range command.Options {
 			out = append(out, "--"+option.Name)
+		}
+		return out
+	}
+	if strings.HasPrefix(partial, "-") && !in.literal {
+		out := []string{"-h"}
+		for _, option := range command.Options {
+			if option.Short != "" {
+				out = append(out, "-"+option.Short)
+			}
 		}
 		return out
 	}

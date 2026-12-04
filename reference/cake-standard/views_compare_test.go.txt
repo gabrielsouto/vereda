@@ -1,0 +1,92 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/gabrielsouto/vereda/mailer"
+	"github.com/gabrielsouto/vereda/view"
+	"github.com/gabrielsouto/vereda/web"
+)
+
+func TestComparacaoDeViewsComCakePHP(t *testing.T) {
+	var cake struct {
+		Ajax   string
+		Flash  map[string]string
+		Email  struct{ HTML, Text string }
+		Errors map[int]string
+	}
+	data, err := os.ReadFile(os.Getenv("VEREDA_CAKE_VIEWS_FIXTURE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &cake); err != nil {
+		t.Fatal(err)
+	}
+	app, err := routes(Config{Name: "teste", Greeting: "Pauta", Debug: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "/pages/home", nil)
+	request.Header.Set("X-Requested-With", "XMLHttpRequest")
+	response := httptest.NewRecorder()
+	app.ServeHTTP(response, request)
+	if response.Code != http.StatusOK || strings.TrimSpace(response.Body.String()) != cake.Ajax {
+		t.Fatalf("Ajax: Go %d %q, CakePHP %q", response.Code, response.Body.String(), cake.Ajax)
+	}
+	for _, kind := range []string{"default", "success", "error", "warning", "info"} {
+		issued := httptest.NewRecorder()
+		web.SetFlash(issued, view.Flash{Kind: kind, Message: "<aviso>"})
+		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		request.AddCookie(issued.Result().Cookies()[0])
+		response := httptest.NewRecorder()
+		app.ServeHTTP(response, request)
+		if cake.Flash[kind] == "" || !strings.Contains(response.Body.String(), cake.Flash[kind]) {
+			t.Errorf("Flash %s: Go %q, CakePHP %q", kind, response.Body.String(), cake.Flash[kind])
+		}
+	}
+	root, err := fs.Sub(files, "templates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mail := mailer.Templates{FS: root}
+	text, html, err := mail.Render("default", "default", struct{ Subject, Message string }{"Pauta", "Olá <equipe>"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := regexp.MustCompile(`(?s)<title>(.*?)</title>.*?<body>\s*<p>\s*(.*?)\s*</p>\s*</body>`)
+	a, b := parts.FindStringSubmatch(html), parts.FindStringSubmatch(cake.Email.HTML)
+	if len(a) != 3 || len(b) != 3 || a[1] != b[1] || a[2] != b[2] || strings.TrimSpace(text) != cake.Email.Text {
+		t.Fatalf("e-mail: Go %q %q, CakePHP %q %q", text, html, cake.Email.Text, cake.Email.HTML)
+	}
+	views, err := loadViews()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		status int
+		cause  error
+	}{
+		{http.StatusBadRequest, web.HTTPError{Status: http.StatusBadRequest, Message: "Pauta inválida"}},
+		{http.StatusInternalServerError, errors.New("detalhe privado")},
+	} {
+		handler := web.Render(views, "Pages/home", func(_ *http.Request) (home, error) { return home{}, test.cause })
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/pauta", nil))
+		goBody, cakeBody := response.Body.String(), cake.Errors[test.status]
+		if response.Code != test.status || !strings.Contains(strings.ToLower(goBody), "<!doctype html") ||
+			!strings.Contains(strings.ToLower(cakeBody), "<!doctype html") || strings.Contains(goBody+cakeBody, "detalhe privado") {
+			t.Errorf("erro %d: Go %d %s, CakePHP %s", test.status, response.Code, goBody, cakeBody)
+		}
+		if test.status == http.StatusBadRequest && (!strings.Contains(goBody, "Pauta inválida") || !strings.Contains(cakeBody, "Pauta inválida")) {
+			t.Errorf("erro 400 perdeu a mensagem pública: Go %s, CakePHP %s", goBody, cakeBody)
+		}
+	}
+}

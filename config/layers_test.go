@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -43,5 +44,35 @@ func TestConfiguracaoRejeitaDocumentoInvalido(t *testing.T) {
 	}
 	if _, err := Load(JSON[testConfig](fstest.MapFS{}, "missing.json")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("arquivo ausente = %v", err)
+	}
+}
+
+func TestDotenvLocalSemAlterarProcesso(t *testing.T) {
+	const key = "VEREDA_TEST_DOTENV_ONLY"
+	t.Setenv(key, "temporário")
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VEREDA_TEST_DOTENV_PROCESS", "processo")
+	files := fstest.MapFS{".env": {Data: []byte("# teste\n" + key + "=\"valor local\"\nVEREDA_TEST_DOTENV_PROCESS=arquivo\n")}}
+	lookup, err := LocalEnv(files, ".env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, ok := lookup(key); !ok || value != "valor local" {
+		t.Fatalf("valor do arquivo: %q (%t)", value, ok)
+	}
+	if value, _ := lookup("VEREDA_TEST_DOTENV_PROCESS"); value != "processo" {
+		t.Fatalf("valor do processo: %q", value)
+	}
+	if _, ok := os.LookupEnv(key); ok {
+		t.Fatal("o arquivo alterou o ambiente do processo")
+	}
+	if _, err := LocalEnv(files, "ausente"); err != nil {
+		t.Fatal(err)
+	}
+	files[".env"].Data = []byte(key + "=\"valor privado sem fechar")
+	if _, err := LocalEnv(files, ".env"); err == nil || strings.Contains(err.Error(), "valor privado") {
+		t.Fatalf("erro de arquivo inválido: %v", err)
 	}
 }

@@ -3,8 +3,9 @@
 package main
 
 import (
+	"fmt"
 	"io/fs"
-	"os"
+	"strconv"
 
 	"github.com/gabrielsouto/vereda/config"
 )
@@ -13,19 +14,32 @@ import (
 type Config struct {
 	Name     string `json:"name"`
 	Greeting string `json:"greeting"`
+	Debug    bool   `json:"debug"`
 }
 
-// loadConfig aplica, em ordem, os padrões, config/app.json e o ambiente.
+// loadConfig aplica padrões, configuração compartilhada, local e ambiente.
 func loadConfig(files fs.FS) (Config, error) {
+	lookup, err := config.LocalEnv(files, ".env")
+	if err != nil {
+		return Config{}, err
+	}
 	return config.Load(
 		config.Layer[Config]{Name: "padrões", Apply: func(c *Config) error {
-			c.Name, c.Greeting = "[[.Name]]", "Olá"
+			c.Name, c.Greeting, c.Debug = "[[.Name]]", "Olá", true
 			return nil
 		}},
 		config.JSON[Config](files, "app.json"),
+		config.OptionalJSON[Config](files, "app_local.json"),
 		config.Layer[Config]{Name: "ambiente", Apply: func(c *Config) error {
-			if greeting := os.Getenv("APP_GREETING"); greeting != "" {
+			if greeting, _ := lookup("APP_GREETING"); greeting != "" {
 				c.Greeting = greeting
+			}
+			if flag, _ := lookup("APP_DEBUG"); flag != "" {
+				value, err := strconv.ParseBool(flag)
+				if err != nil {
+					return fmt.Errorf("APP_DEBUG: %w", err)
+				}
+				c.Debug = value
 			}
 			return nil
 		}},

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/gabrielsouto/vereda/command"
 	"github.com/gabrielsouto/vereda/console"
 )
 
@@ -21,6 +22,9 @@ var commands []console.Command
 
 func newProgram() (*console.Program, error) {
 	program := console.New("[[.Name]]")
+	if err := command.Version(program); err != nil {
+		return nil, err
+	}
 	for _, command := range commands {
 		if err := program.Register(command); err != nil {
 			return nil, err

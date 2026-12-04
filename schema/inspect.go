@@ -86,6 +86,8 @@ func sqliteColumn(name, declaredType string) (Column, error) {
 		c.Type, c.Length = String, first
 	case "TEXT", "CLOB":
 		c.Type = Text
+	case "BLOB":
+		c.Type = Blob
 	case "BOOLEAN":
 		c.Type = Boolean
 	case "DECIMAL", "NUMERIC":
@@ -252,6 +254,11 @@ WHERE c.object_id = OBJECT_ID(@p1, 'U') ORDER BY c.column_id`, object, func(rows
 			}
 		case "ntext", "text":
 			c.Type = Text
+		case "varbinary":
+			if maxLength != -1 {
+				return fmt.Errorf("schema: tipo SQL Server %s(%d) em %s", typeName, maxLength, name)
+			}
+			c.Type = Blob
 		case "bit":
 			c.Type = Boolean
 		case "decimal", "numeric":
@@ -349,6 +356,8 @@ FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME =
 			c.Type, c.Length = String, int(length.Int64)
 		case "text", "mediumtext", "longtext":
 			c.Type = Text
+		case "blob":
+			c.Type = Blob
 		case "tinyint":
 			if !strings.HasPrefix(strings.ToLower(columnType), "tinyint(1)") {
 				return fmt.Errorf("schema: tinyint sem largura 1 em %s", column)

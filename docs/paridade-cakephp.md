@@ -6,6 +6,8 @@ Cada entrega parte de um comportamento observável na aplicação. A verificaç�
 
 Use o [roteiro de 38 entregas](roteiro-vereda.md) para acompanhar a ordem, os critérios de aceite e o estado dos itens em aberto.
 
+A [lista de paridade da instalação padrão](paridade-instalacao-cakephp.md) amplia a comparação para o projeto limpo criado pelo Composer, incluindo o esqueleto, o núcleo e as ferramentas de desenvolvimento que ele instala.
+
 ## Aplicação web
 
 | Componente do CakePHP | Cobertura no Vereda ou na biblioteca padrão | Comportamentos em aberto |

@@ -23,7 +23,7 @@ var helperStubs = template.FuncMap{
 }
 
 // helpers liga os helpers à requisição e às mensagens Flash desta resposta.
-func helpers(r *http.Request, flashes []Flash) template.FuncMap {
+func helpers(r *http.Request) template.FuncMap {
 	token := CSRFToken(r.Context())
 	formToken, _ := r.Context().Value(formTokenKey{}).(string)
 	filters := r.URL.Query()
@@ -42,8 +42,6 @@ func helpers(r *http.Request, flashes []Flash) template.FuncMap {
 		"formToken": func() template.HTML { return hiddenToken("_formToken", formToken) },
 		// No layout, {{identity}} é o e-mail do usuário logado ou vazio.
 		"identity": func() string { return identityFrom(r.Context()) },
-		// No layout, {{flash}} equivale a $this->Flash->render().
-		"flash": func() template.HTML { return renderFlashes(flashes) },
 	}
 }
 

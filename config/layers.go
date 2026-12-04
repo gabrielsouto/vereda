@@ -36,8 +36,21 @@ func Load[T any](layers ...Layer[T]) (T, error) {
 // JSON lê um objeto de configuração. Campos ausentes conservam o valor da
 // camada anterior. Campos desconhecidos e conteúdo após o objeto geram erro.
 func JSON[T any](files fs.FS, filename string) Layer[T] {
+	return jsonLayer[T](files, filename, false)
+}
+
+// OptionalJSON preserva a configuração anterior quando o arquivo não existe.
+// Um arquivo presente segue as mesmas regras de validação de JSON.
+func OptionalJSON[T any](files fs.FS, filename string) Layer[T] {
+	return jsonLayer[T](files, filename, true)
+}
+
+func jsonLayer[T any](files fs.FS, filename string, optional bool) Layer[T] {
 	return Layer[T]{Name: filename, Apply: func(target *T) error {
 		file, err := files.Open(filename)
+		if optional && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}

@@ -61,6 +61,36 @@ func openSQLite(t *testing.T) *sql.DB {
 	return db
 }
 
+func TestSchemaComDadosBinarios(t *testing.T) {
+	ctx := t.Context()
+	db := openSQLite(t)
+	want := schema.Column{Name: "data", Type: schema.Blob, Null: true}
+	version, err := schema.Migration(1, "armazenar sessões", migrate.SQLite, schema.CreateTable(schema.Table{
+		Name: "sessions", PrimaryKey: []string{"id"}, Columns: []schema.Column{
+			{Name: "id", Type: schema.String, Length: 40}, want,
+		},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := migrate.Runner{DB: db, Dialect: migrate.SQLite, Migrations: []migrate.Migration{version}}
+	if err := runner.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	data := []byte{0, 0x61, 0xff}
+	if _, err := db.ExecContext(ctx, "INSERT INTO sessions (id, data) VALUES (?, ?)", "pauta", data); err != nil {
+		t.Fatal(err)
+	}
+	var stored []byte
+	if err := db.QueryRowContext(ctx, "SELECT data FROM sessions WHERE id = ?", "pauta").Scan(&stored); err != nil || !reflect.DeepEqual(stored, data) {
+		t.Fatalf("dados binários: %x (%v)", stored, err)
+	}
+	table, err := schema.Inspect(ctx, db, migrate.SQLite, "sessions")
+	if err != nil || len(table.Columns) != 2 || table.Columns[1] != want {
+		t.Fatalf("schema inspecionado: %+v (%v)", table, err)
+	}
+}
+
 func shelfVersions(t *testing.T) []migrate.Migration {
 	t.Helper()
 	v1, err := schema.Migration(1, "criar estantes e volumes", migrate.SQLite,

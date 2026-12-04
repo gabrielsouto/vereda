@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -78,6 +79,47 @@ func Routes(mux *http.ServeMux) []RouteInfo {
 
 // ErrNoRoute indica que nenhuma rota com nome atende a requisição.
 var ErrNoRoute = errors.New("web: nenhuma rota com nome corresponde ao endereço")
+
+// GenerateRoute usa a tabela do ServeMux para gerar uma URL por nome ou
+// destino. Os valores posicionais preenchem os parâmetros ainda sem valor.
+func GenerateRoute(mux *http.ServeMux, name string, destination Destination, options RouteURL, positional []string) (string, error) {
+	routes := Routes(mux)
+	for _, candidate := range routes {
+		if name != "" && name != candidate.Name || name == "" && (destination == (Destination{}) || destination != candidate.Destination) {
+			continue
+		}
+		params := make(map[string]string, len(options.Params)+len(positional))
+		maps.Copy(params, options.Params)
+		remaining := positional
+		for _, segment := range candidate.segments {
+			if segment.key != "" && params[segment.key] == "" && len(remaining) > 0 {
+				params[segment.key] = remaining[0]
+				remaining = remaining[1:]
+			}
+		}
+		if len(remaining) > 0 {
+			continue
+		}
+		last := candidate.segments[len(candidate.segments)-1].key
+		group := &routeVariants{lastParam: last, routes: make(map[string]*configuredRoute)}
+		for _, variant := range routes {
+			if variant.Pattern == candidate.Pattern && variant.Extension != "" {
+				group.routes[variant.Extension] = &configuredRoute{}
+			}
+		}
+		route := configuredRoute{
+			name: candidate.Name, host: candidate.Host, extension: candidate.Extension,
+			segments: candidate.segments, patterns: candidate.patterns, group: group,
+		}
+		candidateOptions := options
+		candidateOptions.Params = params
+		target, err := route.url(candidateOptions)
+		if err == nil {
+			return target, nil
+		}
+	}
+	return "", ErrNoRoute
+}
 
 // MatchRoute descobre a rota com nome que o ServeMux usaria para o método e
 // o endereço, com os parâmetros de caminho, como "bin/cake routes check".

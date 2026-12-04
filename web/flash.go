@@ -14,7 +14,8 @@ import (
 // ao exibir; quem o altera muda apenas a mensagem que ele mesmo vê.
 const flashCookie = "flash"
 
-func setFlash(w http.ResponseWriter, flashes ...view.Flash) {
+// SetFlash guarda mensagens para a próxima resposta HTML renderizada pelo Vereda.
+func SetFlash(w http.ResponseWriter, flashes ...view.Flash) {
 	value, _ := json.Marshal(flashes)
 	http.SetCookie(w, &http.Cookie{
 		Name: flashCookie, Value: base64.RawURLEncoding.EncodeToString(value),
@@ -38,10 +39,9 @@ func takeFlash(w http.ResponseWriter, r *http.Request) []view.Flash {
 	if json.Unmarshal(raw, &flashes) != nil {
 		return nil
 	}
-	// Só os dois elementos que o layout conhece.
 	valid := flashes[:0]
 	for _, f := range flashes {
-		if f.Kind == "success" || f.Kind == "error" {
+		if _, ok := view.FlashKind(f.Kind); ok {
 			valid = append(valid, f)
 		}
 	}
