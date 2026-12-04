@@ -3,8 +3,6 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/gabrielsouto/vereda/logging"
+	"github.com/gabrielsouto/vereda/config"
 	"github.com/gabrielsouto/vereda/orm"
 )
 
@@ -27,36 +26,7 @@ type LogConfig struct {
 	Scopes []string `json:"scopes"`
 }
 
-type LogProfiles map[string]LogConfig
-
-// UnmarshalJSON mescla os campos de cada perfil com a camada anterior.
-func (p *LogProfiles) UnmarshalJSON(data []byte) error {
-	var input map[string]json.RawMessage
-	if err := json.Unmarshal(data, &input); err != nil {
-		return err
-	}
-	if input == nil {
-		*p = nil
-		return nil
-	}
-	if *p == nil {
-		*p = make(LogProfiles, len(input))
-	}
-	for _, name := range slices.Sorted(maps.Keys(input)) {
-		if bytes.Equal(input[name], []byte("null")) {
-			delete(*p, name)
-			continue
-		}
-		profile := (*p)[name]
-		decoder := json.NewDecoder(bytes.NewReader(input[name]))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&profile); err != nil {
-			return fmt.Errorf("perfil de log %q: %w", name, err)
-		}
-		(*p)[name] = profile
-	}
-	return nil
-}
+type LogProfiles = config.Named[LogConfig]
 
 func defaultLogs() LogProfiles {
 	return LogProfiles{

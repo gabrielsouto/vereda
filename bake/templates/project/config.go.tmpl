@@ -18,7 +18,8 @@ type Config struct {
 	Debug    bool   `json:"debug"`
 	Session  SessionConfig `json:"session"`
 	Database DatabaseConfig `json:"database"`
-	Caches map[string]CacheConfig `json:"caches"`
+	Caches config.Named[CacheConfig] `json:"caches"`
+	CacheDirectory string `json:"cache_directory"`
 	Logs LogProfiles `json:"logs"`
 	LogDirectory string `json:"log_directory"`
 	LogRequests bool `json:"log_requests"`
@@ -45,6 +46,9 @@ type SessionConfig struct {
 type CacheConfig struct {
 	Engine string `json:"engine"`
 	Directory string `json:"directory"`
+	Prefix string `json:"prefix"`
+	DurationSeconds *int64 `json:"duration_seconds"`
+	Groups []string `json:"groups"`
 }
 
 type DatabaseConfig struct {
@@ -63,6 +67,7 @@ func loadConfig(files fs.FS) (Config, error) {
 			c.Name, c.Greeting, c.Debug = "[[.Name]]", "Olá", true
 			c.Session = SessionConfig{Engine: "memory", Name: "vereda_session", Minutes: 480, Directory: "var/sessions", CleanupSeconds: 60}
 			c.Logs, c.LogDirectory = defaultLogs(), "logs"
+			c.Caches, c.CacheDirectory = defaultCaches(), "var/cache"
 			return nil
 		}},
 		config.JSON[Config](files, "app.json"),
@@ -85,6 +90,7 @@ func loadConfig(files fs.FS) (Config, error) {
 				"APP_SESSION_SAME_SITE": &c.Session.SameSite,
 				"APP_DB_DRIVER": &c.Database.Driver, "APP_DB_DSN": &c.Database.DSN,
 				"APP_LOG_DIR": &c.LogDirectory,
+				"APP_CACHE_DIR": &c.CacheDirectory,
 			} {
 				if value, ok := lookup(key); ok {
 					*target = value

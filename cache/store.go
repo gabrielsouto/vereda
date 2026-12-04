@@ -19,6 +19,14 @@ import (
 	"github.com/gofrs/flock"
 )
 
+// Null desativa um perfil de cache. Leituras sempre retornam ausência.
+type Null struct{}
+
+func (Null) Get(ctx context.Context, _ string) ([]byte, bool, error)            { return nil, false, ctx.Err() }
+func (Null) Set(ctx context.Context, _ string, _ []byte, _ time.Duration) error { return ctx.Err() }
+func (Null) Delete(ctx context.Context, _ string) error                         { return ctx.Err() }
+func (Null) Clear(ctx context.Context, _ string) error                          { return ctx.Err() }
+
 // Memory guarda os valores no processo, como o ArrayEngine do CakePHP.
 // Now permite controlar o relógio nos testes.
 type Memory struct {

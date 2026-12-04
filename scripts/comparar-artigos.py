@@ -653,6 +653,30 @@ def comparar_configuracao_logs(projeto, cake_root, php, php_args):
     print("Go e CakePHP: níveis e escopos dos destinos padrão, destino para todos os escopos e consulta SQLite conferidos.")
 
 
+def comparar_configuracao_cache(projeto, cake_root, php, php_args):
+    """Confere duração e isolamento dos perfis de cache em dois ambientes."""
+    import tempfile
+
+    fixtures = Path(__file__).resolve().parents[1] / "reference" / "cake-standard"
+    project = Path(projeto).resolve()
+    with tempfile.TemporaryDirectory(prefix="vereda-cache-config-") as temp:
+        temp = Path(temp)
+        overlay = temp / "overlay.json"
+        overlay.write_text(json.dumps({"Replace": {str(project / "cache_config_compare_test.go"):
+                                                   str(fixtures / "cache_config_compare_test.go.txt")}}), encoding="utf-8")
+        for debug in ("true", "false"):
+            cache_dir = temp / debug
+            cache_dir.mkdir()
+            run = subprocess.run([php, *php_args, str(fixtures / "cache-config-fixture.php"), str(cache_dir)],
+                                 cwd=cake_root, env={**os.environ, "DEBUG": debug}, check=True, stdout=subprocess.PIPE, timeout=30)
+            report = temp / f"cache-{debug}.json"
+            report.write_bytes(run.stdout)
+            env = {**os.environ, "APP_DEBUG": debug, "VEREDA_CAKE_CACHE_CONFIG_FIXTURE": str(report)}
+            subprocess.run(["go", "test", "-overlay", str(overlay), "-run", "^TestComparacaoDaConfiguracaoDeCache$", "-count=1", "-v", "."],
+                           cwd=project, env=env, check=True, timeout=120)
+    print("Go e CakePHP: duração em debug e produção, arquivo compartilhado, prefixos, grupos, memória, perfil desativado e expiração conferidos.")
+
+
 def comparar_instalacao_padrao(portas, producao=False):
     """Verifica a primeira navegação em apps novos do Composer e do Bake."""
     class Stylesheets(HTMLParser):
@@ -3356,6 +3380,7 @@ parser.add_argument("--instalacao-padrao", nargs="?", const="desenvolvimento", c
 parser.add_argument("--console-padrao", help="Binário vereda para comparar version e benchmark via CLI")
 parser.add_argument("--views-padrao", help="Diretório gerado pelo Bake para comparar Ajax, Flash e e-mail")
 parser.add_argument("--configuracao-logs", help="Diretório gerado pelo Bake para comparar a configuração de logs")
+parser.add_argument("--configuracao-cache", help="Diretório gerado pelo Bake para comparar os perfis de cache")
 parser.add_argument("--protecao-formulario", help="Diretório gerado pelo Bake para comparar a proteção dos formulários")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
 parser.add_argument("--sessao-padrao", help="Diretório gerado pelo Bake para comparar o store de sessões configurado")
@@ -3409,6 +3434,12 @@ if args.configuracao_logs:
     if not args.console_cake:
         parser.error("--configuracao-logs exige --console-cake")
     comparar_configuracao_logs(args.configuracao_logs, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.configuracao_cache:
+    if not args.console_cake:
+        parser.error("--configuracao-cache exige --console-cake")
+    comparar_configuracao_cache(args.configuracao_cache, args.console_cake, args.console_php, args.console_php_arg)
     raise SystemExit(0)
 
 if args.console_padrao:

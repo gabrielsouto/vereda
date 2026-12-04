@@ -40,6 +40,10 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	if seconds < 0 || seconds > math.MaxInt64/int64(time.Second) {
 		return nil, nil, fmt.Errorf("intervalo de limpeza de sessões fora do intervalo suportado")
 	}
+	registry, err := openCaches(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
 	logger, closeLogs, err := openLogs(cfg)
 	if err != nil {
 		return nil, nil, err
@@ -60,10 +64,9 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	if cfg.LogRequests {
 		app = logging.Requests(logger)(app)
 	}
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return withCaches(registry, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		app.ServeHTTP(w, r.WithContext(logging.WithLogger(r.Context(), logger)))
-	})
-	return handler, func() error {
+	})), func() error {
 		stop()
 		var err error
 		if closeStore != nil {
@@ -188,12 +191,16 @@ func sessionCache(cfg Config) (cache.Store, string, error) {
 		if settings.Cache == "" || !ok {
 			return nil, "", fmt.Errorf("cache de sessões %q não configurado", settings.Cache)
 		}
+		if settings.Cache == "." || settings.Cache == ".." {
+			return nil, "", fmt.Errorf("nome inválido para o cache de sessões %q", settings.Cache)
+		}
 		namespace = "cache:" + settings.Cache + ":" + settings.Name
+		profile.Directory = cacheDirectory(settings.Cache, cfg.CacheDirectory, profile)
 	}
 	switch profile.Engine {
 	case "memory":
 		return &cache.Memory{}, namespace, nil
-	case "file":
+	case "", "file":
 		if profile.Directory == "" {
 			return nil, "", fmt.Errorf("sessões em arquivo exigem uma pasta")
 		}

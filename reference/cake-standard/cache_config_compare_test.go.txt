@@ -1,0 +1,104 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/gabrielsouto/vereda/cache"
+)
+
+func TestComparacaoDaConfiguracaoDeCache(t *testing.T) {
+	data, err := os.ReadFile(os.Getenv("VEREDA_CAKE_CACHE_CONFIG_FIXTURE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expected map[string]any
+	if err := json.Unmarshal(data, &expected); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	t.Setenv("APP_CACHE_DIR", dir)
+	cfg, err := loadConfig(os.DirFS("config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seconds := int64(1)
+	cfg.Caches["catalog"] = CacheConfig{Engine: "file", Directory: dir, Prefix: "catalog_", Groups: []string{"articles"}}
+	cfg.Caches["other"] = CacheConfig{Engine: "file", Directory: dir, Prefix: "other_"}
+	cfg.Caches["disabled"] = CacheConfig{Engine: "null"}
+	cfg.Caches["memory"] = CacheConfig{Engine: "memory"}
+	cfg.Caches["fast"] = CacheConfig{Engine: "memory", DurationSeconds: &seconds}
+	first, err := openCaches(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := openCaches(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	durations := make(map[string]any)
+	for cakeName, name := range map[string]string{
+		"default": "default", "_cake_model_": "_vereda_model_", "_cake_translations_": "_vereda_translations_",
+	} {
+		profile, ok := first.Get(name)
+		if !ok {
+			t.Fatalf("perfil %q ausente", name)
+		}
+		durations[cakeName] = profile.Duration.Seconds()
+	}
+	report := map[string]any{"debug": cfg.Debug, "durations": durations}
+	ctx := t.Context()
+	write := func(reg *cache.Registry, name, key string, value int) {
+		t.Helper()
+		profile, ok := reg.Get(name)
+		if !ok {
+			t.Fatalf("perfil %q ausente", name)
+		}
+		if err := profile.Write(ctx, key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(reg *cache.Registry, name, key string) (float64, bool) {
+		t.Helper()
+		profile, ok := reg.Get(name)
+		if !ok {
+			t.Fatalf("perfil %q ausente", name)
+		}
+		var value int
+		found, err := profile.Read(ctx, key, &value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return float64(value), found
+	}
+	write(first, "catalog", "shared", 7)
+	write(first, "other", "shared", 9)
+	report["written"] = true
+	report["readAcrossInstances"], _ = read(second, "catalog", "shared")
+	if _, err := second.ClearGroup(ctx, "articles"); err != nil {
+		t.Fatal(err)
+	}
+	_, found := read(first, "catalog", "shared")
+	report["groupCleared"] = !found
+	report["otherPrefix"], _ = read(second, "other", "shared")
+	write(first, "disabled", "ignored", 7)
+	_, found = read(first, "disabled", "ignored")
+	report["disabled"] = !found
+	write(first, "memory", "private", 7)
+	_, found = read(second, "memory", "private")
+	report["memoryIsolated"] = !found
+	fast, _ := first.Get("fast")
+	clock := time.Now()
+	fast.Store.(*cache.Memory).Now = func() time.Time { return clock }
+	write(first, "fast", "short", 7)
+	report["beforeExpiry"], _ = read(first, "fast", "short")
+	clock = clock.Add(time.Second)
+	_, found = read(first, "fast", "short")
+	report["expired"] = !found
+	if !reflect.DeepEqual(report, expected) {
+		t.Fatalf("Go %v, CakePHP %v", report, expected)
+	}
+}

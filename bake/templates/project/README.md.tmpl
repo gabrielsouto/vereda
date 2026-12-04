@@ -105,6 +105,26 @@ Com `log_requests` ou `APP_LOG_REQUESTS=true`, os registros HTTP usam o escopo
 `request`. Defina um perfil com esse escopo para gravá-los. As actions obtêm
 o logger com `logging.FromContext(r.Context())`.
 
+## Cache da aplicação
+
+A action obtém o registro com `cache.FromContext(r.Context())` e seleciona um
+perfil com `registry.Get("default")`. Em `config/app_local.json`, cada entrada
+de `caches` pode definir `engine` (`file`, `memory` ou `null`), `directory`,
+`prefix`, `duration_seconds` e `groups`. Por exemplo:
+
+```json
+{"caches":{"catalogo":{"engine":"file","duration_seconds":300,"groups":["artigos"]}}}
+```
+
+Cada perfil sem pasta própria usa um subdiretório de `cache_directory`
+(`var/cache` por padrão). `APP_CACHE_DIR` substitui esse diretório base.
+O prefixo padrão é `cache_<nome>_`. Use prefixos independentes se dois perfis dividirem a mesma pasta.
+O perfil `default` dura uma hora. `_vereda_model_` e `_vereda_translations_`
+duram um minuto em debug e um ano em produção. Um valor explícito substitui
+esses prazos. `duration_seconds: 0` grava sem vencimento. `engine: "null"`
+mantém o perfil disponível, sempre sem acerto de leitura. O valor `null`
+em uma entrada de `caches` remove o perfil da configuração.
+
 `APP_DEBUG=false` desativa a página inicial de demonstração. Substitua a action
 `showHome` em `routes.go` ao definir a página inicial da sua aplicação.
 

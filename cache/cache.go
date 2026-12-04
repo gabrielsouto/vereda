@@ -174,13 +174,31 @@ type Registry struct {
 	configs map[string]*Cache
 }
 
+type registryKey struct{}
+
+// WithRegistry disponibiliza os perfis da aplicação no contexto.
+func WithRegistry(ctx context.Context, registry *Registry) context.Context {
+	return context.WithValue(ctx, registryKey{}, registry)
+}
+
+// FromContext obtém os perfis configurados para a aplicação.
+func FromContext(ctx context.Context) (*Registry, bool) {
+	registry, ok := ctx.Value(registryKey{}).(*Registry)
+	return registry, ok && registry != nil
+}
+
 // Add registra a configuração; o nome não pode se repetir.
 func (r *Registry) Add(c *Cache) error {
 	if err := c.check("x"); err != nil {
 		return err
 	}
-	if err := checkKey(c.Name); err != nil {
+	if err := checkKey(c.Name); err != nil || c.Name == "." || c.Name == ".." {
 		return fmt.Errorf("cache: nome de configuração inválido %q", c.Name)
+	}
+	for _, group := range c.Groups {
+		if err := checkKey(group); err != nil {
+			return fmt.Errorf("cache: grupo inválido na configuração %q: %w", c.Name, err)
+		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
