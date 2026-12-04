@@ -151,6 +151,29 @@ A action usa `mailer.FromContext(r.Context(), "default")` para obter o perfil,
 `profile.New()` para criar a mensagem, `profile.Render` para aplicar os templates
 de texto e HTML e `profile.Send(r.Context(), msg)` para entregar.
 
+## Conexões de banco
+
+Declare as bases em `datasources`. Cada nome identifica um pool de conexões
+aberto no início do servidor e fechado ao encerrar. O projeto aceita `sqlite`,
+`mysql` e `sqlserver`, com o DSN no formato do driver Go escolhido.
+
+```json
+{
+  "datasources": {
+    "default": {"driver": "sqlite", "dsn": "app.db", "log_queries": true},
+    "audit": {"driver": "sqlserver", "dsn_env": "AUDIT_DSN", "max_open": 8}
+  }
+}
+```
+
+`dsn_env` lê o DSN do ambiente ou do `.env`. `max_open` e `max_idle` ajustam
+o pool. `log_queries` encaminha as consultas executadas por `connection.Queries`
+ao escopo `queries`. Na action, use `orm.ConnectionFromContext(r.Context(), "audit")`
+para obter `DB`, `Queries` e `Dialect`. O perfil `default` continua aceitando
+`database`, `APP_DB_DRIVER` e `APP_DB_DSN`. Para sessões SQL em outro banco,
+escolha o perfil em `session.datasource` ou `APP_SESSION_DATASOURCE` e aplique
+o schema `sessions.sql` nele.
+
 `APP_DEBUG=false` desativa a página inicial de demonstração. Substitua a action
 `showHome` em `routes.go` ao definir a página inicial da sua aplicação.
 

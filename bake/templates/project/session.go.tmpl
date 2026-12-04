@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"math"
@@ -16,10 +15,8 @@ import (
 	"github.com/gabrielsouto/vereda/cache"
 	"github.com/gabrielsouto/vereda/logging"
 	"github.com/gabrielsouto/vereda/migrate"
+	"github.com/gabrielsouto/vereda/orm"
 	"github.com/gabrielsouto/vereda/web"
-	_ "github.com/go-sql-driver/mysql"
-	_ "github.com/microsoft/go-mssqldb"
-	_ "modernc.org/sqlite"
 )
 
 // SessionData é o conteúdo da sessão do seu aplicativo. Acrescente seus campos.
@@ -56,9 +53,13 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	if err != nil {
 		return nil, nil, errors.Join(err, closeLogs())
 	}
-	session, closeStore, err := openSession(ctx, cfg)
+	databases, closeDatabases, err := openDatabases(ctx, cfg, logger)
 	if err != nil {
 		return nil, nil, errors.Join(err, closeLogs())
+	}
+	session, closeStore, err := openSession(ctx, cfg, databases)
+	if err != nil {
+		return nil, nil, errors.Join(err, closeDatabases(), closeLogs())
 	}
 	stop := func() {}
 	if purger, ok := session.Store.(web.SessionPurger); ok && seconds > 0 {
@@ -68,7 +69,7 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	if cfg.LogRequests {
 		app = logging.Requests(logger)(app)
 	}
-	app = withCaches(registry, withEmail(email, app))
+	app = withDatabases(databases, withCaches(registry, withEmail(email, app)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		app.ServeHTTP(w, r.WithContext(logging.WithLogger(r.Context(), logger)))
 	}), func() error {
@@ -77,7 +78,7 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 		if closeStore != nil {
 			err = closeStore()
 		}
-		return errors.Join(err, closeLogs())
+		return errors.Join(err, closeDatabases(), closeLogs())
 	}, nil
 }
 
@@ -105,7 +106,7 @@ func startSessionCleanup(ctx context.Context, store web.SessionPurger, interval 
 	}
 }
 
-func openSession(ctx context.Context, cfg Config) (web.ServerSession[SessionData], func() error, error) {
+func openSession(ctx context.Context, cfg Config, databases orm.Connections) (web.ServerSession[SessionData], func() error, error) {
 	settings := cfg.Session
 	var session web.ServerSession[SessionData]
 	if settings.Minutes < 1 || int64(settings.Minutes) > math.MaxInt64/int64(time.Minute) {
@@ -137,12 +138,19 @@ func openSession(ctx context.Context, cfg Config) (web.ServerSession[SessionData
 		session.Store, err = web.NewCacheSessionStore[SessionData](store, namespace)
 		return session, nil, err
 	case "database":
-		store, closeStore, err := openSQLSession(ctx, cfg.Database)
-		if err != nil {
-			return session, nil, err
+		name := settings.Datasource
+		if name == "" {
+			name = "default"
 		}
-		session.Store = store
-		return session, closeStore, nil
+		connection, ok := databases[name]
+		if !ok {
+			return session, nil, fmt.Errorf("conexão de sessões %q não configurada", name)
+		}
+		store, err := openSQLSession(ctx, connection)
+		if err == nil {
+			session.Store = store
+		}
+		return session, nil, err
 	default:
 		open := cfg.SessionEngines[settings.Engine]
 		if open == nil {
@@ -218,37 +226,15 @@ func sessionCache(cfg Config) (cache.Store, string, error) {
 	}
 }
 
-func openSQLSession(ctx context.Context, cfg DatabaseConfig) (*web.SQLSessionStore[SessionData], func() error, error) {
-	dialect := migrate.Dialect(cfg.Driver)
-	switch dialect {
-	case migrate.SQLite, migrate.MySQL, migrate.SQLServer:
-	default:
-		return nil, nil, fmt.Errorf("driver de sessão SQL desconhecido %q", cfg.Driver)
-	}
-	if cfg.DSN == "" {
-		return nil, nil, fmt.Errorf("sessões SQL exigem database.dsn ou APP_DB_DSN")
-	}
-	db, err := sql.Open(cfg.Driver, cfg.DSN)
+func openSQLSession(ctx context.Context, connection orm.Connection) (*web.SQLSessionStore[SessionData], error) {
+	store, err := web.NewSQLSessionStore[SessionData](connection.DB, migrate.Dialect(connection.Driver))
 	if err != nil {
-		return nil, nil, fmt.Errorf("não foi possível abrir a conexão de sessões (%s)", cfg.Driver)
-	}
-	if dialect == migrate.SQLite {
-		db.SetMaxOpenConns(1)
-	}
-	store, err := web.NewSQLSessionStore[SessionData](db, dialect)
-	if err != nil {
-		db.Close()
-		return nil, nil, err
+		return nil, err
 	}
 	check, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := db.PingContext(check); err != nil {
-		db.Close()
-		return nil, nil, fmt.Errorf("conexão de sessões indisponível (%s)", cfg.Driver)
-	}
 	if err := store.Check(check); err != nil {
-		db.Close()
-		return nil, nil, err
+		return nil, err
 	}
-	return store, db.Close, nil
+	return store, nil
 }

@@ -60,6 +60,8 @@ func (t Templates) Project(o ProjectOptions) ([]File, error) {
 		{"project/cache_test.go.tmpl", "cache_test.go"},
 		{"project/email.go.tmpl", "email.go"},
 		{"project/email_test.go.tmpl", "email_test.go"},
+		{"project/database.go.tmpl", "database.go"},
+		{"project/database_test.go.tmpl", "database_test.go"},
 		{"project/session.go.tmpl", "session.go"},
 		{"project/session_test.go.tmpl", "session_test.go"},
 		{"project/routes.go.tmpl", "routes.go"},

@@ -86,7 +86,7 @@ func TestConfiguracaoDaSessao(t *testing.T) {
 	if cfg.Session.CleanupSeconds != 15 {
 		t.Fatalf("intervalo de limpeza: %d", cfg.Session.CleanupSeconds)
 	}
-	s, closeStore, err := openSession(t.Context(), cfg)
+	s, closeStore, err := openSession(t.Context(), cfg, nil)
 	if err != nil || closeStore != nil || s.Name != "sessao_teste" || s.MaxAge != 15*time.Minute || !s.Secure {
 		t.Fatalf("configuração da sessão: %s, %v, %t (%v)", s.Name, s.MaxAge, s.Secure, err)
 	}
@@ -98,7 +98,7 @@ func TestConfiguracaoDaSessao(t *testing.T) {
 		t.Fatalf("cookie da configuração efetiva: %+v", s.Cookie)
 	}
 	cfg.Session.Name = "nome inválido"
-	if _, _, err := openSession(t.Context(), cfg); err == nil {
+	if _, _, err := openSession(t.Context(), cfg, nil); err == nil {
 		t.Fatal("nome inválido deveria falhar no bootstrap")
 	}
 }
@@ -150,7 +150,7 @@ func TestConfiguracaoDaSessaoEmCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	s, closeStore, err := openSession(ctx, cfg)
+	s, closeStore, err := openSession(ctx, cfg, nil)
 	if err != nil || closeStore != nil {
 		t.Fatalf("cache de sessões: %v", err)
 	}
@@ -161,9 +161,24 @@ func TestConfiguracaoDaSessaoEmCache(t *testing.T) {
 		t.Fatalf("sessão em cache: %+v %t %v", value, ok, err)
 	}
 	cfg.Session.Cache = "inexistente"
-	if _, _, err := openSession(ctx, cfg); err == nil {
+	if _, _, err := openSession(ctx, cfg, nil); err == nil {
 		t.Fatal("o bootstrap deveria rejeitar o nome de cache desconhecido")
 	}
+}
+
+func openTestSession(ctx context.Context, cfg Config) (web.ServerSession[SessionData], func() error, error) {
+	if cfg.Session.Engine != "database" {
+		return openSession(ctx, cfg, nil)
+	}
+	connections, cleanup, err := openDatabases(ctx, cfg, nil)
+	if err != nil {
+		return web.ServerSession[SessionData]{}, nil, err
+	}
+	session, _, err := openSession(ctx, cfg, connections)
+	if err != nil {
+		return session, nil, errors.Join(err, cleanup())
+	}
+	return session, cleanup, nil
 }
 
 func TestSessaoEmBanco(t *testing.T) {
@@ -173,7 +188,7 @@ func TestSessaoEmBanco(t *testing.T) {
 		Session: SessionConfig{Engine: "database", Name: "vereda_session", Minutes: 30},
 		Database: DatabaseConfig{Driver: "sqlite", DSN: path},
 	}
-	if _, closeStore, err := openSession(ctx, cfg); err == nil {
+	if _, closeStore, err := openTestSession(ctx, cfg); err == nil {
 		closeStore()
 		t.Fatal("o bootstrap deveria exigir o schema de sessões")
 	}
@@ -189,12 +204,12 @@ func TestSessaoEmBanco(t *testing.T) {
 	if _, err := db.ExecContext(ctx, string(ddl)); err != nil {
 		t.Fatal(err)
 	}
-	first, closeFirst, err := openSession(ctx, cfg)
+	first, closeFirst, err := openTestSession(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeFirst()
-	second, closeSecond, err := openSession(ctx, cfg)
+	second, closeSecond, err := openTestSession(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

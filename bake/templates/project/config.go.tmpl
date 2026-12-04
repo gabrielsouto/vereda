@@ -18,6 +18,7 @@ type Config struct {
 	Debug    bool   `json:"debug"`
 	Session  SessionConfig `json:"session"`
 	Database DatabaseConfig `json:"database"`
+	Datasources config.Named[DatabaseConfig] `json:"datasources"`
 	Caches config.Named[CacheConfig] `json:"caches"`
 	CacheDirectory string `json:"cache_directory"`
 	Email config.Named[EmailProfileConfig] `json:"email"`
@@ -35,6 +36,7 @@ type SessionConfig struct {
 	Secure *bool `json:"secure"`
 	Directory string `json:"directory"`
 	Cache string `json:"cache"`
+	Datasource string `json:"datasource"`
 	Path string `json:"path"`
 	Domain string `json:"domain"`
 	SameSite string `json:"same_site"`
@@ -56,6 +58,10 @@ type CacheConfig struct {
 type DatabaseConfig struct {
 	Driver string `json:"driver"`
 	DSN string `json:"dsn"`
+	DSNEnv string `json:"dsn_env"`
+	MaxOpen int `json:"max_open"`
+	MaxIdle *int `json:"max_idle"`
+	LogQueries bool `json:"log_queries"`
 }
 
 // loadConfig aplica padrões, configuração compartilhada, local e ambiente.
@@ -90,6 +96,7 @@ func loadConfig(files fs.FS) (Config, error) {
 			for key, target := range map[string]*string{
 				"APP_SESSION_ENGINE": &c.Session.Engine, "APP_SESSION_NAME": &c.Session.Name,
 				"APP_SESSION_DIR": &c.Session.Directory, "APP_SESSION_CACHE": &c.Session.Cache,
+				"APP_SESSION_DATASOURCE": &c.Session.Datasource,
 				"APP_SESSION_PATH": &c.Session.Path, "APP_SESSION_DOMAIN": &c.Session.Domain,
 				"APP_SESSION_SAME_SITE": &c.Session.SameSite,
 				"APP_DB_DRIVER": &c.Database.Driver, "APP_DB_DSN": &c.Database.DSN,
@@ -108,6 +115,14 @@ func loadConfig(files fs.FS) (Config, error) {
 				c.LogRequests = flag
 			}
 			applyEmailEnv(c, lookup)
+			for name, profile := range c.Datasources {
+				if profile.DSNEnv != "" {
+					if value, ok := lookup(profile.DSNEnv); ok {
+						profile.DSN = value
+						c.Datasources[name] = profile
+					}
+				}
+			}
 			if raw, ok := lookup("APP_SESSION_MINUTES"); ok {
 				minutes, err := strconv.Atoi(raw)
 				if err != nil {

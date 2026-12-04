@@ -1,0 +1,84 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"testing"
+	"testing/fstest"
+
+	"github.com/gabrielsouto/vereda/orm"
+)
+
+func TestComparacaoDaConfiguracaoDeBancos(t *testing.T) {
+	data, err := os.ReadFile(os.Getenv("VEREDA_CAKE_DATABASE_CONFIG_FIXTURE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expected map[string]any
+	if err := json.Unmarshal(data, &expected); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("APP_DB_DRIVER", "sqlite")
+	t.Setenv("APP_DB_DSN", ":memory:")
+	t.Setenv("AUDIT_DSN", ":memory:")
+	cfg, err := loadConfig(fstest.MapFS{
+		"app.json": {Data: []byte(`{"datasources":{"default":{"driver":"sqlite"},"audit":{"driver":"sqlite","dsn_env":"AUDIT_DSN"}}}`)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connections, cleanup, err := openDatabases(t.Context(), cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	for name, id := range map[string]int{"default": 7, "audit": 9} {
+		connection := connections[name]
+		if _, err := connection.Queries.ExecContext(t.Context(), "CREATE TABLE fixture (id INTEGER NOT NULL)"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := connection.Queries.ExecContext(t.Context(), "INSERT INTO fixture (id) VALUES (?)", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := map[string]any{}
+	handler := withDatabases(connections, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, name := range []string{"default", "audit"} {
+			connection, ok := orm.ConnectionFromContext(r.Context(), name)
+			if !ok {
+				t.Fatalf("conexão ausente %q", name)
+			}
+			rows, err := connection.Queries.QueryContext(r.Context(), "SELECT id FROM fixture")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			ids := []any{}
+			for rows.Next() {
+				var id int
+				if err := rows.Scan(&id); err != nil {
+					t.Fatal(err)
+				}
+				ids = append(ids, float64(id))
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			report[name] = ids
+		}
+		main, _ := orm.ConnectionFromContext(r.Context(), "default")
+		again, _ := orm.ConnectionFromContext(r.Context(), "default")
+		audit, _ := orm.ConnectionFromContext(r.Context(), "audit")
+		report["differentPools"] = main.DB != audit.DB
+		report["samePool"] = main.DB == again.DB
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusNoContent || !reflect.DeepEqual(report, expected) {
+		t.Fatalf("HTTP %d, Go %v, CakePHP %v", response.Code, report, expected)
+	}
+}
