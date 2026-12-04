@@ -58,7 +58,7 @@ O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-e
 | Bake | [Gera CRUD e associações](../bake/generate.go), [estrutura de aplicação e comandos de console](#bake-de-aplicações-e-comandos), com `vereda-bake.json` por projeto, templates locais e regeneração que preserva edições. |
 | Chronos | `time` e [`calendar`](../calendar/calendar.go) cobrem fusos, início da semana e recorrência mensal com relógio injetável. O CakePHP da referência fixa `cakephp/chronos` 3.5.2. |
 | Debug Kit | [Relatório por requisição com rota, duração, SQL e cache](#diagnóstico-por-requisição). |
-| Elasticsearch | Integração de pesquisa, mapeamento de documentos e atualização de índices estão em aberto. |
+| Elasticsearch | [Mapeamento, pesquisa, filtros e reindexação por alias](#pesquisa-e-reindexação-no-elasticsearch). |
 | Migrations | [Runner reutilizável](../migrate/runner.go) com aplicação, status, histórico, rollback e encerramento de versão interrompida. [Construção de esquemas e introspecção](#construção-de-esquemas-e-evolução-de-migrations) comparadas com o plugin nos três bancos. |
 | Phinx | O [pacote `schema`](../schema/schema.go) declara tabelas, colunas, índices e chaves e gera o DDL de cada dialeto, como o `Table` do Phinx usado pelo plugin. O runner também aceita comandos SQL declarados diretamente. |
 | Queue | O pacote [`queue`](../queue/queue.go) enfileira jobs com atraso e limite de tentativas, e o worker reserva, executa, tenta de novo e registra falhas. Backends [em memória](../queue/memory.go) e [SQL](../queue/sql.go), e um [contrato de teste](../queue/queuetest/queuetest.go) para backends novos. [Comparação da fila](#fila-de-jobs-com-tentativas-e-workers-concorrentes). |
@@ -1201,3 +1201,23 @@ python scripts/comparar-artigos.py --perfil-http off --detalhe
 [Coletor SQL](../diagnostics/trace.go) · [Rota do CMS](../examples/cms/routes_profile.go) · [Teste concorrente](../examples/cms/profile_test.go)
 
 `comparar-artigos.py --perfil-http on --detalhe` e `--perfil-http off --detalhe` passaram com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Com o recurso habilitado, dois pedidos concorrentes receberam identificadores distintos, uma consulta cada e resultados de cache associados à própria requisição. Com o recurso desabilitado, ambos receberam 404 sem relatório. O teste do CMS repetiu esses casos em SQLite.
+
+## Pesquisa e reindexação no Elasticsearch
+
+O pacote `search` usa o cliente HTTP do Vereda e um tipo de documento por índice. O CMS mapeia `title` como texto e `id` e `user_id` como números. O console grava e remove documentos por ID, pesquisa por título, filtra pelo autor e ordena por ID. A paginação devolve total exato, inclusive com a página vazia. A realização do comando depende de uma resposta completa do Elasticsearch.
+
+O comando `rebuild` lê os artigos do banco, cria um índice físico de nome novo e atualiza sua visibilidade antes de publicar o alias. A troca ocorre em uma chamada ao Elasticsearch. O índice anterior permanece disponível e é possível repetir a operação com outro nome físico a partir dos mesmos dados. A referência CakePHP 5.4.5 usa `Cake\Http\Client` para exercitar a mesma API e o ORM do Cake para ler a fixture. [API de aliases](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-indices-update-aliases) · [API de busca](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-search) · [Plugin Elasticsearch para CakePHP](https://book.cakephp.org/elasticsearch/5/)
+
+```powershell
+.\scripts\elasticsearch-local.ps1
+$env:CMS_ELASTICSEARCH_ALIAS = 'vereda-catalogo-local'
+$index = 'vereda-catalogo-' + ([guid]::NewGuid().ToString('N').Substring(0, 12))
+go -C examples/cms run ./cmd/cms search catalog rebuild --index $index
+go -C examples/cms run ./cmd/cms search catalog find --query pauta --user 7
+```
+
+O nó de laboratório 9.2.3 atende apenas no loopback, na porta 19200. Execute `.\scripts\validar-cms.ps1 -Elasticsearch` para repetir a comparação nos dois bancos. Também é possível chamar `comparar-artigos.py --elasticsearch http://127.0.0.1:19200 --console-go <binário-do-CMS> --console-cake <pasta-cake>` com os consoles configurados para a mesma base fictícia. O comparador cria e remove somente os índices físicos que nomeou para a rodada.
+
+[Cliente e índice em Go](../search/elasticsearch.go) · [Comando Go](../examples/cms/cmd/cms/search.go) · [Comando CakePHP](../reference/cakephp/src/Command/SearchCatalogCommand.php)
+
+A comparação com CakePHP 5.4.5 passou no Elasticsearch 9.2.3 usando as mesmas fixtures no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Conferiu o mapeamento publicado, criação, edição, remoção, filtro, ordenação, paginação e total exato. A tentativa de reaproveitar um nome físico falhou e preservou a busca pelo alias anterior. Uma reindexação com nome novo voltou a produzir a fixture original, e um endpoint indisponível resultou em erro. Os testes Go exercitaram consultas parciais, ordem da publicação, falha antes da troca de alias e a leitura do SQLite em memória. `go test` e `go vet` passaram nos três módulos.

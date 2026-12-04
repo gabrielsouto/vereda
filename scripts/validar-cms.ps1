@@ -6,6 +6,7 @@
 #   .\scripts\validar-cms.ps1 -Console
 #   .\scripts\validar-cms.ps1 -Migracoes
 #   .\scripts\validar-cms.ps1 -Fila
+#   .\scripts\validar-cms.ps1 -Elasticsearch
 #   .\scripts\validar-cms.ps1 -Comparar '--formatos','--html' -Bancos mysql
 #
 # O texto deste arquivo fica em ASCII porque o Windows PowerShell 5.1 le
@@ -25,6 +26,8 @@ param(
     [switch] $Locks,
     # Compara a fila de jobs entre consoles e workers concorrentes (sem HTTP).
     [switch] $Fila,
+    # Compara pesquisa e reindexacao em um Elasticsearch local (sem HTTP do CMS).
+    [switch] $Elasticsearch,
     # Compara o envio do resumo por SMTP de laboratorio (sem HTTP).
     [switch] $Mailer,
     # Compara routes, cache, schema_cache e i18n extract (sem HTTP).
@@ -91,6 +94,8 @@ $phpExt = Join-Path (Split-Path $Php) 'ext'
 $phpBase = @('-n', '-d', "extension_dir=$phpExt", '-d', 'extension=intl', '-d', 'extension=mbstring',
     '-d', 'extension=openssl', '-d', 'extension=pdo_mysql', '-d', "extension=$dll")
 
+if ($Elasticsearch) { & "$PSScriptRoot/elasticsearch-local.ps1" }
+
 foreach ($banco in $Bancos) {
     $base = 'vereda_teste_' + [guid]::NewGuid().ToString('N').Substring(0, 12)
     Write-Output "== $banco, base $base"
@@ -127,6 +132,11 @@ foreach ($banco in $Bancos) {
     if ($Fila) {
         $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
         python -u scripts/comparar-artigos.py --fila --console-go $consoleGo --console-cake $Cake --console-php $Php @phpArgs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    if ($Elasticsearch) {
+        $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
+        python -u scripts/comparar-artigos.py --elasticsearch $env:CMS_ELASTICSEARCH_URL --console-go $consoleGo --console-cake $Cake --console-php $Php @phpArgs
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     if ($Console) {

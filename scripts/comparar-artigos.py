@@ -9,6 +9,7 @@ from html.parser import HTMLParser
 from http.cookiejar import CookieJar
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -414,6 +415,81 @@ def comparar_plugin_catalogo(portas, artigos, label):
             if actual != expected:
                 raise SystemExit(f"{nome}: plugin divergente: {actual!r}; esperado {expected!r}")
     print("Go e CakePHP: configuração, serviço, rota, eventos de inicialização e retry do plugin conferidos.")
+
+
+def comparar_elasticsearch(go_binary, cake_root, php, php_args, endpoint, artigos):
+    parsed = urlparse(endpoint)
+    if parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or parsed.path not in ("", "/"):
+        raise SystemExit("Use a origem HTTP 127.0.0.1 do Elasticsearch de laboratório.")
+    endpoint = endpoint.rstrip("/")
+    suffix = uuid4().hex[:12]
+    commands = (
+        ("go", [str(Path(go_binary).resolve())], None),
+        ("cake", [php, *php_args, "bin/cake.php"], Path(cake_root).resolve()),
+    )
+    fixture = [{key: row[key] for key in ("id", "title", "user_id")} for row in artigos]
+    cleanup = []
+
+    def rest(path, method="GET"):
+        try:
+            with urlopen(Request(endpoint + path, method=method), timeout=15) as response:
+                return json.load(response)
+        except HTTPError as exc:
+            if exc.code != 404 or method != "DELETE":
+                raise
+
+    if rest("/")["version"]["number"] != "9.2.3":
+        raise SystemExit("O ensaio reproduzível usa Elasticsearch 9.2.3.")
+    try:
+        for label, command, cwd in commands:
+            alias = f"vereda-lab-{label}-{suffix}"
+            indices = [alias + "-v1", alias + "-v2"]
+            cleanup.extend(indices)
+            env = dict(os.environ, CMS_ELASTICSEARCH_URL=endpoint, CMS_ELASTICSEARCH_ALIAS=alias)
+
+            def run(*args, status=0, configuration=env):
+                result = subprocess.run(
+                    [*command, "search", "catalog", *args], cwd=cwd, env=configuration,
+                    capture_output=True, timeout=40, text=True, encoding="utf-8",
+                )
+                if result.returncode != status or (status and not result.stderr.strip()):
+                    raise SystemExit(f"{label} {args}: código {result.returncode}, saída {result.stdout} {result.stderr}")
+                return result.stdout
+
+            def expect(items, total=None, *options):
+                got = json.loads(run("find", *options))
+                assert got == {"total": len(items) if total is None else total, "documents": items}, (label, options, got)
+
+            run("rebuild", "--index", indices[0])
+            mapping = rest(f"/{indices[0]}/_mapping")[indices[0]]["mappings"]
+            assert mapping["dynamic"] == "strict" and mapping["properties"] == {
+                "id": {"type": "long"}, "title": {"type": "text"}, "user_id": {"type": "long"},
+            }, mapping
+            expect(fixture)
+            lia = [row for row in fixture if row["user_id"] == 7]
+            expect(lia[::-1][:1], len(lia), "--user", "7", "--sort", "desc", "--limit", "1")
+            expect(lia[::-1][1:2], len(lia), "--user", "7", "--sort", "desc", "--limit", "1", "--page", "2")
+            expect([], len(lia), "--user", "7", "--limit", "1", "--page", "3")
+            new = {"id": 9000, "title": "Marfim editorial", "user_id": 7}
+            run("put", "--id", "9000", "--title", new["title"], "--user", "7")
+            expect([new], 1, "--query", "marfim", "--user", "7")
+            new.update(title="Rubi editorial", user_id=9)
+            run("put", "--id", "9000", "--title", new["title"], "--user", "9")
+            expect([], 0, "--query", "marfim")
+            expect([new], 1, "--query", "rubi", "--user", "9")
+            run("delete", "--id", "9000")
+            expect([], 0, "--query", "rubi")
+            run("put", "--id", "9000", "--title", new["title"], "--user", "9")
+            run("rebuild", "--index", indices[0], status=1)
+            expect([new], 1, "--query", "rubi")
+            run("rebuild", "--index", indices[1])
+            expect(fixture)
+            assert set(rest(f"/_alias/{alias}")) == {indices[1]}
+            run("find", status=1, configuration=dict(env, CMS_ELASTICSEARCH_URL="http://127.0.0.1:1"))
+    finally:
+        for index in cleanup:
+            rest("/" + index, "DELETE")
+    print("Go e CakePHP: mapeamento, CRUD, busca, janela, falha e troca de índice conferidos no Elasticsearch 9.2.3.")
 
 
 def comparar_console(go_binary, cake_root, php, php_args, artigos):
@@ -2880,6 +2956,7 @@ parser.add_argument("--utilitarios", action="store_true", help="Compara caminhos
 parser.add_argument("--plugin-catalogo", action="store_true", help="Compara configuração, bootstrap e retry do plugin de catálogo")
 parser.add_argument("--console", action="store_true", help="Compara só os comandos CLI, sem servidores HTTP")
 parser.add_argument("--console-go", help="Executável do console Go compilado")
+parser.add_argument("--elasticsearch", help="Origem do Elasticsearch 9.2.3 para a comparação CLI")
 parser.add_argument("--console-cake", help="Pasta da aplicação de referência CakePHP")
 parser.add_argument("--console-php", default="php", help="Executável PHP para o console CakePHP")
 parser.add_argument("--console-php-arg", action="append", default=[], help="Argumento adicional do PHP, antes do script")
@@ -2975,6 +3052,12 @@ if args.bake_app:
                       args.console_php_arg, args.composer)
     if not args.console:
         raise SystemExit(0)
+
+if args.elasticsearch:
+    if not args.console_go or not args.console_cake:
+        parser.error("--elasticsearch exige --console-go e --console-cake")
+    comparar_elasticsearch(args.console_go, args.console_cake, args.console_php, args.console_php_arg, args.elasticsearch, esperado)
+    raise SystemExit(0)
 
 if args.console:
     if not args.console_go or not args.console_cake:

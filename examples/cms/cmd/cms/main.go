@@ -68,6 +68,9 @@ func newProgram() (*console.Program, error) {
 	if err := registerQueue(app); err != nil {
 		return nil, err
 	}
+	if err := registerSearch(app); err != nil {
+		return nil, err
+	}
 	return app, nil
 }
 
