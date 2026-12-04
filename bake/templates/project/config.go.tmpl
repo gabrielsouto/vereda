@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"strconv"
@@ -18,6 +19,7 @@ type Config struct {
 	Session  SessionConfig `json:"session"`
 	Database DatabaseConfig `json:"database"`
 	Caches map[string]CacheConfig `json:"caches"`
+	SessionEngines map[string]SessionEngine `json:"-"`
 }
 
 type SessionConfig struct {
@@ -34,6 +36,7 @@ type SessionConfig struct {
 	CleanupSeconds int64 `json:"cleanup_seconds"`
 	HTTPOnly *bool `json:"http_only"`
 	Partitioned bool `json:"partitioned"`
+	Options json.RawMessage `json:"options"`
 }
 
 type CacheConfig struct {

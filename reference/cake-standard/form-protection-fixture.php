@@ -54,23 +54,36 @@ $html = $form->create(null, ['url' => '/protected']);
 $html .= $form->text('title');
 $html .= $form->hidden('id', ['value' => '8']);
 $html .= $form->end();
+$otherHtml = $form->create(null, ['url' => '/protected']);
+$otherHtml .= $form->text('notes');
+$otherHtml .= $form->hidden('id', ['value' => '12']);
+$otherHtml .= $form->end();
 $session->close();
 
-$tokens = [];
-preg_match_all('/<input[^>]+name="(_Token\[[^\]]+\])"[^>]+value="([^"]*)"[^>]*>/', $html, $inputs, PREG_SET_ORDER);
-foreach ($inputs as [, $name, $value]) {
-    $tokens[$name] = html_entity_decode($value, ENT_QUOTES, 'UTF-8');
+function formTokens(string $html): array
+{
+    $tokens = [];
+    preg_match_all('/<input[^>]+name="(_Token\[[^\]]+\])"[^>]+value="([^"]*)"[^>]*>/', $html, $inputs, PREG_SET_ORDER);
+    foreach ($inputs as [, $name, $value]) {
+        $tokens[$name] = html_entity_decode($value, ENT_QUOTES, 'UTF-8');
+    }
+    parse_str(http_build_query($tokens), $tokenData);
+
+    return $tokenData;
 }
-parse_str(http_build_query($tokens), $tokenData);
+$tokenData = formTokens($html);
+$otherTokens = formTokens($otherHtml);
 $normal = ['title' => 'Pauta', 'id' => '8'] + $tokenData;
+$other = ['notes' => 'Observação', 'id' => '12'];
 $send = static function (string $method, string $url, array $data, ?string $sessionId, bool $custom = false) use ($openSession, $request, $component): array {
     $session = $openSession($sessionId);
-    $controller = new Controller($request($session, $url, $method, $data));
+    $request = $request($session, $url, $method, $data)->withParam('action', $url === '/unguarded' ? 'unguarded' : 'protected');
+    $controller = new Controller($request);
     $event = new Event('Controller.startup', $controller);
     $extra = $custom ? ['validationFailureCallback' => static fn () => (new Response())
         ->withStatus(422)->withStringBody('Confira o formulário.')] : [];
     try {
-        $component($controller, $extra)->startup($event);
+        $component($controller, $extra + ['unlockedActions' => ['unguarded']])->startup($event);
         $result = $event->getResult();
         return $result instanceof Response ? [$result->getStatusCode(), (string)$result->getBody()] : [204, ''];
     } catch (FormProtectionException $exception) {
@@ -81,8 +94,10 @@ $send = static function (string $method, string $url, array $data, ?string $sess
 };
 
 echo json_encode([
-    'inputs' => [str_contains($html, 'name="title"'), str_contains($html, 'name="id"'), count($tokens) >= 2],
+    'inputs' => [str_contains($html, 'name="title"'), str_contains($html, 'name="id"'), count($tokenData['_Token'] ?? []) >= 2],
     'normal' => $send('POST', '/protected', $normal, $id),
+    'otherForm' => $send('POST', '/protected', $other + $otherTokens, $id),
+    'crossForm' => $send('POST', '/protected', $other + $tokenData, $id),
     'unlocked' => $send('POST', '/protected', $normal + ['editor' => ['labels' => ['a', 'b']]], $id),
     'extra' => $send('POST', '/protected', $normal + ['editor' => ['owner' => '9']], $id),
     'omitted' => $send('POST', '/protected', ['id' => '8'] + $tokenData, $id),
@@ -93,5 +108,6 @@ echo json_encode([
     'patch' => $send('PATCH', '/protected', $normal, $id),
     'delete' => $send('DELETE', '/protected', $normal, $id),
     'missingToken' => $send('POST', '/protected', ['title' => 'Pauta', 'id' => '8'], $id),
+    'unlockedAction' => $send('POST', '/unguarded', ['title' => 'Pauta'], $id),
     'failure' => $send('POST', '/protected', ['id' => '9'] + $normal, $id, custom: true),
 ], JSON_THROW_ON_ERROR);

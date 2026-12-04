@@ -14,7 +14,56 @@ final class FixtureFileSession extends Cake\Http\Session
     }
 }
 
-function compareFileSession(string $directory): array
+final class FixtureCustomStore implements SessionHandlerInterface
+{
+    private static array $records = [];
+
+    public function __construct(private array $options)
+    {
+    }
+
+    public function open(string $path, string $name): bool
+    {
+        return $this->options['prefix'] === 'fixture:';
+    }
+
+    public function close(): bool
+    {
+        return true;
+    }
+
+    public function read(string $id): string|false
+    {
+        $record = self::$records[$this->options['prefix'] . $id] ?? null;
+        return $record !== null && $record['expires'] > time() ? $record['payload'] : '';
+    }
+
+    public function write(string $id, string $data): bool
+    {
+        self::$records[$this->options['prefix'] . $id] = ['payload' => $data, 'expires' => time() + 60];
+        return true;
+    }
+
+    public function destroy(string $id): bool
+    {
+        unset(self::$records[$this->options['prefix'] . $id]);
+        return true;
+    }
+
+    public function gc(int $max_lifetime): int|false
+    {
+        $count = 0;
+        foreach (self::$records as $key => $record) {
+            if (str_starts_with($key, $this->options['prefix']) && $record['expires'] <= time()) {
+                unset(self::$records[$key]);
+                $count++;
+            }
+        }
+        return $count;
+    }
+}
+
+function compareFileSession(string $directory, bool $custom = false): array
 {
     $config = ['defaults' => 'cake', 'timeout' => 1, 'ini' => [
         'session.save_path' => $directory,
@@ -29,6 +78,9 @@ function compareFileSession(string $directory): array
     ]];
     if (ini_get('session.cookie_partitioned') !== false) {
         $config['ini']['session.cookie_partitioned'] = 1;
+    }
+    if ($custom) {
+        $config['handler'] = ['engine' => '\\' . FixtureCustomStore::class, 'prefix' => 'fixture:'];
     }
     $open = static function (?string $id = null) use ($config): FixtureFileSession {
         $session = FixtureFileSession::create($config);
@@ -67,6 +119,11 @@ function compareFileSession(string $directory): array
     $first = $open($expired);
     $report['expired_missing'] = $first->read('user_id') === null;
     $first->close();
+
+    if ($custom) {
+        $report['custom_selected'] = $first->engine() instanceof FixtureCustomStore;
+        return $report;
+    }
 
     $stale = $open();
     $stale->write('user_id', 7);
@@ -116,8 +173,9 @@ function compareCacheSession(string $directory): array
 }
 
 $mode = $argv[3] ?? 'database';
-if ($mode === 'file' || $mode === 'cache') {
-    echo json_encode($mode === 'file' ? compareFileSession($argv[1]) : compareCacheSession($argv[1]), JSON_THROW_ON_ERROR);
+if (in_array($mode, ['file', 'cache', 'custom'], true)) {
+    $report = $mode === 'cache' ? compareCacheSession($argv[1]) : compareFileSession($argv[1], $mode === 'custom');
+    echo json_encode($report, JSON_THROW_ON_ERROR);
     exit;
 }
 

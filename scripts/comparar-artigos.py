@@ -627,7 +627,7 @@ def comparar_protecao_formulario(projeto, cake_root, php, php_args):
         env = {**os.environ, "VEREDA_CAKE_FORM_PROTECTION_FIXTURE": str(report)}
         subprocess.run(["go", "test", "-overlay", str(overlay), "-run", "^TestComparacaoDeProtecaoDeFormulario$", "-count=1", "-v", "."],
                        cwd=project, env=env, check=True, timeout=120)
-    print("Go e CakePHP: campos gerados, desbloqueio aninhado, valores fixos, ação, sessão e resposta de falha conferidos.")
+    print("Go e CakePHP: formulários na mesma ação, campos aninhados, valores fixos, ação desbloqueada, sessão e resposta de falha conferidos.")
 
 
 def comparar_instalacao_padrao(portas, producao=False):
@@ -3042,14 +3042,15 @@ def comparar_sessao_padrao(projeto, cake_root, php, php_args, banco, base_teste,
 
         if motor != "database":
             extra = {}
-            if motor == "file":
+            if motor in ("file", "custom"):
                 partitioned = json.loads(php_run.stdout)["cookie"].get("partitioned", False)
                 extra = {"APP_SESSION_PATH": "/cms", "APP_SESSION_DOMAIN": "example.test", "APP_SESSION_SAME_SITE": "strict",
                          "APP_SESSION_COOKIE_SECONDS": "120", "APP_SESSION_SECURE": "true", "APP_SESSION_HTTP_ONLY": "true",
                          "APP_SESSION_PARTITIONED": str(partitioned).lower()}
             run_go(APP_SESSION_DIR=str(temp / "go"), APP_SESSION_CACHE="fixture",
                    VEREDA_SESSION_COMPARE_CACHE_DIR=str(temp / "go-cache") if motor == "cache" else "", **extra)
-            extra_info = ", atributos do cookie, rotação de ID e coleta de arquivos vencidos" if motor == "file" else ""
+            extra_info = {"file": ", atributos do cookie, rotação de ID e coleta de arquivos vencidos",
+                          "custom": ", seleção do motor próprio, atributos do cookie e rotação de ID"}.get(motor, "")
             print(f"Sessão no Go e CakePHP ({motor}): gravação, leitura, atualização, revogação e expiração{extra_info} conferidas.")
             return
 
@@ -3334,7 +3335,7 @@ parser.add_argument("--views-padrao", help="Diretório gerado pelo Bake para com
 parser.add_argument("--protecao-formulario", help="Diretório gerado pelo Bake para comparar a proteção dos formulários")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
 parser.add_argument("--sessao-padrao", help="Diretório gerado pelo Bake para comparar o store de sessões configurado")
-parser.add_argument("--motor-sessao", choices=("database", "file", "cache"), default="database", help="Motor usado com --sessao-padrao")
+parser.add_argument("--motor-sessao", choices=("database", "file", "cache", "custom"), default="database", help="Motor usado com --sessao-padrao")
 parser.add_argument("--servidor-go", help="Executável do CMS Go, que também traz os comandos de manutenção")
 parser.add_argument("--mailer", action="store_true", help="Compara o resumo do catálogo entregue a um SMTP de laboratório (sem HTTP)")
 parser.add_argument("--smtp-lab", help="Executável do servidor SMTP de laboratório (examples/cms/cmd/smtplab)")

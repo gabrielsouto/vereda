@@ -45,6 +45,7 @@ func serverProgram() (*console.Program, error) {
 		if err != nil {
 			return nil, nil, err
 		}
+		cfg.SessionEngines = sessionEngines()
 		return application(ctx, cfg)
 	})
 	return program, err

@@ -60,7 +60,9 @@ func TestComparacaoDeProtecaoDeFormulario(t *testing.T) {
 	views, err := view.New(fstest.MapFS{
 		"layout/default.html": {Data: []byte(`{{template "content" .}}`)},
 		"protected.html": {Data: []byte(`{{define "content"}}<form method="post" action="/protected">
-			{{csrfField}}{{with form .}}{{.Input "title" "Título"}}{{.Hidden "id" "8"}}{{end}}{{formToken}}
+			{{csrfField}}{{with form .}}{{.Input "title" "Título"}}{{.Hidden "id" "8"}}{{end}}{{formTokenFor "title"}}
+			</form><form method="post" action="/protected">
+			{{csrfField}}{{with form .}}{{.Input "notes" "Observações"}}{{.Hidden "id" "12"}}{{end}}{{formTokenFor "notes"}}
 			</form>{{end}}`)},
 	})
 	if err != nil {
@@ -69,11 +71,19 @@ func TestComparacaoDeProtecaoDeFormulario(t *testing.T) {
 	key := []byte("chave fictícia do teste do formulário")
 	csrf := web.CSRF{Key: key}
 	protection := web.FormProtection{
-		Key: key, Required: []string{"title"}, Locked: map[string]string{"id": "8"},
-		Unlocked: []string{"editor.labels"}, SessionBinding: session.FormBinding,
+		Key: key, SessionBinding: session.FormBinding,
+		Forms: map[string]web.FormFields{
+			"title": {Required: []string{"title"}, Locked: map[string]string{"id": "8"}, Unlocked: []string{"editor.labels"}},
+			"notes": {Required: []string{"notes"}, Locked: map[string]string{"id": "12"}},
+		},
 	}
 	action := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
+			name, ok := web.SubmittedForm(r)
+			if !ok {
+				t.Error("o formulário aceito não foi identificado")
+			}
+			w.Header().Set("X-Fixture-Form", name)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -91,15 +101,25 @@ func TestComparacaoDeProtecaoDeFormulario(t *testing.T) {
 	}
 	csrfCookie := page.Result().Cookies()[0]
 	fields := regexp.MustCompile(`name="(_csrfToken|_formToken)" value="([^"]+)"`).FindAllStringSubmatch(page.Body.String(), -1)
+	if len(fields) != 4 || fields[1][2] == fields[3][2] {
+		t.Fatalf("esperava dois formulários com assinaturas distintas: %s", page.Body.String())
+	}
 	report := map[string]any{"inputs": []any{
 		strings.Contains(page.Body.String(), `name="title"`),
-		strings.Contains(page.Body.String(), `type="hidden" name="id" value="8"`), len(fields) == 2,
+		strings.Contains(page.Body.String(), `type="hidden" name="id" value="8"`), true,
 	}}
 	for _, tc := range []struct {
 		name, method, path string
 		change             func(url.Values)
 	}{
 		{"normal", "POST", "/protected", nil},
+		{"otherForm", "POST", "/protected", func(v url.Values) {
+			v.Del("title")
+			v.Set("notes", "Observação")
+			v.Set("id", "12")
+			v.Set("_formToken", fields[3][2])
+		}},
+		{"crossForm", "POST", "/protected", func(v url.Values) { v.Del("title"); v.Set("notes", "Observação"); v.Set("id", "12") }},
 		{"unlocked", "POST", "/protected", func(v url.Values) { v["editor[labels][]"] = []string{"a", "b"} }},
 		{"extra", "POST", "/protected", func(v url.Values) { v.Set("editor[owner]", "9") }},
 		{"omitted", "POST", "/protected", func(v url.Values) { v.Del("title") }},
@@ -110,10 +130,11 @@ func TestComparacaoDeProtecaoDeFormulario(t *testing.T) {
 		{"patch", "PATCH", "/protected", nil},
 		{"delete", "DELETE", "/protected", nil},
 		{"missingToken", "POST", "/protected", func(v url.Values) { v.Del("_formToken") }},
+		{"unlockedAction", "POST", "/unguarded", func(v url.Values) { v.Del("_formToken"); v.Del("id") }},
 		{"failure", "POST", "/protected", func(v url.Values) { v.Set("id", "9") }},
 	} {
 		values := url.Values{"title": {"Pauta"}, "id": {"8"}}
-		for _, field := range fields {
+		for _, field := range fields[:2] {
 			values.Set(field[1], html.UnescapeString(field[2]))
 		}
 		if tc.change != nil {
@@ -128,15 +149,29 @@ func TestComparacaoDeProtecaoDeFormulario(t *testing.T) {
 			request.AddCookie(sessionCookie)
 		}
 		response := httptest.NewRecorder()
-		if tc.name == "failure" {
+		switch tc.name {
+		case "failure":
 			custom := protection
 			custom.OnFailure = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusUnprocessableEntity)
 				fmt.Fprint(w, "Confira o formulário.")
 			})
 			csrf.Middleware(custom.Middleware(action)).ServeHTTP(response, request)
-		} else {
+		case "unlockedAction":
+			csrf.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			})).ServeHTTP(response, request)
+		default:
 			handler.ServeHTTP(response, request)
+		}
+		if response.Code == http.StatusNoContent && tc.name != "unlockedAction" {
+			wantName := "title"
+			if tc.name == "otherForm" {
+				wantName = "notes"
+			}
+			if name := response.Header().Get("X-Fixture-Form"); name != wantName {
+				t.Errorf("formulário recebido: %q, esperava %q", name, wantName)
+			}
 		}
 		body := response.Body.String()
 		if response.Code == http.StatusBadRequest && body == "Formulário alterado\n" {

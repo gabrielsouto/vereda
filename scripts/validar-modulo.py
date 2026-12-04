@@ -144,7 +144,7 @@ def verify(directory, revision, cake=None):
         comparator = str(ROOT / "scripts" / "comparar-artigos.py")
         for check in ("--views-padrao", "--schemas-padrao", "--protecao-formulario"):
             run(sys.executable, comparator, check, str(project), "--console-cake", str(cake), cwd=project)
-        for motor in ("database", "file", "cache"):
+        for motor in ("database", "file", "cache", "custom"):
             run(sys.executable, comparator, "--sessao-padrao", str(project), "--console-cake", str(cake), "--motor-sessao", motor, cwd=project)
     print(f"Compatibilidade confirmada para {version}.", flush=True)
 

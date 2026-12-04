@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +14,44 @@ import (
 
 	"github.com/gabrielsouto/vereda/web"
 )
+
+type fixtureCustomSessionStore struct {
+	*web.SQLSessionStore[SessionData]
+}
+
+func configCustomSession(t *testing.T, cfg *Config) {
+	t.Helper()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	db.SetMaxOpenConns(1)
+	ddl, err := os.ReadFile("config/schema/sqlite/sessions.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), string(ddl)); err != nil {
+		t.Fatal(err)
+	}
+	store, err := web.NewSQLSessionStore[SessionData](db, "sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Session.Options = json.RawMessage(`{"prefix":"fixture:"}`)
+	cfg.SessionEngines = map[string]SessionEngine{
+		"custom": func(_ context.Context, cfg SessionConfig) (web.SessionStore[SessionData], func() error, error) {
+			var options struct{ Prefix string }
+			if err := json.Unmarshal(cfg.Options, &options); err != nil {
+				return nil, nil, err
+			}
+			if options.Prefix != "fixture:" {
+				return nil, nil, fmt.Errorf("prefixo de sessão fictícia inválido")
+			}
+			return &fixtureCustomSessionStore{store}, nil, nil
+		},
+	}
+}
 
 func TestComparacaoDeSessaoComCakePHP(t *testing.T) {
 	var expected map[string]any
@@ -29,6 +70,9 @@ func TestComparacaoDeSessaoComCakePHP(t *testing.T) {
 	if dir := os.Getenv("VEREDA_SESSION_COMPARE_CACHE_DIR"); dir != "" {
 		cfg.Caches = map[string]CacheConfig{"fixture": {Engine: "file", Directory: dir}}
 	}
+	if cfg.Session.Engine == "custom" {
+		configCustomSession(t, &cfg)
+	}
 	first, closeFirst, err := openSession(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -44,6 +88,9 @@ func TestComparacaoDeSessaoComCakePHP(t *testing.T) {
 		defer closeSecond()
 	}
 	report := make(map[string]any)
+	if cfg.Session.Engine == "custom" {
+		_, report["custom_selected"] = first.Store.(*fixtureCustomSessionStore)
+	}
 	write := func(s web.ServerSession[SessionData], key, reportKey string, value int64, expiration time.Time) {
 		t.Helper()
 		if err := s.Store.Put(ctx, key, SessionData{UserID: value}, expiration); err != nil {

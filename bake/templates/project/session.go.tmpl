@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -24,6 +25,14 @@ import (
 // SessionData é o conteúdo da sessão do seu aplicativo. Acrescente seus campos.
 type SessionData struct {
 	UserID int64 `json:"user_id"`
+}
+
+// SessionEngine abre um armazenamento da aplicação e devolve sua função de encerramento.
+type SessionEngine func(context.Context, SessionConfig) (web.SessionStore[SessionData], func() error, error)
+
+// sessionEngines associa nomes de configuração a motores da aplicação.
+func sessionEngines() map[string]SessionEngine {
+	return nil
 }
 
 func application(ctx context.Context, cfg Config) (http.Handler, func() error, error) {
@@ -115,7 +124,22 @@ func openSession(ctx context.Context, cfg Config) (web.ServerSession[SessionData
 		session.Store = store
 		return session, closeStore, nil
 	default:
-		return session, nil, fmt.Errorf("motor de sessão desconhecido %q", settings.Engine)
+		open := cfg.SessionEngines[settings.Engine]
+		if open == nil {
+			return session, nil, fmt.Errorf("motor de sessão desconhecido %q", settings.Engine)
+		}
+		store, closeStore, err := open(ctx, settings)
+		if err == nil && store == nil {
+			err = fmt.Errorf("motor de sessão %q não retornou armazenamento", settings.Engine)
+		}
+		if err != nil {
+			if closeStore != nil {
+				err = errors.Join(err, closeStore())
+			}
+			return session, nil, fmt.Errorf("abrir motor de sessão %q: %w", settings.Engine, err)
+		}
+		session.Store = store
+		return session, closeStore, nil
 	}
 }
 

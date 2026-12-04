@@ -3,7 +3,9 @@
 package main
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +18,52 @@ import (
 	"github.com/gabrielsouto/vereda/cache"
 	"github.com/gabrielsouto/vereda/web"
 )
+
+func TestMotorDeSessaoDaAplicacao(t *testing.T) {
+	t.Setenv("APP_SESSION_ENGINE", "ficticio")
+	cfg, err := loadConfig(fstest.MapFS{
+		"app.json": {Data: []byte(`{"session":{"options":{"namespace":"teste"}}}`)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := application(t.Context(), cfg); err == nil {
+		t.Fatal("o bootstrap deve rejeitar um motor sem registro")
+	}
+	closed := 0
+	openFailure := errors.New("erro de teste do motor")
+	closeFn := func() error { closed++; return nil }
+	cfg.SessionEngines = map[string]SessionEngine{
+		"ficticio": func(context.Context, SessionConfig) (web.SessionStore[SessionData], func() error, error) {
+			return nil, closeFn, openFailure
+		},
+	}
+	if _, _, err := application(t.Context(), cfg); !errors.Is(err, openFailure) || closed != 1 {
+		t.Fatalf("falha do motor ou encerramento incorreto: %d, %v", closed, err)
+	}
+	cfg.SessionEngines["ficticio"] = func(_ context.Context, cfg SessionConfig) (web.SessionStore[SessionData], func() error, error) {
+		var options struct{ Namespace string }
+		if err := json.Unmarshal(cfg.Options, &options); err != nil {
+			return nil, nil, err
+		}
+		if options.Namespace != "teste" {
+			return nil, nil, errors.New("namespace inesperado")
+		}
+		return &web.MemorySessionStore[SessionData]{}, closeFn, nil
+	}
+	app, cleanup, err := application(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	app.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusOK {
+		t.Errorf("home com o motor próprio: HTTP %d", response.Code)
+	}
+	if err := cleanup(); err != nil || closed != 2 {
+		t.Fatalf("encerramento do motor: %d, %v", closed, err)
+	}
+}
 
 func TestConfiguracaoDaSessao(t *testing.T) {
 	t.Setenv("APP_SESSION_ENGINE", "memory")

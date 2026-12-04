@@ -79,7 +79,15 @@ Os perfis aceitam `file` ou `memory`. Perfis em arquivo compartilham dados entre
 instâncias que usem a mesma pasta, o mesmo nome de cookie e o mesmo perfil.
 `APP_SESSION_DIR` e `APP_SESSION_CACHE` alteram a pasta do motor `file` e o perfil
 do motor `cache`. As sessões vencidas em arquivo são ignoradas na leitura. Os
-arquivos permanecem até substituição ou remoção explícita.
+arquivos são removidos na coleta periódica quando ela está ativa.
+
+Para selecionar um motor da aplicação, registre uma fábrica em
+`sessionEngines`, em `session.go`, e use o nome registrado em `session.engine`.
+Por exemplo, `"session": {"engine": "equipe", "options": {"namespace": "cms"}}`
+envia o objeto `options` à fábrica, que pode decodificá-lo em uma struct com
+`json.Unmarshal`. A fábrica devolve um `web.SessionStore[SessionData]` e pode
+devolver uma função para fechar seus recursos. O servidor também usa
+`web.SessionPurger` para coleta quando o motor implementa esse contrato.
 
 `APP_DEBUG=false` desativa a página inicial de demonstração. Substitua a action
 `showHome` em `routes.go` ao definir a página inicial da sua aplicação.

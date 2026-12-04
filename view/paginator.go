@@ -13,19 +13,21 @@ import (
 // helperStubs registra os nomes dos helpers na leitura dos templates.
 // A versão ligada à requisição entra em Render.
 var helperStubs = template.FuncMap{
-	"paginator": func(orm.Paging) Paginator { return Paginator{} },
-	"form":      formHelper,
-	"flash":     func() template.HTML { return "" },
-	"postLink":  postLink,
-	"csrfField": func() template.HTML { return "" },
-	"formToken": func() template.HTML { return "" },
-	"identity":  func() string { return "" },
+	"paginator":    func(orm.Paging) Paginator { return Paginator{} },
+	"form":         formHelper,
+	"flash":        func() template.HTML { return "" },
+	"postLink":     postLink,
+	"csrfField":    func() template.HTML { return "" },
+	"formToken":    func() template.HTML { return "" },
+	"formTokenFor": func(string) template.HTML { return "" },
+	"identity":     func() string { return "" },
 }
 
 // helpers liga os helpers à requisição e às mensagens Flash desta resposta.
 func helpers(r *http.Request) template.FuncMap {
 	token := CSRFToken(r.Context())
 	formToken, _ := r.Context().Value(formTokenKey{}).(string)
+	namedTokens, _ := r.Context().Value(namedFormTokensKey{}).(map[string]string)
 	filters := r.URL.Query()
 	for _, key := range []string{"page", "limit", "sort", "direction"} {
 		filters.Del(key)
@@ -38,8 +40,9 @@ func helpers(r *http.Request) template.FuncMap {
 		"postLink": func(title, url, confirm string) template.HTML {
 			return postLinkWithToken(title, url, confirm, token)
 		},
-		"csrfField": func() template.HTML { return hiddenToken("_csrfToken", token) },
-		"formToken": func() template.HTML { return hiddenToken("_formToken", formToken) },
+		"csrfField":    func() template.HTML { return hiddenToken("_csrfToken", token) },
+		"formToken":    func() template.HTML { return hiddenToken("_formToken", formToken) },
+		"formTokenFor": func(name string) template.HTML { return hiddenToken("_formToken", namedTokens[name]) },
 		// No layout, {{identity}} é o e-mail do usuário logado ou vazio.
 		"identity": func() string { return identityFrom(r.Context()) },
 	}
