@@ -4,6 +4,80 @@ declare(strict_types=1);
 require 'vendor/autoload.php';
 require 'config/bootstrap.php';
 
+final class FixtureFileSession extends Cake\Http\Session
+{
+    public function __construct(array $config = [])
+    {
+        parent::__construct($config);
+        // Exercita o handler nativo mesmo quando a fixture roda pela CLI.
+        $this->_isCLI = false;
+    }
+}
+
+function compareFileSession(string $directory): array
+{
+    $config = ['defaults' => 'cake', 'timeout' => 1, 'ini' => [
+        'session.save_path' => $directory,
+        'session.use_cookies' => 0,
+        'session.gc_probability' => 0,
+    ]];
+    $open = static function (?string $id = null) use ($config): FixtureFileSession {
+        $session = FixtureFileSession::create($config);
+        $session->id($id ?? '');
+        $session->start();
+        return $session;
+    };
+    $first = $open();
+    $first->write('user_id', 7);
+    $id = $first->id();
+    $report = ['inserted' => $first->close()];
+    $second = $open($id);
+    $report['read'] = $second->read('user_id');
+    $second->write('user_id', 9);
+    $report['updated'] = $second->close();
+    $first = $open($id);
+    $report['read_after_update'] = $first->read('user_id');
+    $first->destroy();
+    $report['deleted'] = true;
+    $second = $open($id);
+    $report['missing'] = $second->read('user_id') === null;
+    $second->write('user_id', 7);
+    $second->write('Config.time', time() - 120);
+    $expired = $second->id();
+    $report['created_expired'] = $second->close();
+    $first = $open($expired);
+    $report['expired_missing'] = $first->read('user_id') === null;
+    $first->close();
+
+    return $report;
+}
+
+function compareCacheSession(string $directory): array
+{
+    $config = ['className' => 'File', 'path' => $directory, 'prefix' => 'fixture_'];
+    Cake\Cache\Cache::setConfig('session_fixture', $config + ['duration' => 60]);
+    Cake\Cache\Cache::setConfig('session_expired', $config + ['duration' => -120]);
+    $first = new Cake\Http\Session\CacheSession(['config' => 'session_fixture']);
+    $second = new Cake\Http\Session\CacheSession(['config' => 'session_fixture']);
+    $expired = new Cake\Http\Session\CacheSession(['config' => 'session_expired']);
+    return [
+        'inserted' => $first->write('alpha', '7'),
+        'read' => (int)$second->read('alpha'),
+        'updated' => $second->write('alpha', '9'),
+        'read_after_update' => (int)$first->read('alpha'),
+        'deleted' => $first->destroy('alpha'),
+        'missing' => $second->read('alpha') === '',
+        'created_expired' => $expired->write('expired', '7'),
+        'expired_missing' => $first->read('expired') === '',
+    ];
+}
+
+$mode = $argv[3] ?? 'database';
+if ($mode === 'file' || $mode === 'cache') {
+    echo json_encode($mode === 'file' ? compareFileSession($argv[1]) : compareCacheSession($argv[1]), JSON_THROW_ON_ERROR);
+    exit;
+}
+
 function connectionForSession(string $database): Cake\Database\Connection
 {
     return new Cake\Database\Connection(['driver' => Cake\Database\Driver\Sqlite::class, 'database' => $database]);

@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"os"
 	"time"
 
+	"github.com/gabrielsouto/vereda/cache"
 	"github.com/gabrielsouto/vereda/migrate"
 	"github.com/gabrielsouto/vereda/web"
 	_ "github.com/go-sql-driver/mysql"
@@ -53,6 +55,13 @@ func openSession(ctx context.Context, cfg Config) (web.ServerSession[SessionData
 	case "memory":
 		session.Store = &web.MemorySessionStore[SessionData]{}
 		return session, nil, nil
+	case "file", "cache":
+		store, namespace, err := sessionCache(cfg)
+		if err != nil {
+			return session, nil, err
+		}
+		session.Store, err = web.NewCacheSessionStore[SessionData](store, namespace)
+		return session, nil, err
 	case "database":
 		store, closeStore, err := openSQLSession(ctx, cfg.Database)
 		if err != nil {
@@ -62,6 +71,34 @@ func openSession(ctx context.Context, cfg Config) (web.ServerSession[SessionData
 		return session, closeStore, nil
 	default:
 		return session, nil, fmt.Errorf("motor de sessão desconhecido %q", settings.Engine)
+	}
+}
+
+func sessionCache(cfg Config) (cache.Store, string, error) {
+	settings := cfg.Session
+	profile := CacheConfig{Engine: "file", Directory: settings.Directory}
+	namespace := "file:" + settings.Name
+	if settings.Engine == "cache" {
+		var ok bool
+		profile, ok = cfg.Caches[settings.Cache]
+		if settings.Cache == "" || !ok {
+			return nil, "", fmt.Errorf("cache de sessões %q não configurado", settings.Cache)
+		}
+		namespace = "cache:" + settings.Cache + ":" + settings.Name
+	}
+	switch profile.Engine {
+	case "memory":
+		return &cache.Memory{}, namespace, nil
+	case "file":
+		if profile.Directory == "" {
+			return nil, "", fmt.Errorf("sessões em arquivo exigem uma pasta")
+		}
+		if err := os.MkdirAll(profile.Directory, 0o700); err != nil {
+			return nil, "", fmt.Errorf("abrir pasta de sessões: %w", err)
+		}
+		return cache.File{Dir: profile.Directory, Private: true}, namespace, nil
+	default:
+		return nil, "", fmt.Errorf("motor de cache de sessões desconhecido %q", profile.Engine)
 	}
 }
 

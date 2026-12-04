@@ -1,6 +1,7 @@
 {
   "greeting": "Olá",
   "debug": true,
-  "session": {"engine": "memory", "name": "vereda_session", "minutes": 480},
+  "session": {"engine": "memory", "name": "vereda_session", "minutes": 480, "directory": "var/sessions"},
+  "caches": {"sessions": {"engine": "file", "directory": "var/cache/sessions"}},
   "database": {"driver": "sqlite", "dsn": ""}
 }

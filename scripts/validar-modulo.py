@@ -142,8 +142,10 @@ def verify(directory, revision, cake=None):
         raise ValueError("version na aplicação gerada deve mostrar a versão da dependência")
     if cake is not None:
         comparator = str(ROOT / "scripts" / "comparar-artigos.py")
-        for check in ("--views-padrao", "--schemas-padrao", "--sessao-padrao"):
+        for check in ("--views-padrao", "--schemas-padrao"):
             run(sys.executable, comparator, check, str(project), "--console-cake", str(cake), cwd=project)
+        for motor in ("database", "file", "cache"):
+            run(sys.executable, comparator, "--sessao-padrao", str(project), "--console-cake", str(cake), "--motor-sessao", motor, cwd=project)
     print(f"Compatibilidade confirmada para {version}.", flush=True)
 
 

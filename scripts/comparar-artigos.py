@@ -2988,8 +2988,8 @@ def comparar_counter_cache(go_binary, cake_root, php, php_args, banco, base_test
     print("Go e CakePHP: counter_cache atualizou apenas a página 2, recuperou todos os contadores e pôde ser repetido.")
 
 
-def comparar_sessao_padrao(projeto, cake_root, php, php_args, banco, base_teste):
-    """Compara o ciclo do store Go com DatabaseSession do CakePHP em SQLite."""
+def comparar_sessao_padrao(projeto, cake_root, php, php_args, banco, base_teste, motor="database"):
+    """Compara o ciclo do store Go com o motor correspondente do CakePHP."""
     import sqlite3
     import tempfile
 
@@ -3001,13 +3001,28 @@ def comparar_sessao_padrao(projeto, cake_root, php, php_args, banco, base_teste)
 
     with tempfile.TemporaryDirectory(prefix="vereda-sessao-padrao-") as temp:
         temp = Path(temp)
-        php_run = subprocess.run([php, *php_args, str(fixtures / "session-fixture.php"), str(temp / "cake.db"), str(ddl("sqlite"))],
+        php_path = temp / "cake.db" if motor == "database" else temp / "cake"
+        if motor != "database":
+            php_path.mkdir()
+        php_run = subprocess.run([php, *php_args, str(fixtures / "session-fixture.php"), str(php_path), str(ddl("sqlite")), motor],
                                  cwd=Path(cake_root).resolve(), check=True, stdout=subprocess.PIPE, timeout=30)
         report = temp / "sessao.json"
         report.write_bytes(php_run.stdout)
         overlay = temp / "overlay.json"
         overlay.write_text(json.dumps({"Replace": {str(project / "session_compare_test.go"):
                                                    str(fixtures / "session_compare_test.go.txt")}}), encoding="utf-8")
+        def run_go(**extra):
+            env = {**os.environ, "VEREDA_CAKE_SESSION_FIXTURE": str(report), "APP_SESSION_ENGINE": motor,
+                   "APP_SESSION_NAME": "fixture", "APP_SESSION_MINUTES": "30", **extra}
+            subprocess.run(["go", "test", "-overlay", str(overlay), "-run", "^TestComparacaoDeSessaoComCakePHP$", "-count=1", "-v", "."],
+                           cwd=project, env=env, check=True, timeout=120)
+
+        if motor != "database":
+            run_go(APP_SESSION_DIR=str(temp / "go"), APP_SESSION_CACHE="fixture",
+                   VEREDA_SESSION_COMPARE_CACHE_DIR=str(temp / "go-cache") if motor == "cache" else "")
+            print(f"Sessão no Go e CakePHP ({motor}): gravação, leitura compartilhada, atualização, revogação e expiração conferidas.")
+            return
+
         driver = banco if base_teste else "sqlite"
         if driver == "sqlite":
             dsn = str(temp / "go.db")
@@ -3030,10 +3045,7 @@ def comparar_sessao_padrao(projeto, cake_root, php, php_args, banco, base_teste)
         try:
             if driver == "sqlserver":
                 sql_laboratorio(driver, "GRANT SELECT, INSERT, UPDATE, DELETE ON OBJECT::dbo.sessions TO [vereda_app];\n", base_teste)
-            env = {**os.environ, "VEREDA_CAKE_SESSION_FIXTURE": str(report), "APP_SESSION_ENGINE": "database",
-                   "APP_DB_DRIVER": driver, "APP_DB_DSN": dsn, "APP_SESSION_NAME": "fixture", "APP_SESSION_MINUTES": "30"}
-            subprocess.run(["go", "test", "-overlay", str(overlay), "-run", "^TestComparacaoDeSessaoComCakePHP$", "-count=1", "-v", "."],
-                           cwd=project, env=env, check=True, timeout=120)
+            run_go(APP_DB_DRIVER=driver, APP_DB_DSN=dsn)
         finally:
             if base_teste:
                 sql_laboratorio(driver, "DROP TABLE sessions;\n", base_teste)
@@ -3290,7 +3302,8 @@ parser.add_argument("--instalacao-padrao", nargs="?", const="desenvolvimento", c
 parser.add_argument("--console-padrao", help="Binário vereda para comparar version e benchmark via CLI")
 parser.add_argument("--views-padrao", help="Diretório gerado pelo Bake para comparar Ajax, Flash e e-mail")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
-parser.add_argument("--sessao-padrao", help="Diretório gerado pelo Bake para comparar o store de sessões SQL")
+parser.add_argument("--sessao-padrao", help="Diretório gerado pelo Bake para comparar o store de sessões configurado")
+parser.add_argument("--motor-sessao", choices=("database", "file", "cache"), default="database", help="Motor usado com --sessao-padrao")
 parser.add_argument("--servidor-go", help="Executável do CMS Go, que também traz os comandos de manutenção")
 parser.add_argument("--mailer", action="store_true", help="Compara o resumo do catálogo entregue a um SMTP de laboratório (sem HTTP)")
 parser.add_argument("--smtp-lab", help="Executável do servidor SMTP de laboratório (examples/cms/cmd/smtplab)")
@@ -3358,7 +3371,10 @@ if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}"
 if args.sessao_padrao:
     if not args.console_cake:
         parser.error("--sessao-padrao exige --console-cake")
-    comparar_sessao_padrao(args.sessao_padrao, args.console_cake, args.console_php, args.console_php_arg, args.banco, args.base_teste)
+    if args.motor_sessao != "database" and args.base_teste:
+        parser.error("--base-teste é usado somente com --motor-sessao database")
+    comparar_sessao_padrao(args.sessao_padrao, args.console_cake, args.console_php, args.console_php_arg, args.banco,
+                          args.base_teste, args.motor_sessao)
     raise SystemExit(0)
 if grava_dados and (not args.base_teste or args.vazia):
     parser.error("Os cenários de escrita precisam de --base-teste com dados fictícios, sem --vazia")

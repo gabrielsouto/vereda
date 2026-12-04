@@ -17,6 +17,7 @@ type Config struct {
 	Debug    bool   `json:"debug"`
 	Session  SessionConfig `json:"session"`
 	Database DatabaseConfig `json:"database"`
+	Caches map[string]CacheConfig `json:"caches"`
 }
 
 type SessionConfig struct {
@@ -24,6 +25,13 @@ type SessionConfig struct {
 	Name string `json:"name"`
 	Minutes int `json:"minutes"`
 	Secure *bool `json:"secure"`
+	Directory string `json:"directory"`
+	Cache string `json:"cache"`
+}
+
+type CacheConfig struct {
+	Engine string `json:"engine"`
+	Directory string `json:"directory"`
 }
 
 type DatabaseConfig struct {
@@ -40,7 +48,7 @@ func loadConfig(files fs.FS) (Config, error) {
 	return config.Load(
 		config.Layer[Config]{Name: "padrões", Apply: func(c *Config) error {
 			c.Name, c.Greeting, c.Debug = "[[.Name]]", "Olá", true
-			c.Session = SessionConfig{Engine: "memory", Name: "vereda_session", Minutes: 480}
+			c.Session = SessionConfig{Engine: "memory", Name: "vereda_session", Minutes: 480, Directory: "var/sessions"}
 			return nil
 		}},
 		config.JSON[Config](files, "app.json"),
@@ -58,6 +66,7 @@ func loadConfig(files fs.FS) (Config, error) {
 			}
 			for key, target := range map[string]*string{
 				"APP_SESSION_ENGINE": &c.Session.Engine, "APP_SESSION_NAME": &c.Session.Name,
+				"APP_SESSION_DIR": &c.Session.Directory, "APP_SESSION_CACHE": &c.Session.Cache,
 				"APP_DB_DRIVER": &c.Database.Driver, "APP_DB_DSN": &c.Database.DSN,
 			} {
 				if value, ok := lookup(key); ok {

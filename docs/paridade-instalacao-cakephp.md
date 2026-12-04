@@ -40,7 +40,7 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 | IP-08 | Conferir | Fechar controllers e componentes. Testar seleção de actions por convenção, composição, ordem e interrupção de callbacks, redirect, renderização e fallback, Pages, Flash, paginação e revalidação. Cobrir também extensões via plugins e respostas de erro. |
 | IP-09 | Conferir | Fechar o contrato HTTP de entrada e saída. Cobrir cookies e atributos, redirecionamento, URL/base/host/proxy, negociação de tipo/idioma, cabeçalhos, streaming, download/ranges, detecção de método e dispositivo móvel/tablet, limites e formas de upload. Comparar casos inválidos e conteúdo vazio. |
 | IP-10 | Conferir | Fechar a pilha padrão do esqueleto (`ErrorHandler`, validação de host, `Asset`, `Routing`, `BodyParser`, `CsrfProtection`). Conferir também os middlewares disponíveis no núcleo, incluindo cookie criptografado, CSRF com sessão, segurança de cabeçalhos, CSP, HTTPS e rate limit. Verificar ordem, configuração por rota e respostas esperadas com dados fictícios. |
-| IP-11 | Em andamento | Completar sessões configuráveis, incluindo armazenamento em arquivo, cache, banco e implementação fornecida pela aplicação, com regeneração, expiração, destruição e cookies. Comparar a proteção dos formulários, campos desbloqueados, inputs gerados, mensagens e sessão em múltiplas requisições. [Sessões em banco](#ip-02-e-ip-11--sessões-em-banco). |
+| IP-11 | Em andamento | Completar sessões configuráveis, incluindo armazenamento em arquivo, cache, banco e implementação fornecida pela aplicação, com regeneração, expiração, destruição e cookies. Comparar a proteção dos formulários, campos desbloqueados, inputs gerados, mensagens e sessão em múltiplas requisições. [Motores de sessão](#ip-02-e-ip-11--motores-de-sessão). |
 | IP-12 | Conferir | Completar o cliente HTTP e as operações de rede úteis à aplicação. Exercitar métodos, payloads/formulários/multipart, autenticação, cookies, redirects, proxy, certificados, timeout e cancelamento, codificação do corpo, leitura/streams e respostas inválidas. Usar servidor de teste local. |
 | IP-13 | Conferir | Fechar o sistema de views. Comparar resolução de arquivos por app/plugin/tema, prioridade e cache de layouts e elements, blocks, cells, helpers personalizados, serialização JSON/XML, Ajax, respostas de erro e views de e-mail. |
 | IP-14 | Conferir | Fechar funções dos helpers `Breadcrumbs`, `Flash`, `Form`, `Html`, `Number`, `Paginator`, `Text`, `Time` e `Url`. Cobrir controles e widgets, selects agrupados, inputs associados, atributos, templates, contexto de erro, ativos, links POST, navegação, escape e localização. Comparar DOM e comportamento dos formulários. |
@@ -132,7 +132,7 @@ python scripts/comparar-artigos.py --schemas-padrao $projeto --console-cake $dev
 python scripts/validar-modulo.py --revision <commit> --console-cake $dev
 ```
 
-### IP-02 e IP-11 · Sessões em banco
+### IP-02 e IP-11 · Motores de sessão
 
 O projeto gerado mantém o motor em memória por padrão. Com `session.engine` igual a `database`, o servidor abre o driver escolhido em `database`, verifica o schema `sessions` durante o bootstrap e fecha a conexão ao encerrar. A aplicação obtém a sessão tipada pela requisição. O cookie leva só o identificador, usa `HttpOnly` e ativa `Secure` por padrão em produção. O projeto gerado requer Go 1.26 para as versões dos drivers de SQLite, MySQL e SQL Server já usadas no CMS.
 
@@ -140,9 +140,13 @@ O teste Go de uma aplicação nova verificou configuração por ambiente, ausên
 
 ```powershell
 python scripts/comparar-artigos.py --sessao-padrao $projeto --console-cake $dev
+python scripts/comparar-artigos.py --sessao-padrao $projeto --console-cake $dev --motor-sessao file
+python scripts/comparar-artigos.py --sessao-padrao $projeto --console-cake $dev --motor-sessao cache
 ```
 
-Ainda faltam os motores de arquivo e cache, as demais variantes de sessão e o restante da configuração de serviços.
+O projeto gerado também aceita `session.engine: file` com uma pasta dedicada ou `session.engine: cache` com um nome em `caches`. O perfil em memória dura no processo. Perfis em arquivo permitem compartilhar sessões entre instâncias com a mesma pasta, o mesmo nome de cookie e o mesmo perfil. `web.NewCacheSessionStore` adapta um backend de cache fornecido pela aplicação e separa sessões por namespace. O teste Go confirmou isolamento, expiração, atualização e cancelamento. Dados vencidos ficam invisíveis na leitura. No arquivo privado, o registro permanece até substituição ou remoção explícita, evitando que uma leitura apague o arquivo recém-renovado por outra instância.
+
+`--sessao-padrao --motor-sessao file` comparou com a configuração `cake` de `Cake\Http\Session`, que usa o handler de arquivos do PHP. A variante `--motor-sessao cache` comparou com `CacheSession` sobre o `FileEngine`. Nos dois modos passaram gravação, leitura entre instâncias, atualização, revogação e expiração. O teste inclui uma regressão separada para o motor SQL com SQLite. Ainda faltam variantes de cookies, renovação e coleta de expirados, integração dos formulários e o restante da configuração de serviços.
 
 ### IP-03 · Console da instalação
 

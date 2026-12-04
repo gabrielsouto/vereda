@@ -94,6 +94,9 @@ func (m *Memory) Clear(_ context.Context, prefix string) error {
 type File struct {
 	Dir string
 	Now func() time.Time
+	// Private restringe as permissões de novos arquivos e pastas e mantém
+	// o arquivo vencido até uma gravação ou remoção explícita.
+	Private bool
 }
 
 func (f File) path(key string) (string, error) {
@@ -124,7 +127,11 @@ func (f File) Get(_ context.Context, key string) ([]byte, bool, error) {
 		return nil, false, nil
 	}
 	if expires := int64(binary.BigEndian.Uint64(raw)); expires != 0 && now(f.Now).UnixNano() >= expires {
-		_ = os.Remove(path)
+		// No modo privado, não remova pelo nome após ler. Outra instância
+		// pode ter trocado o arquivo por uma sessão renovada nesse intervalo.
+		if !f.Private {
+			_ = os.Remove(path)
+		}
 		return nil, false, nil
 	}
 	return raw[8:], true, nil
@@ -135,11 +142,18 @@ func (f File) Set(_ context.Context, key string, value []byte, ttl time.Duration
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(f.Dir, 0o755); err != nil {
+	dirMode, fileMode := fs.FileMode(0o755), fs.FileMode(0o644)
+	if f.Private {
+		dirMode, fileMode = 0o700, 0o600
+	}
+	if err := os.MkdirAll(f.Dir, dirMode); err != nil {
 		return err
 	}
 	header := make([]byte, 8)
 	if e := expiry(f.Now, ttl); !e.IsZero() {
+		if !time.Unix(0, e.UnixNano()).Equal(e) {
+			return errors.New("cache: expiração fora do intervalo do cache em arquivo")
+		}
 		binary.BigEndian.PutUint64(header, uint64(e.UnixNano()))
 	}
 	suffix := make([]byte, 6)
@@ -147,7 +161,13 @@ func (f File) Set(_ context.Context, key string, value []byte, ttl time.Duration
 		return err
 	}
 	temp := path + "." + hex.EncodeToString(suffix) + ".tmp"
-	if err := os.WriteFile(temp, append(header, value...), 0o644); err != nil {
+	file, err := os.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(append(header, value...))
+	if err = errors.Join(err, file.Close()); err != nil {
+		_ = os.Remove(temp)
 		return err
 	}
 	if err := renameRetry(temp, path); err != nil {

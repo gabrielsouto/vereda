@@ -49,6 +49,22 @@ Na action, obtenha o serviço com `web.RequestSession[SessionData](r)` e use
 `Read`, `Write` ou `Clear`. O conteúdo é a struct em `session.go`. A leitura
 ignora registros vencidos e `SQLSessionStore.Purge` permite limpar esses registros.
 
+Para sessões em arquivo, use `"session": {"engine": "file", "directory": "var/sessions"}`.
+Para sessões em cache, selecione um perfil pelo nome.
+
+```json
+{
+  "session": {"engine": "cache", "cache": "sessions"},
+  "caches": {"sessions": {"engine": "file", "directory": "var/cache/sessions"}}
+}
+```
+
+Os perfis aceitam `file` ou `memory`. Perfis em arquivo compartilham dados entre
+instâncias que usem a mesma pasta, o mesmo nome de cookie e o mesmo perfil.
+`APP_SESSION_DIR` e `APP_SESSION_CACHE` alteram a pasta do motor `file` e o perfil
+do motor `cache`. As sessões vencidas em arquivo são ignoradas na leitura. Os
+arquivos permanecem até substituição ou remoção explícita.
+
 `APP_DEBUG=false` desativa a página inicial de demonstração. Substitua a action
 `showHome` em `routes.go` ao definir a página inicial da sua aplicação.
 

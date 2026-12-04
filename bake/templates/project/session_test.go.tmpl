@@ -40,6 +40,32 @@ func TestConfiguracaoDaSessao(t *testing.T) {
 	}
 }
 
+func TestConfiguracaoDaSessaoEmCache(t *testing.T) {
+	t.Setenv("APP_SESSION_ENGINE", "cache")
+	t.Setenv("APP_SESSION_CACHE", "sessions")
+	cfg, err := loadConfig(fstest.MapFS{
+		"app.json": {Data: []byte(`{"caches":{"sessions":{"engine":"memory"}}}`)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	s, closeStore, err := openSession(ctx, cfg)
+	if err != nil || closeStore != nil {
+		t.Fatalf("cache de sessões: %v", err)
+	}
+	if err := s.Store.Put(ctx, "pauta", SessionData{UserID: 7}, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if value, ok, err := s.Store.Get(ctx, "pauta"); err != nil || !ok || value.UserID != 7 {
+		t.Fatalf("sessão em cache: %+v %t %v", value, ok, err)
+	}
+	cfg.Session.Cache = "inexistente"
+	if _, _, err := openSession(ctx, cfg); err == nil {
+		t.Fatal("o bootstrap deveria rejeitar o nome de cache desconhecido")
+	}
+}
+
 func TestSessaoEmBanco(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "sessions.db")
