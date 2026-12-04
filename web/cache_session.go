@@ -21,6 +21,8 @@ type CacheSessionStore[T any] struct {
 	namespace string
 }
 
+const sessionCachePrefix = "session_"
+
 func NewCacheSessionStore[T any](store cache.Store, namespace string) (*CacheSessionStore[T], error) {
 	if store == nil || namespace == "" {
 		return nil, errors.New("web: sessão em cache exige backend e namespace")
@@ -30,7 +32,7 @@ func NewCacheSessionStore[T any](store cache.Store, namespace string) (*CacheSes
 
 func (s *CacheSessionStore[T]) key(id string) string {
 	digest := sha256.Sum256([]byte(strconv.Quote(s.namespace) + "\x00" + id))
-	return "session_" + hex.EncodeToString(digest[:])
+	return sessionCachePrefix + hex.EncodeToString(digest[:])
 }
 
 func (s *CacheSessionStore[T]) Put(ctx context.Context, id string, value T, expires time.Time) error {
@@ -79,4 +81,15 @@ func (s *CacheSessionStore[T]) Move(ctx context.Context, from, to string) (bool,
 		return false, errors.New("web: cache de sessões sem renovação")
 	}
 	return backend.Move(ctx, s.key(from), s.key(to))
+}
+
+// Purge remove sessões vencidas de todos os namespaces no cache dedicado.
+func (s *CacheSessionStore[T]) Purge(ctx context.Context, until time.Time) (int64, error) {
+	backend, ok := s.store.(interface {
+		PurgeExpired(context.Context, string, time.Time) (int64, error)
+	})
+	if !ok {
+		return 0, errors.New("web: cache de sessões sem limpeza de expirados")
+	}
+	return backend.PurgeExpired(ctx, sessionCachePrefix, until)
 }

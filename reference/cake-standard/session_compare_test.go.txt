@@ -116,6 +116,23 @@ func TestComparacaoDeSessaoComCakePHP(t *testing.T) {
 	}
 	_, ok = read(first, "expired")
 	report["expired_missing"] = !ok
+	if cfg.Session.Engine == "file" {
+		if err := first.Store.Put(ctx, "stale", SessionData{UserID: 7}, now.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if err := second.Store.Put(ctx, "active", SessionData{UserID: 9}, now.Add(3*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		purger := second.Store.(web.SessionPurger)
+		count, err := purger.Purge(ctx, now.Add(2*time.Minute))
+		if err != nil || count != 1 {
+			t.Fatalf("coleta de arquivo: %d, %v", count, err)
+		}
+		_, staleFound := read(first, "stale")
+		active, _ := read(first, "active")
+		report["file_purged"] = !staleFound
+		report["file_active_after_purge"] = float64(active.UserID)
+	}
 	if !reflect.DeepEqual(report, expected) {
 		t.Fatalf("Go %v, CakePHP %v", report, expected)
 	}

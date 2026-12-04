@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -102,6 +103,23 @@ func (m *Memory) Clear(_ context.Context, prefix string) error {
 		}
 	}
 	return nil
+}
+
+// PurgeExpired remove entradas vencidas com o prefixo indicado.
+func (m *Memory) PurgeExpired(ctx context.Context, prefix string, until time.Time) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var count int64
+	for key, item := range m.items {
+		if err := ctx.Err(); err != nil {
+			return count, err
+		}
+		if strings.HasPrefix(key, prefix) && !item.expires.IsZero() && !until.Before(item.expires) {
+			delete(m.items, key)
+			count++
+		}
+	}
+	return count, ctx.Err()
 }
 
 // File guarda um arquivo por chave em Dir, como o FileEngine do CakePHP.
@@ -287,6 +305,75 @@ func (f File) Clear(ctx context.Context, prefix string) (err error) {
 		}
 	}
 	return nil
+}
+
+// PurgeExpired remove entradas vencidas do cache privado. O mesmo bloqueio
+// das gravações mantém a leitura do vencimento e a remoção indivisíveis.
+func (f File) PurgeExpired(ctx context.Context, prefix string, until time.Time) (_ int64, err error) {
+	if !f.Private {
+		return 0, errors.New("cache: limpeza de expirados exige cache em arquivo privado")
+	}
+	unlock, err := f.lock(ctx)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
+	entries, err := os.ReadDir(f.Dir)
+	if err != nil {
+		return 0, err
+	}
+	var count int64
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return count, err
+		}
+		name := entry.Name()
+		if !entry.Type().IsRegular() || !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".cache") {
+			continue
+		}
+		path := filepath.Join(f.Dir, name)
+		expires, err := expirationHeader(path)
+		if err != nil {
+			return count, err
+		}
+		if expires.IsZero() || until.Before(expires) {
+			continue
+		}
+		if err := os.Remove(path); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return count, err
+		}
+		count++
+	}
+	return count, nil
+}
+
+func expirationHeader(path string) (time.Time, error) {
+	file, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	var header [8]byte
+	_, readErr := io.ReadFull(file, header[:])
+	if errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF) {
+		readErr = nil
+		header = [8]byte{}
+	}
+	if err := errors.Join(readErr, file.Close()); err != nil {
+		return time.Time{}, err
+	}
+	if stamp := int64(binary.BigEndian.Uint64(header[:])); stamp != 0 {
+		return time.Unix(0, stamp), nil
+	}
+	return time.Time{}, nil
 }
 
 func (f File) lock(ctx context.Context) (func() error, error) {

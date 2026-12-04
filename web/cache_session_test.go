@@ -68,3 +68,40 @@ func TestSessaoEmCacheCompartilhado(t *testing.T) {
 	}
 	assertRead(second, 0, false)
 }
+
+func TestColetaCacheDeSessoesPreservaEntradasAtivas(t *testing.T) {
+	ctx := t.Context()
+	now := time.Now()
+	clock := func() time.Time { return now }
+	file := cache.File{Dir: t.TempDir(), Now: clock, Private: true}
+	for name, backend := range map[string]cache.Store{"arquivo": file, "memória": &cache.Memory{Now: clock}} {
+		t.Run(name, func(t *testing.T) {
+			store, err := web.NewCacheSessionStore[int](backend, "app")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Put(ctx, "vencida", 7, now.Add(time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Put(ctx, "ativa", 9, now.Add(5*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			if err := backend.Set(ctx, "outro_cache", []byte("dado"), time.Minute); err != nil {
+				t.Fatal(err)
+			}
+			count, err := store.Purge(ctx, now.Add(2*time.Minute))
+			if err != nil || count != 1 {
+				t.Fatalf("coleta: %d, %v", count, err)
+			}
+			if _, found, err := store.Get(ctx, "vencida"); err != nil || found {
+				t.Fatalf("a entrada vencida ainda está armazenada: %v, %v", found, err)
+			}
+			if value, found, err := store.Get(ctx, "ativa"); err != nil || !found || value != 9 {
+				t.Fatalf("a entrada ativa foi alterada: %d, %v, %v", value, found, err)
+			}
+			if _, found, err := backend.Get(ctx, "outro_cache"); err != nil || !found {
+				t.Fatalf("uma entrada alheia à sessão foi removida: %v, %v", found, err)
+			}
+		})
+	}
+}

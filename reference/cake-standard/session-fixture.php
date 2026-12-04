@@ -68,6 +68,30 @@ function compareFileSession(string $directory): array
     $report['expired_missing'] = $first->read('user_id') === null;
     $first->close();
 
+    $stale = $open();
+    $stale->write('user_id', 7);
+    $staleId = $stale->id();
+    $stale->close();
+    $active = $open();
+    $active->write('user_id', 9);
+    $activeId = $active->id();
+    $active->close();
+    $file = $directory . DIRECTORY_SEPARATOR . 'sess_' . $staleId;
+    if (!is_file($file) || !touch($file, time() - 120)) {
+        throw new RuntimeException('Não foi possível envelhecer o arquivo de sessão.');
+    }
+    $collector = $open();
+    $deleted = session_gc();
+    $collector->close();
+    if ($deleted === false) {
+        throw new RuntimeException('O handler de sessão do PHP não coletou os arquivos.');
+    }
+    clearstatcache(true, $file);
+    $report['file_purged'] = !is_file($file);
+    $active = $open($activeId);
+    $report['file_active_after_purge'] = $active->read('user_id');
+    $active->close();
+
     return $report;
 }
 

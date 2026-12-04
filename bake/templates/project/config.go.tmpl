@@ -31,6 +31,7 @@ type SessionConfig struct {
 	Domain string `json:"domain"`
 	SameSite string `json:"same_site"`
 	CookieSeconds int64 `json:"cookie_seconds"`
+	CleanupSeconds int64 `json:"cleanup_seconds"`
 	HTTPOnly *bool `json:"http_only"`
 	Partitioned bool `json:"partitioned"`
 }
@@ -54,7 +55,7 @@ func loadConfig(files fs.FS) (Config, error) {
 	return config.Load(
 		config.Layer[Config]{Name: "padrões", Apply: func(c *Config) error {
 			c.Name, c.Greeting, c.Debug = "[[.Name]]", "Olá", true
-			c.Session = SessionConfig{Engine: "memory", Name: "vereda_session", Minutes: 480, Directory: "var/sessions"}
+			c.Session = SessionConfig{Engine: "memory", Name: "vereda_session", Minutes: 480, Directory: "var/sessions", CleanupSeconds: 60}
 			return nil
 		}},
 		config.JSON[Config](files, "app.json"),
@@ -109,12 +110,17 @@ func loadConfig(files fs.FS) (Config, error) {
 				}
 				c.Session.Partitioned = value
 			}
-			if raw, ok := lookup("APP_SESSION_COOKIE_SECONDS"); ok {
-				value, err := strconv.ParseInt(raw, 10, 64)
-				if err != nil {
-					return fmt.Errorf("APP_SESSION_COOKIE_SECONDS deve ser um inteiro")
+			for key, target := range map[string]*int64{
+				"APP_SESSION_COOKIE_SECONDS": &c.Session.CookieSeconds,
+				"APP_SESSION_CLEANUP_SECONDS": &c.Session.CleanupSeconds,
+			} {
+				if raw, ok := lookup(key); ok {
+					value, err := strconv.ParseInt(raw, 10, 64)
+					if err != nil {
+						return fmt.Errorf("%s deve ser um inteiro", key)
+					}
+					*target = value
 				}
-				c.Session.CookieSeconds = value
 			}
 			return nil
 		}},

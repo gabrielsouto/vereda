@@ -16,6 +16,11 @@ type SessionStore[T any] interface {
 	Delete(context.Context, string) error
 }
 
+// SessionPurger é o contrato opcional para coletar sessões já vencidas.
+type SessionPurger interface {
+	Purge(context.Context, time.Time) (int64, error)
+}
+
 type sessionRecord[T any] struct {
 	value   T
 	expires time.Time

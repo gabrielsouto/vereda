@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"os"
@@ -26,6 +27,10 @@ type SessionData struct {
 }
 
 func application(ctx context.Context, cfg Config) (http.Handler, func() error, error) {
+	seconds := cfg.Session.CleanupSeconds
+	if seconds < 0 || seconds > math.MaxInt64/int64(time.Second) {
+		return nil, nil, fmt.Errorf("intervalo de limpeza de sessões fora do intervalo suportado")
+	}
 	app, err := routes(cfg)
 	if err != nil {
 		return nil, nil, err
@@ -34,7 +39,41 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	if err != nil {
 		return nil, nil, err
 	}
+	if purger, ok := session.Store.(web.SessionPurger); ok && seconds > 0 {
+		stop := startSessionCleanup(ctx, purger, time.Duration(seconds)*time.Second)
+		return session.Middleware(app), func() error {
+			stop()
+			if closeStore != nil {
+				return closeStore()
+			}
+			return nil
+		}, nil
+	}
 	return session.Middleware(app), closeStore, nil
+}
+
+func startSessionCleanup(ctx context.Context, store web.SessionPurger, interval time.Duration) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	ticker := time.NewTicker(interval)
+	go func() {
+		defer close(done)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := store.Purge(ctx, time.Now()); err != nil && ctx.Err() == nil {
+					slog.Warn("falha na limpeza de sessões vencidas", "erro", err)
+				}
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 func openSession(ctx context.Context, cfg Config) (web.ServerSession[SessionData], func() error, error) {

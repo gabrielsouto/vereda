@@ -3026,7 +3026,7 @@ def comparar_sessao_padrao(projeto, cake_root, php, php_args, banco, base_teste,
                          "APP_SESSION_PARTITIONED": str(partitioned).lower()}
             run_go(APP_SESSION_DIR=str(temp / "go"), APP_SESSION_CACHE="fixture",
                    VEREDA_SESSION_COMPARE_CACHE_DIR=str(temp / "go-cache") if motor == "cache" else "", **extra)
-            extra_info = ", atributos do cookie e rotação de ID" if motor == "file" else ""
+            extra_info = ", atributos do cookie, rotação de ID e coleta de arquivos vencidos" if motor == "file" else ""
             print(f"Sessão no Go e CakePHP ({motor}): gravação, leitura, atualização, revogação e expiração{extra_info} conferidas.")
             return
 

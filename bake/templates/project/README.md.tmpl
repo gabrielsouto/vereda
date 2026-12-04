@@ -47,7 +47,12 @@ ou superior. `APP_SESSION_ENGINE`, `APP_SESSION_NAME`, `APP_SESSION_MINUTES`,
 arquivo. O cookie leva só o identificador e usa `Secure` por padrão em produção.
 Na action, obtenha o serviço com `web.RequestSession[SessionData](r)` e use
 `Read`, `Write`, `Renew` ou `Clear`. O conteúdo é a struct em `session.go`. A leitura
-ignora registros vencidos e `SQLSessionStore.Purge` permite limpar esses registros.
+ignora registros vencidos. O servidor limpa em segundo plano o banco e os
+backends configurados em `file` e `cache`. O intervalo padrão é 60 segundos.
+Defina `session.cleanup_seconds` ou `APP_SESSION_CLEANUP_SECONDS` para alterá-lo
+e use `0` para desativar a limpeza periódica. `Purge` também permite limpar sob demanda.
+Use uma pasta ou um perfil de cache dedicado para sessões. A coleta abrange
+os namespaces de sessão que compartilham esse backend.
 
 `Renew` troca o identificador de uma sessão ativa sem mudar o conteúdo nem o
 prazo no servidor. `Write` cria uma sessão com novo prazo. Para configurar
