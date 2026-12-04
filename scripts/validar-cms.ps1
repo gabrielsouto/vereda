@@ -5,6 +5,7 @@
 #
 #   .\scripts\validar-cms.ps1 -Console
 #   .\scripts\validar-cms.ps1 -Migracoes
+#   .\scripts\validar-cms.ps1 -Fila
 #   .\scripts\validar-cms.ps1 -Comparar '--formatos','--html' -Bancos mysql
 #
 # O texto deste arquivo fica em ASCII porque o Windows PowerShell 5.1 le
@@ -22,6 +23,8 @@ param(
     [switch] $Migracoes,
     # Compara locks nomeados entre processos de console (sem HTTP).
     [switch] $Locks,
+    # Compara a fila de jobs entre consoles e workers concorrentes (sem HTTP).
+    [switch] $Fila,
     # Compara o envio do resumo por SMTP de laboratorio (sem HTTP).
     [switch] $Mailer,
     # Compara routes, cache, schema_cache e i18n extract (sem HTTP).
@@ -119,6 +122,11 @@ foreach ($banco in $Bancos) {
     if ($Locks) {
         $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
         python -u scripts/comparar-artigos.py --locks --console-go $consoleGo --console-cake $Cake --console-php $Php @phpArgs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    if ($Fila) {
+        $phpArgs = $phpBase | ForEach-Object { "--console-php-arg=$_" }
+        python -u scripts/comparar-artigos.py --fila --console-go $consoleGo --console-cake $Cake --console-php $Php @phpArgs
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     if ($Console) {

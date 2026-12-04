@@ -8,6 +8,7 @@ import (
 	"github.com/gabrielsouto/vereda/lock"
 	"github.com/gabrielsouto/vereda/migrate"
 	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/queue"
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/microsoft/go-mssqldb"
 )
@@ -24,6 +25,12 @@ type Connection struct {
 // console, com o prefixo cms_.
 func (c Connection) Locks() *lock.Locker {
 	return &lock.Locker{Engine: lock.SQL{DB: c.DB, Dialect: c.Driver}, Prefix: "cms_"}
+}
+
+// Jobs usa a tabela vereda_jobs da base, a mesma da DatabaseQueue da
+// referência CakePHP.
+func (c Connection) Jobs() queue.SQL {
+	return queue.SQL{DB: c.DB, Dialect: c.Driver}
 }
 
 // Open conecta o CMS ao primeiro banco configurado. Sem DSN usa o SQLite

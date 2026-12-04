@@ -2466,6 +2466,141 @@ def comparar_locks(go_binary, cake_root, php, php_args):
     print("Go e CakePHP: o mesmo lock é visto pelas duas aplicações na tabela vereda_locks.")
 
 
+def comparar_fila(go_binary, cake_root, php, php_args):
+    """Os dois consoles enfileiram e executam jobs na tabela vereda_jobs da
+    base de teste: atraso, nova tentativa com espera, tentativas esgotadas,
+    requeue, purge, reserva vencida e dois workers concorrentes, primeiro em
+    cada aplicação e depois misturando as duas."""
+    import tempfile
+    from time import monotonic
+    comandos = {
+        "Go": ([str(Path(go_binary).resolve())], None),
+        "CakePHP": ([php, *php_args, "bin/cake.php"], Path(cake_root).resolve()),
+    }
+    pasta = Path(tempfile.mkdtemp(prefix="vereda-fila-"))
+
+    def linhas(texto):
+        return [linha.strip() for linha in texto.splitlines() if linha.strip()]
+
+    def rodar(nome, *args, codigo=0):
+        comando, cwd = comandos[nome]
+        resultado = subprocess.run([*comando, "queue", *args], cwd=cwd, capture_output=True, text=True,
+                                   encoding="utf-8", timeout=120)
+        if resultado.returncode != codigo:
+            raise SystemExit(f"{nome} queue {args!r}: saída {resultado.returncode}, esperava {codigo}\n{resultado.stdout}\n{resultado.stderr}")
+        return linhas(resultado.stdout)
+
+    def iniciar(nome, *args):
+        comando, cwd = comandos[nome]
+        return subprocess.Popen([*comando, "queue", *args], cwd=cwd, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, encoding="utf-8")
+
+    def terminar(nome, processo):
+        saida, erro = processo.communicate(timeout=120)
+        if processo.returncode != 0:
+            raise SystemExit(f"{nome}: saída {processo.returncode}\n{saida}\n{erro}")
+        return linhas(saida)
+
+    def conferir(rotulo, obtido, esperado):
+        if obtido != esperado:
+            raise SystemExit(f"{rotulo}: {obtido!r}, esperava {esperado!r}")
+
+    def enfileirar(nome, fila, arquivo, rotulo, falhas=0, pausa=0, *extra, job="journal.append"):
+        carga = json.dumps({"file": str(arquivo), "label": rotulo, "fail": falhas, "pause_ms": pausa})
+        saida = rodar(nome, "push", job, "--queue", fila, "--payload", carga, *extra)
+        if len(saida) != 1 or not re.fullmatch(r"pushed \d+", saida[0]):
+            raise SystemExit(f"{nome} push: {saida!r}")
+        return int(saida[0].split()[1])
+
+    def diario(arquivo):
+        return sorted(arquivo.read_text(encoding="utf-8").splitlines()) if arquivo.exists() else []
+
+    def cenarios(quem_enfileira, quem_executa, rotulo):
+        fila = f"fila-{uuid4().hex[:8]}"
+        arquivo = pasta / f"{fila}.txt"
+        w = quem_executa
+        # Atraso: o job só fica disponível no horário previsto.
+        atrasado = enfileirar(quem_enfileira, fila, arquivo, "atrasado", 0, 0, "--delay", "3")
+        conferir(f"{rotulo}: worker antes do horário", rodar(w, "worker", "--queue", fila, "--name", "w1"), [])
+        conferir(f"{rotulo}: status do atrasado", rodar(quem_enfileira, "status", str(atrasado)), ["pending attempts=0/3"])
+        sleep(3.2)
+        conferir(f"{rotulo}: worker no horário", rodar(w, "worker", "--queue", fila, "--name", "w1"),
+                 [f"acked {atrasado} journal.append attempt=1"])
+        conferir(f"{rotulo}: status confirmado", rodar(quem_enfileira, "status", str(atrasado)), ["done attempts=1/3"])
+
+        # Nova tentativa só depois da espera de retry.
+        segunda = enfileirar(quem_enfileira, fila, arquivo, "segunda", 1)
+        inicio = monotonic()
+        conferir(f"{rotulo}: retry com espera", rodar(w, "worker", "--queue", fila, "--name", "w1", "--retry-delay", "2",
+                                                       "--max-jobs", "2", "--sleep", "100"),
+                 [f"retry {segunda} journal.append attempt=1", f"acked {segunda} journal.append attempt=2"])
+        if monotonic() - inicio < 2:
+            raise SystemExit(f"{rotulo}: a segunda tentativa não respeitou a espera de 2 s")
+
+        # Tentativas esgotadas viram falha; requeue e purge.
+        nunca = enfileirar(quem_enfileira, fila, arquivo, "nunca", 5, 0, "--attempts", "2")
+        conferir(f"{rotulo}: tentativas esgotadas", rodar(w, "worker", "--queue", fila, "--name", "w1"),
+                 [f"retry {nunca} journal.append attempt=1", f"failed {nunca} journal.append attempt=2"])
+        conferir(f"{rotulo}: status falhado", rodar(quem_enfileira, "status", str(nunca)), ["failed attempts=2/2"])
+        conferir(f"{rotulo}: lista de falhas", rodar(quem_enfileira, "failed", "--queue", fila),
+                 [f"{nunca} journal.append attempts=2/2 falha simulada na tentativa 2"])
+        rodar(quem_enfileira, "requeue", str(atrasado), codigo=1)
+        rodar(quem_enfileira, "status", "999999999", codigo=1)
+        rodar(quem_enfileira, "push", "journal.append", "--payload", "{", codigo=1)
+        conferir(f"{rotulo}: requeue", rodar(quem_enfileira, "requeue", str(nunca)), [f"requeued {nunca}"])
+        conferir(f"{rotulo}: status depois do requeue", rodar(w, "status", str(nunca)), ["pending attempts=0/2"])
+        sem_handler = enfileirar(quem_enfileira, fila, arquivo, "x", 0, 0, job="inexistente")
+        conferir(f"{rotulo}: falhas e job sem handler", rodar(w, "worker", "--queue", fila, "--name", "w1"),
+                 [f"retry {nunca} journal.append attempt=1", f"failed {sem_handler} inexistente attempt=1",
+                  f"failed {nunca} journal.append attempt=2"])
+        conferir(f"{rotulo}: erro do job sem handler", rodar(w, "failed", "--queue", fila)[-1],
+                 f'{sem_handler} inexistente attempts=1/3 queue: job recusado: job "inexistente" sem handler')
+        conferir(f"{rotulo}: purge", rodar(quem_enfileira, "purge_failed", "--queue", fila), ["purged 2"])
+        rodar(w, "status", str(nunca), codigo=1)
+
+        # Reserva vencida: o segundo worker retoma e o primeiro perde o desfecho.
+        lento = enfileirar(quem_enfileira, fila, arquivo, "lento", 0, 6000)
+        primeiro = iniciar(w, "worker", "--queue", fila, "--name", "w1", "--lease", "1", "--max-jobs", "1", "--max-runtime", "15")
+        limite = monotonic() + 10
+        while rodar(quem_enfileira, "status", str(lento)) != ["reserved attempts=1/3"]:
+            if monotonic() > limite:
+                primeiro.kill()
+                raise SystemExit(f"{rotulo}: o primeiro worker não reservou o job lento")
+            sleep(0.2)
+        sleep(1.2)
+        conferir(f"{rotulo}: worker que retoma", rodar(w, "worker", "--queue", fila, "--name", "w2"),
+                 [f"acked {lento} journal.append attempt=2"])
+        conferir(f"{rotulo}: worker vencido", terminar(w, primeiro), [f"lost {lento} journal.append attempt=1"])
+        conferir(f"{rotulo}: status retomado", rodar(quem_enfileira, "status", str(lento)), ["done attempts=2/3"])
+        conferir(f"{rotulo}: diário", diario(arquivo), ["atrasado w1", "lento w1", "lento w2", "segunda w1"])
+
+    def concorrentes(quem_enfileira, workers, rotulo):
+        fila = f"fila-{uuid4().hex[:8]}"
+        arquivo = pasta / f"{fila}.txt"
+        ids = [enfileirar(quem_enfileira, fila, arquivo, f"j{n}", 0, 400) for n in range(12)]
+        processos = [(nome, iniciar(nome, "worker", "--queue", fila, "--name", f"w{n}", "--max-runtime", "8", "--sleep", "100"))
+                     for n, nome in enumerate(workers)]
+        saidas = [terminar(nome, processo) for nome, processo in processos]
+        executados = sorted(int(linha.split()[1]) for saida in saidas for linha in saida if linha.startswith("acked "))
+        conferir(f"{rotulo}: jobs confirmados", executados, sorted(ids))
+        if any(not saida for saida in saidas):
+            raise SystemExit(f"{rotulo}: um worker não recebeu job: {saidas!r}")
+        registros = diario(arquivo)
+        conferir(f"{rotulo}: cada job uma vez", sorted(linha.split()[0] for linha in registros), sorted(f"j{n}" for n in range(12)))
+        contagem = ", ".join(f"{nome} w{n}: {len(saida)}" for n, (nome, saida) in enumerate(zip(workers, saidas)))
+        print(f"{rotulo}: 12 jobs, nenhum repetido ({contagem}).")
+
+    for nome in comandos:
+        cenarios(nome, nome, nome)
+        print(f"{nome}: atraso, retry com espera, falha esgotada, requeue, purge, job sem handler e reserva vencida conferidos.")
+        concorrentes(nome, [nome, nome], f"{nome} com dois workers")
+
+    cenarios("Go", "CakePHP", "Go enfileira, CakePHP executa")
+    cenarios("CakePHP", "Go", "CakePHP enfileira, Go executa")
+    print("Go e CakePHP: jobs enfileirados por uma aplicação foram executados, recolocados e removidos pela outra.")
+    concorrentes("Go", ["Go", "CakePHP"], "Go e CakePHP disputando a mesma fila")
+
+
 def comparar_logs(portas, pastas):
     """Uma requisição de diagnóstico consulta o banco, registra um evento no
     canal audit e falha com 503. As linhas novas de cada arquivo de log devem
@@ -2728,6 +2863,7 @@ parser.add_argument("--servidor-go", help="Executável do CMS Go, que também tr
 parser.add_argument("--mailer", action="store_true", help="Compara o resumo do catálogo entregue a um SMTP de laboratório (sem HTTP)")
 parser.add_argument("--smtp-lab", help="Executável do servidor SMTP de laboratório (examples/cms/cmd/smtplab)")
 parser.add_argument("--locks", action="store_true", help="Compara locks nomeados entre processos de console (sem HTTP)")
+parser.add_argument("--fila", action="store_true", help="Compara a fila de jobs entre consoles e workers concorrentes (sem HTTP)")
 parser.add_argument("--logs", action="store_true", help="Compara request_id, níveis, canais e máscara de credenciais nos arquivos de log")
 parser.add_argument("--log-go-dir", help="Pasta CMS_LOG_DIR do servidor Go")
 parser.add_argument("--log-cake-dir", help="Pasta CMS_LOG_DIR do servidor CakePHP")
@@ -2777,20 +2913,27 @@ if args.manutencao:
     if not args.servidor_go or not args.console_go or not args.console_cake:
         parser.error("--manutencao exige --servidor-go, --console-go e --console-cake")
     comparar_manutencao(args.servidor_go, args.console_go, args.console_cake, args.console_php, args.console_php_arg, args.banco)
-    if not (args.mailer or args.locks or args.bake_app or args.console):
+    if not (args.mailer or args.locks or args.fila or args.bake_app or args.console):
         raise SystemExit(0)
 
 if args.mailer:
     if not args.console_go or not args.console_cake or not args.smtp_lab:
         parser.error("--mailer exige --console-go, --console-cake e --smtp-lab")
     comparar_mailer(args.console_go, args.console_cake, args.console_php, args.console_php_arg, args.smtp_lab)
-    if not (args.locks or args.bake_app or args.console):
+    if not (args.locks or args.fila or args.bake_app or args.console):
         raise SystemExit(0)
 
 if args.locks:
     if not args.console_go or not args.console_cake:
         parser.error("--locks exige --console-go e --console-cake")
     comparar_locks(args.console_go, args.console_cake, args.console_php, args.console_php_arg)
+    if not (args.fila or args.bake_app or args.console):
+        raise SystemExit(0)
+
+if args.fila:
+    if not args.console_go or not args.console_cake:
+        parser.error("--fila exige --console-go e --console-cake")
+    comparar_fila(args.console_go, args.console_cake, args.console_php, args.console_php_arg)
     if not (args.bake_app or args.console):
         raise SystemExit(0)
 

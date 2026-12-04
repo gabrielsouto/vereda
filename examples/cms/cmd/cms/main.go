@@ -65,6 +65,9 @@ func newProgram() (*console.Program, error) {
 	if err := registerMail(app); err != nil {
 		return nil, err
 	}
+	if err := registerQueue(app); err != nil {
+		return nil, err
+	}
 	return app, nil
 }
 
