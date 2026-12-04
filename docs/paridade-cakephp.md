@@ -57,7 +57,7 @@ O CMS demonstra [Timestamp e CounterCache](#timestamp-e-countercache-nas-notas-e
 | Authorization | [Política tipada de autoria](../examples/cms/policy/article.go) para decidir o acesso ao artigo e restringir a consulta antes de executá-la. |
 | Bake | [Gera CRUD e associações](../bake/generate.go), [estrutura de aplicação e comandos de console](#bake-de-aplicações-e-comandos), com `vereda-bake.json` por projeto, templates locais e regeneração que preserva edições. |
 | Chronos | `time` e [`calendar`](../calendar/calendar.go) cobrem fusos, início da semana e recorrência mensal com relógio injetável. O CakePHP da referência fixa `cakephp/chronos` 3.5.2. |
-| Debug Kit | Diagnóstico hoje por testes, logs e coleta do benchmark. Uma inspeção local de requests, consultas, cache e tempos está em aberto. |
+| Debug Kit | [Relatório por requisição com rota, duração, SQL e cache](#diagnóstico-por-requisição). |
 | Elasticsearch | Integração de pesquisa, mapeamento de documentos e atualização de índices estão em aberto. |
 | Migrations | [Runner reutilizável](../migrate/runner.go) com aplicação, status, histórico, rollback e encerramento de versão interrompida. [Construção de esquemas e introspecção](#construção-de-esquemas-e-evolução-de-migrations) comparadas com o plugin nos três bancos. |
 | Phinx | O [pacote `schema`](../schema/schema.go) declara tabelas, colunas, índices e chaves e gera o DDL de cada dialeto, como o `Table` do Phinx usado pelo plugin. O runner também aceita comandos SQL declarados diretamente. |
@@ -1185,3 +1185,19 @@ go -C examples/cms run ./cmd/cms queue worker --max-runtime 120 --retry-delay 30
 `comparar-artigos.py --fila` passou com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9, `vereda_teste_838ae80471f0`) e no MySQL 8.4.13 (`vereda_teste_20a825b6d868`). Cada aplicação passou pelos mesmos cenários. Um job com atraso de 3 s não rodou antes do horário, ficou `pending attempts=0/3` e foi confirmado depois. Um job que falha na primeira tentativa voltou à fila e só foi confirmado na segunda, depois da espera de 2 s. Um job com duas tentativas falhou nas duas, apareceu em `queue failed` com o último erro e voltou com `requeue` e tentativas zeradas. `requeue` de um job concluído e `status` de um job inexistente terminaram com código 1. Um job sem handler falhou na primeira tentativa com o erro de recusa, e `purge_failed` removeu as duas falhas. Com reserva de 1 s, um segundo worker retomou um job de 6 s e o confirmou na tentativa 2, e o primeiro worker terminou com `lost`. Dois workers da mesma aplicação dividiram 12 jobs sem repetir nenhum (6 e 6). Depois, as aplicações trocaram de papel. O Go enfileirou e o CakePHP executou, e o contrário também, com os mesmos estados, erros e saídas. Por fim, um worker Go e um CakePHP disputaram 12 jobs na mesma fila sem repetição (7 e 5 no SQL Server, 6 e 6 no MySQL). A primeira rodada no MySQL terminou em deadlock (erro 1213) com dois workers Go, o que levou à reserva pela chave primária descrita acima.
 
 Os testes Go rodam o contrato no backend em memória e no SQL com SQLite em arquivo, com 8 workers em memória e 4 no SQLite em goroutines. Também cobrem os limites do `Run` e o cancelamento pelo contexto. No CMS, um teste percorre os comandos com atraso, nova tentativa, falha esgotada, erros de uso, requeue, job sem handler e purge. `go test -count=1` e `go vet` passaram no framework, CMS e livraria. [Pacote queue](../queue) · [Contrato](../queue/queuetest/queuetest.go) · [Teste do console](../examples/cms/cmd/cms/queue_test.go)
+
+## Diagnóstico por requisição
+
+Com `VEREDA_HTTP_DIAGNOSTICS=1`, `GET /diagnostics/profile?article=10` mostra a rota, a action, o ID correlacionado com `X-Request-ID`, a duração da ação, a consulta parametrizada e as leituras do cache. Os IDs 10 e 20 são da fixture do CMS. Cada requisição tem seu próprio coletor e usa um cache temporário em memória para reproduzir uma falta seguida de um acerto.
+
+O pacote Go `diagnostics` mede `QueryContext` até a abertura do cursor e registra o SQL entregue ao driver, sem argumentos de bind. `cache.WithTrace` registra as leituras no contexto da operação. No CakePHP 5.4.5, a rota equivalente usa a conexão do ORM e `ArrayEngine`. A inspeção segue a ideia dos painéis de requisições, consultas e tempo do DebugKit. A resposta usa `Cache-Control: private, no-store` e a rota responde 404 com o diagnóstico desligado. [DebugKit](https://book.cakephp.org/debugkit/5/)
+
+```powershell
+python scripts/comparar-artigos.py --perfil-http on --detalhe
+# Reinicie os dois servidores com VEREDA_HTTP_DIAGNOSTICS=0.
+python scripts/comparar-artigos.py --perfil-http off --detalhe
+```
+
+[Coletor SQL](../diagnostics/trace.go) · [Rota do CMS](../examples/cms/routes_profile.go) · [Teste concorrente](../examples/cms/profile_test.go)
+
+`comparar-artigos.py --perfil-http on --detalhe` e `--perfil-http off --detalhe` passaram com CakePHP 5.4.5 no SQL Server 2025 (17.0.5065.9) e no MySQL 8.4.13. Com o recurso habilitado, dois pedidos concorrentes receberam identificadores distintos, uma consulta cada e resultados de cache associados à própria requisição. Com o recurso desabilitado, ambos receberam 404 sem relatório. O teste do CMS repetiu esses casos em SQLite.

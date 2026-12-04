@@ -695,6 +695,36 @@ def comparar_politicas_http(portas):
     print("Go e CakePHP: upload com limites, revogação da sessão e CORS e cotas por escopo conferidos.")
 
 
+def comparar_perfil(portas, enabled):
+    def verificar(port, article):
+        route = "/diagnostics/profile?article=" + article
+        if not enabled:
+            try:
+                response = urlopen(Request(f"http://127.0.0.1:{port}{route}", headers={"Accept": "application/json"}), timeout=15)
+            except HTTPError as exc:
+                response = exc
+            with response:
+                assert response.status == 404 and b'"duration_us"' not in response.read()
+            return
+        body, headers = chamar(port, route)
+        assert body["request_id"] and body["request_id"] == headers["X-Request-ID"], body
+        assert headers["Cache-Control"] == "private, no-store", headers
+        assert body["route"] == "GET /diagnostics/profile" and body["action"] == "Diagnostics.profile", body
+        assert len(body["queries"]) == 1 and "articles.id =" in body["queries"][0]["statement"], body
+        assert body["duration_us"] >= body["queries"][0]["duration_us"] >= 0, body
+        assert body["cache"] == [
+            {"config": "profile", "key": "article-" + article, "hit": hit} for hit in (False, True)
+        ], body
+        return body["request_id"]
+
+    for _, port in portas:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first, second = executor.map(lambda article: verificar(port, article), ("10", "20"))
+        if enabled:
+            assert first != second
+    print(f"Go e CakePHP: diagnóstico {'por requisição' if enabled else 'inacessível'} conferido.")
+
+
 def comparar_diagnosticos(portas, log_paths):
     policy = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
     expected_headers = {
@@ -2873,6 +2903,7 @@ parser.add_argument("--bake-app", action="store_true", help="Compara bake de pro
 parser.add_argument("--rotulo-plugin", default="Catálogo do CMS", help="Rótulo esperado no plugin do catálogo")
 parser.add_argument("--politicas-http", action="store_true", help="Compara upload, revogação de sessão, CORS e cotas")
 parser.add_argument("--diagnosticos-http", action="store_true", help="Compara cabeçalhos, HTTPS e renderização dos erros")
+parser.add_argument("--perfil-http", choices=("on", "off"), help="Compara o diagnóstico de desenvolvimento habilitado ou desabilitado")
 parser.add_argument("--resumo-editorial", action="store_true", help="Compara mensagens, moeda, fuso e calendário do resumo editorial")
 parser.add_argument("--cliente-http", action="store_true", help="Compara clientes HTTP contra o servidor local de teste")
 parser.add_argument("--acesso", action="store_true", help="Compara estratégias de autenticação e escopo por autor")
@@ -3067,6 +3098,8 @@ if args.politicas_http:
     comparar_politicas_http(portas)
 if args.diagnosticos_http:
     comparar_diagnosticos(portas, {"Go": args.diagnosticos_log_go, "CakePHP": args.diagnosticos_log_cake})
+if args.perfil_http:
+    comparar_perfil(portas, args.perfil_http == "on")
 if args.resumo_editorial:
     comparar_resumo_editorial(portas, esperado)
 if args.cliente_http:

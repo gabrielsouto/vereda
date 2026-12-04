@@ -31,6 +31,7 @@ return function (RouteBuilder $routes): void {
                 $secure->applyMiddleware('diagnosticsHttps');
                 $secure->connect('', 'Diagnostics::secure')->setMethods(['GET', 'POST']);
             });
+            $diagnostics->get('/profile', 'Diagnostics::profile');
             $diagnostics->get('/{scenario}', 'Diagnostics::index')->setPass(['scenario']);
         });
     }

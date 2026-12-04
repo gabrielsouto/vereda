@@ -21,6 +21,7 @@ var cmsSecurity = web.SecurityHeaders{
 
 func registerDiagnostics(mux *http.ServeMux, views *view.View, logger *slog.Logger, articles table.ArticlesTable) {
 	router := web.NewRouter(mux).Scope("/diagnostics", "diagnostics:")
+	registerProfile(router, articles)
 	secure := router.With(web.HTTPS{Host: "cms.example.org", HSTS: "max-age=86400"}.Middleware)
 	ok := web.JSON(func(*http.Request) (map[string]string, error) {
 		return map[string]string{"status": "ok"}, nil
