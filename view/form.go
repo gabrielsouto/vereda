@@ -29,6 +29,11 @@ type Form struct {
 
 func formHelper(d FormData) Form { return Form{data: d} }
 
+// Hidden gera um campo oculto com valor fornecido pela aplicação.
+func (f Form) Hidden(field, value string) template.HTML {
+	return template.HTML(`<input type="hidden" name="` + esc(formName(field)) + `" value="` + esc(value) + `">`)
+}
+
 // domID segue a convenção do Cake para ids: user_id vira user-id.
 func domID(field string) string { return strings.ReplaceAll(field, "_", "-") }
 

@@ -3,8 +3,10 @@ package web
 import (
 	"crypto/rand"
 	"crypto/subtle"
+	"io"
 	"mime"
 	"net/http"
+	"net/url"
 
 	"github.com/gabrielsouto/vereda/view"
 )
@@ -57,14 +59,33 @@ func (c CSRF) Middleware(next http.Handler) http.Handler {
 }
 
 func submittedToken(w http.ResponseWriter, r *http.Request) (string, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-	contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if contentType == "multipart/form-data" {
-		if err := r.ParseMultipartForm(maxBody); err != nil {
-			return "", err
-		}
-	} else if err := r.ParseForm(); err != nil {
+	if err := parseProtectedForm(w, r); err != nil {
 		return "", err
 	}
 	return r.PostForm.Get("_csrfToken"), nil
+}
+
+func parseProtectedForm(w http.ResponseWriter, r *http.Request) error {
+	contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	switch {
+	case contentType == "multipart/form-data" && r.MultipartForm == nil:
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		return r.ParseMultipartForm(maxBody)
+	case r.PostForm != nil:
+		return nil
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	if r.Method != http.MethodDelete || contentType != "application/x-www-form-urlencoded" {
+		return r.ParseForm()
+	}
+	// ParseForm só lê corpos URL-encoded nos métodos POST, PUT e PATCH.
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	r.PostForm, err = url.ParseQuery(string(body))
+	if err != nil {
+		return err
+	}
+	return r.ParseForm()
 }

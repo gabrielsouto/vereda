@@ -607,6 +607,29 @@ def comparar_views_padrao(projeto, cake_root, php, php_args):
     print("Go e CakePHP: Ajax, cinco elementos Flash, e-mail HTML/texto e erros HTML 400/500 conferidos.")
 
 
+def comparar_protecao_formulario(projeto, cake_root, php, php_args):
+    """Compara formulários gerados e envios em sessões fictícias isoladas."""
+    import tempfile
+
+    fixtures = Path(__file__).resolve().parents[1] / "reference" / "cake-standard"
+    project = Path(projeto).resolve()
+    with tempfile.TemporaryDirectory(prefix="vereda-form-protection-") as temp:
+        temp = Path(temp)
+        sessions = temp / "sessions"
+        sessions.mkdir()
+        result = subprocess.run([php, *php_args, str(fixtures / "form-protection-fixture.php"), str(sessions)],
+                                cwd=cake_root, check=True, stdout=subprocess.PIPE, timeout=30)
+        report = temp / "form-protection.json"
+        report.write_bytes(result.stdout)
+        overlay = temp / "overlay.json"
+        overlay.write_text(json.dumps({"Replace": {str(project / "form_protection_compare_test.go"):
+                                                   str(fixtures / "form_protection_compare_test.go.txt")}}), encoding="utf-8")
+        env = {**os.environ, "VEREDA_CAKE_FORM_PROTECTION_FIXTURE": str(report)}
+        subprocess.run(["go", "test", "-overlay", str(overlay), "-run", "^TestComparacaoDeProtecaoDeFormulario$", "-count=1", "-v", "."],
+                       cwd=project, env=env, check=True, timeout=120)
+    print("Go e CakePHP: campos gerados, desbloqueio aninhado, valores fixos, ação, sessão e resposta de falha conferidos.")
+
+
 def comparar_instalacao_padrao(portas, producao=False):
     """Verifica a primeira navegação em apps novos do Composer e do Bake."""
     class Stylesheets(HTMLParser):
@@ -3308,6 +3331,7 @@ parser.add_argument("--instalacao-padrao", nargs="?", const="desenvolvimento", c
                     help="Compara duas aplicações novas, nas portas --go e --cake")
 parser.add_argument("--console-padrao", help="Binário vereda para comparar version e benchmark via CLI")
 parser.add_argument("--views-padrao", help="Diretório gerado pelo Bake para comparar Ajax, Flash e e-mail")
+parser.add_argument("--protecao-formulario", help="Diretório gerado pelo Bake para comparar a proteção dos formulários")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
 parser.add_argument("--sessao-padrao", help="Diretório gerado pelo Bake para comparar o store de sessões configurado")
 parser.add_argument("--motor-sessao", choices=("database", "file", "cache"), default="database", help="Motor usado com --sessao-padrao")
@@ -3348,6 +3372,12 @@ if args.views_padrao:
     if not args.console_cake:
         parser.error("--views-padrao exige --console-cake")
     comparar_views_padrao(args.views_padrao, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.protecao_formulario:
+    if not args.console_cake:
+        parser.error("--protecao-formulario exige --console-cake")
+    comparar_protecao_formulario(args.protecao_formulario, args.console_cake, args.console_php, args.console_php_arg)
     raise SystemExit(0)
 
 if args.console_padrao:

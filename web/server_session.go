@@ -190,6 +190,15 @@ func (s ServerSession[T]) Read(r *http.Request) (T, bool, error) {
 	return zero, false, nil
 }
 
+// FormBinding vincula FormProtection a uma sessão de servidor ativa.
+func (s ServerSession[T]) FormBinding(r *http.Request) (string, error) {
+	_, found, err := s.Read(r)
+	if err != nil || !found {
+		return "", err
+	}
+	return s.id(r), nil
+}
+
 // Clear revoga a sessão antes de apagar a referência no navegador.
 func (s ServerSession[T]) Clear(w http.ResponseWriter, r *http.Request) error {
 	if err := s.ValidateCookie(); err != nil {

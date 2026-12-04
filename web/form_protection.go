@@ -4,8 +4,8 @@ import (
 	"crypto/hmac"
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/gabrielsouto/vereda/view"
 )
@@ -17,9 +17,16 @@ type FormProtection struct {
 	Required []string
 	Optional []string
 	Locked   map[string]string
+	// Unlocked permite omitir ou acrescentar um campo dinâmico, inclusive
+	// seus descendentes. Use notação pontuada, como "editor.labels".
+	Unlocked []string
+	// SessionBinding vincula o token a uma sessão ativa quando configurado.
+	SessionBinding func(*http.Request) (string, error)
+	// OnFailure personaliza a resposta quando os campos ou o token divergem.
+	OnFailure http.Handler
 }
 
-// Middleware atua na tela que recebe GET para renderizar e POST para enviar.
+// Middleware atua na tela que renderiza e recebe o formulário na mesma URL.
 func (f FormProtection) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		csrf := view.CSRFToken(r.Context())
@@ -27,13 +34,25 @@ func (f FormProtection) Middleware(next http.Handler) http.Handler {
 			http.Error(w, "Proteção de formulário não inicializada", http.StatusInternalServerError)
 			return
 		}
-		// A assinatura pertence a esta ação e ao cookie do navegador.
-		payload, _ := json.Marshal([]string{"web.FormProtection", r.URL.RequestURI(), csrf})
+		parts := []string{"web.FormProtection", r.URL.RequestURI(), csrf}
+		if f.SessionBinding != nil {
+			binding, err := f.SessionBinding(r)
+			if err != nil {
+				http.Error(w, "Não foi possível consultar a sessão do formulário", http.StatusInternalServerError)
+				return
+			}
+			if binding == "" {
+				f.reject(w, r)
+				return
+			}
+			parts = append(parts, binding)
+		}
+		payload, _ := json.Marshal(parts)
 		token := (Session[string]{Key: f.Key}).signature(string(payload))
-		if r.Method == http.MethodPost {
-			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-			if err := r.ParseForm(); err != nil || !f.matches(r.PostForm, token) {
-				http.Error(w, "Formulário alterado", http.StatusBadRequest)
+		switch r.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+			if err := parseProtectedForm(w, r); err != nil || !f.matches(r, token) {
+				f.reject(w, r)
 				return
 			}
 		}
@@ -41,13 +60,23 @@ func (f FormProtection) Middleware(next http.Handler) http.Handler {
 	})
 }
 
-func (f FormProtection) matches(values url.Values, want string) bool {
+func (f FormProtection) reject(w http.ResponseWriter, r *http.Request) {
+	if f.OnFailure != nil {
+		f.OnFailure.ServeHTTP(w, r)
+		return
+	}
+	http.Error(w, "Formulário alterado", http.StatusBadRequest)
+}
+
+func (f FormProtection) matches(r *http.Request, want string) bool {
+	values := r.PostForm
+	files := r.MultipartForm
 	tokens := values["_formToken"]
 	if len(tokens) != 1 || !hmac.Equal([]byte(tokens[0]), []byte(want)) {
 		return false
 	}
 	for _, name := range f.Required {
-		if len(values[name]) == 0 {
+		if len(values[name]) == 0 && (files == nil || len(files.File[name]) == 0) {
 			return false
 		}
 	}
@@ -60,9 +89,36 @@ func (f FormProtection) matches(values url.Values, want string) bool {
 		if _, locked := f.Locked[name]; locked || name == "_csrfToken" || name == "_formToken" {
 			continue
 		}
-		if !slices.Contains(f.Required, name) && !slices.Contains(f.Optional, name) {
+		if !f.accepts(name) {
 			return false
 		}
 	}
+	if files != nil {
+		for name := range files.File {
+			if _, locked := f.Locked[name]; locked || !f.accepts(name) {
+				return false
+			}
+		}
+	}
 	return true
+}
+
+func (f FormProtection) accepts(name string) bool {
+	if slices.Contains(f.Required, name) || slices.Contains(f.Optional, name) {
+		return true
+	}
+	for _, field := range f.Unlocked {
+		parts := strings.Split(field, ".")
+		root := parts[0]
+		if root == "" {
+			continue
+		}
+		if len(parts) > 1 {
+			root += "[" + strings.Join(parts[1:], "][") + "]"
+		}
+		if name == root || strings.HasPrefix(name, root+"[") {
+			return true
+		}
+	}
+	return false
 }

@@ -1,6 +1,8 @@
 package web
 
 import (
+	"bytes"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,7 +23,7 @@ func TestFormProtectionConfereCamposEAcao(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	protection := FormProtection{Key: key, Required: []string{"title"}, Optional: []string{"summary"}, Locked: map[string]string{"id": "8"}}
+	protection := FormProtection{Key: key, Required: []string{"title"}, Optional: []string{"summary"}, Locked: map[string]string{"id": "8"}, Unlocked: []string{"editor.labels"}}
 	h := (CSRF{Key: key}).Middleware(protection.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			w.WriteHeader(http.StatusNoContent)
@@ -45,6 +47,8 @@ func TestFormProtectionConfereCamposEAcao(t *testing.T) {
 	}{
 		{"válido", "/edit/8", url.Values{"title": {"Novo título"}, "id": {"8"}}, 204},
 		{"opcional", "/edit/8", url.Values{"title": {"Novo título"}, "id": {"8"}, "summary": {"Resumo"}}, 204},
+		{"desbloqueado", "/edit/8", url.Values{"title": {"Novo título"}, "id": {"8"}, "editor[labels][]": {"parte"}}, 204},
+		{"vizinho ao desbloqueado", "/edit/8", url.Values{"title": {"Novo título"}, "id": {"8"}, "editor[labels_extra]": {"parte"}}, 400},
 		{"campo extra", "/edit/8", url.Values{"title": {"Novo título"}, "id": {"8"}, "owner": {"2"}}, 400},
 		{"campo omitido", "/edit/8", url.Values{"id": {"8"}}, 400},
 		{"valor travado", "/edit/8", url.Values{"title": {"Novo título"}, "id": {"9"}}, 400},
@@ -61,6 +65,43 @@ func TestFormProtectionConfereCamposEAcao(t *testing.T) {
 			h.ServeHTTP(recorder, req)
 			if recorder.Code != tc.want {
 				t.Fatalf("HTTP %d, esperava %d", recorder.Code, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name, upload string
+		want         int
+	}{
+		{"arquivo desbloqueado", "editor[labels][]", http.StatusNoContent},
+		{"arquivo desconhecido", "editor[owner]", http.StatusBadRequest},
+		{"arquivo com nome do campo travado", "id", http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var body bytes.Buffer
+			form := multipart.NewWriter(&body)
+			for name, value := range map[string]string{"id": "8", "title": "Novo título", "_formToken": fields[1][2]} {
+				if err := form.WriteField(name, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+			part, err := form.CreateFormFile(tc.upload, "exemplo.txt")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := part.Write([]byte("Dado fictício")); err != nil {
+				t.Fatal(err)
+			}
+			if err := form.Close(); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodPost, "/edit/8", &body)
+			req.Header.Set("Content-Type", form.FormDataContentType())
+			req.Header.Set("X-CSRF-Token", fields[0][2])
+			req.AddCookie(cookies[0])
+			response := httptest.NewRecorder()
+			h.ServeHTTP(response, req)
+			if response.Code != tc.want {
+				t.Fatalf("HTTP %d, esperava %d", response.Code, tc.want)
 			}
 		})
 	}
