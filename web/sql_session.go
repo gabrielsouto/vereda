@@ -103,6 +103,19 @@ func (s *SQLSessionStore[T]) Delete(ctx context.Context, key string) error {
 	return err
 }
 
+func (s *SQLSessionStore[T]) Move(ctx context.Context, from, to string) (bool, error) {
+	statement := "UPDATE sessions SET id = ? WHERE id = ? AND expires > ?"
+	if s.dialect == migrate.SQLServer {
+		statement = "UPDATE sessions SET id = @p1 WHERE id = @p2 AND expires > @p3"
+	}
+	result, err := s.db.ExecContext(ctx, statement, to, from, time.Now().Unix())
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	return count > 0, err
+}
+
 // Purge remove registros vencidos até o instante informado.
 func (s *SQLSessionStore[T]) Purge(ctx context.Context, now time.Time) (int64, error) {
 	statement := "DELETE FROM sessions WHERE expires <= ?"

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gofrs/flock"
 )
 
 // Memory guarda os valores no processo, como o ArrayEngine do CakePHP.
@@ -73,6 +75,22 @@ func (m *Memory) Delete(_ context.Context, key string) error {
 	defer m.mu.Unlock()
 	delete(m.items, key)
 	return nil
+}
+
+// Move transfere uma entrada ativa e conserva seu prazo de expiração.
+func (m *Memory) Move(ctx context.Context, from, to string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	item, ok := m.items[from]
+	if !ok || (!item.expires.IsZero() && !now(m.Now).Before(item.expires)) {
+		return false, nil
+	}
+	delete(m.items, from)
+	m.items[to] = item
+	return true, nil
 }
 
 func (m *Memory) Clear(_ context.Context, prefix string) error {
@@ -137,7 +155,7 @@ func (f File) Get(_ context.Context, key string) ([]byte, bool, error) {
 	return raw[8:], true, nil
 }
 
-func (f File) Set(_ context.Context, key string, value []byte, ttl time.Duration) error {
+func (f File) Set(ctx context.Context, key string, value []byte, ttl time.Duration) (err error) {
 	path, err := f.path(key)
 	if err != nil {
 		return err
@@ -148,6 +166,13 @@ func (f File) Set(_ context.Context, key string, value []byte, ttl time.Duration
 	}
 	if err := os.MkdirAll(f.Dir, dirMode); err != nil {
 		return err
+	}
+	if f.Private {
+		unlock, lockErr := f.lock(ctx)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer func() { err = errors.Join(err, unlock()) }()
 	}
 	header := make([]byte, 8)
 	if e := expiry(f.Now, ttl); !e.IsZero() {
@@ -177,10 +202,20 @@ func (f File) Set(_ context.Context, key string, value []byte, ttl time.Duration
 	return nil
 }
 
-func (f File) Delete(_ context.Context, key string) error {
+func (f File) Delete(ctx context.Context, key string) (err error) {
 	path, err := f.path(key)
 	if err != nil {
 		return err
+	}
+	if f.Private {
+		unlock, lockErr := f.lock(ctx)
+		if errors.Is(lockErr, fs.ErrNotExist) {
+			return nil
+		}
+		if lockErr != nil {
+			return lockErr
+		}
+		defer func() { err = errors.Join(err, unlock()) }()
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -188,7 +223,55 @@ func (f File) Delete(_ context.Context, key string) error {
 	return nil
 }
 
-func (f File) Clear(_ context.Context, prefix string) error {
+// Move renomeia o arquivo na mesma pasta. Se outra instância já o moveu ou
+// revogou a entrada, a origem terá desaparecido e esta operação perde.
+func (f File) Move(ctx context.Context, from, to string) (_ bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	source, err := f.path(from)
+	if err != nil {
+		return false, err
+	}
+	unlock, err := f.lock(ctx)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
+	target, err := f.path(to)
+	if err != nil {
+		return false, err
+	}
+	// Consulte a expiração sem remover o arquivo, que outro processo pode
+	// estar renovando agora. O registro guarda a expiração no próprio arquivo.
+	check := f
+	check.Private = true
+	if _, found, err := check.Get(ctx, from); !found || err != nil {
+		return false, err
+	}
+	if err := renameRetry(source, target); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (f File) Clear(ctx context.Context, prefix string) (err error) {
+	if f.Private {
+		unlock, lockErr := f.lock(ctx)
+		if errors.Is(lockErr, fs.ErrNotExist) {
+			return nil
+		}
+		if lockErr != nil {
+			return lockErr
+		}
+		defer func() { err = errors.Join(err, unlock()) }()
+	}
 	entries, err := os.ReadDir(f.Dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -204,6 +287,25 @@ func (f File) Clear(_ context.Context, prefix string) error {
 		}
 	}
 	return nil
+}
+
+func (f File) lock(ctx context.Context) (func() error, error) {
+	if f.Dir == "" {
+		return nil, errors.New("cache: File sem pasta")
+	}
+	lock := flock.New(filepath.Join(f.Dir, ".vereda-cache.lock"), flock.SetPermissions(0o600))
+	ok, err := lock.TryLockContext(ctx, 5*time.Millisecond)
+	if err != nil || !ok {
+		_ = lock.Close()
+		if err == nil {
+			err = ctx.Err()
+			if err == nil {
+				err = errors.New("cache: bloqueio de arquivo indisponível")
+			}
+		}
+		return nil, err
+	}
+	return lock.Close, nil
 }
 
 var fileKey = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)

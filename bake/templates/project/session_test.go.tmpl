@@ -20,6 +20,11 @@ func TestConfiguracaoDaSessao(t *testing.T) {
 	t.Setenv("APP_SESSION_NAME", "sessao_teste")
 	t.Setenv("APP_SESSION_MINUTES", "15")
 	t.Setenv("APP_SESSION_SECURE", "true")
+	t.Setenv("APP_SESSION_PATH", "/cms")
+	t.Setenv("APP_SESSION_DOMAIN", "example.test")
+	t.Setenv("APP_SESSION_SAME_SITE", "strict")
+	t.Setenv("APP_SESSION_COOKIE_SECONDS", "120")
+	t.Setenv("APP_SESSION_HTTP_ONLY", "false")
 	cfg, err := loadConfig(fstest.MapFS{
 		"app.json": {Data: []byte(`{"session":{"engine":"database","name":"projeto"}}`)},
 		"app_local.json": {Data: []byte(`{"session":{"minutes":90}}`)},
@@ -33,6 +38,10 @@ func TestConfiguracaoDaSessao(t *testing.T) {
 	}
 	if _, ok := s.Store.(*web.MemorySessionStore[SessionData]); !ok {
 		t.Fatalf("store: %T", s.Store)
+	}
+	if s.Cookie.Path != "/cms" || s.Cookie.Domain != "example.test" || s.Cookie.SameSite != http.SameSiteStrictMode ||
+		s.Cookie.Lifetime != 2*time.Minute || s.Cookie.HTTPOnly == nil || *s.Cookie.HTTPOnly {
+		t.Fatalf("cookie da configuração efetiva: %+v", s.Cookie)
 	}
 	cfg.Session.Name = "nome inválido"
 	if _, _, err := openSession(t.Context(), cfg); err == nil {

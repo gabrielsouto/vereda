@@ -41,12 +41,12 @@ func TestSessaoEmCacheCompartilhado(t *testing.T) {
 	}
 	assertRead(second, 7, true)
 	assertRead(other, 0, false)
-	entries, err := os.ReadDir(file.Dir)
-	if err != nil || len(entries) != 1 || strings.Contains(entries[0].Name(), "identificador") {
+	entries, err := filepath.Glob(filepath.Join(file.Dir, "*.cache"))
+	if err != nil || len(entries) != 1 || strings.Contains(filepath.Base(entries[0]), "identificador") {
 		t.Fatalf("arquivos de sessão: %v, %v", entries, err)
 	}
 	if runtime.GOOS != "windows" {
-		info, err := entries[0].Info()
+		info, err := os.Stat(entries[0])
 		if err != nil || info.Mode().Perm()&0o077 != 0 {
 			t.Fatalf("arquivo de sessão deveria ser privado: %v, %v", info, err)
 		}

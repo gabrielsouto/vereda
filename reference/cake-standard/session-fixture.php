@@ -20,7 +20,16 @@ function compareFileSession(string $directory): array
         'session.save_path' => $directory,
         'session.use_cookies' => 0,
         'session.gc_probability' => 0,
+        'session.cookie_path' => '/cms',
+        'session.cookie_domain' => 'example.test',
+        'session.cookie_secure' => 1,
+        'session.cookie_httponly' => 1,
+        'session.cookie_samesite' => 'Strict',
+        'session.cookie_lifetime' => 120,
     ]];
+    if (ini_get('session.cookie_partitioned') !== false) {
+        $config['ini']['session.cookie_partitioned'] = 1;
+    }
     $open = static function (?string $id = null) use ($config): FixtureFileSession {
         $session = FixtureFileSession::create($config);
         $session->id($id ?? '');
@@ -37,9 +46,19 @@ function compareFileSession(string $directory): array
     $report['updated'] = $second->close();
     $first = $open($id);
     $report['read_after_update'] = $first->read('user_id');
+    $report['cookie'] = session_get_cookie_params();
+    $first->renew();
+    $newId = $first->id();
+    $report['renewed'] = $newId !== $id;
+    $first->close();
+    $second = $open($id);
+    $report['old_after_renew'] = $second->read('user_id') === null;
+    $second->close();
+    $first = $open($newId);
+    $report['read_after_renew'] = $first->read('user_id');
     $first->destroy();
     $report['deleted'] = true;
-    $second = $open($id);
+    $second = $open($newId);
     $report['missing'] = $second->read('user_id') === null;
     $second->write('user_id', 7);
     $second->write('Config.time', time() - 120);

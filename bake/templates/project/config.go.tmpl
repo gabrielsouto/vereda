@@ -27,6 +27,12 @@ type SessionConfig struct {
 	Secure *bool `json:"secure"`
 	Directory string `json:"directory"`
 	Cache string `json:"cache"`
+	Path string `json:"path"`
+	Domain string `json:"domain"`
+	SameSite string `json:"same_site"`
+	CookieSeconds int64 `json:"cookie_seconds"`
+	HTTPOnly *bool `json:"http_only"`
+	Partitioned bool `json:"partitioned"`
 }
 
 type CacheConfig struct {
@@ -67,6 +73,8 @@ func loadConfig(files fs.FS) (Config, error) {
 			for key, target := range map[string]*string{
 				"APP_SESSION_ENGINE": &c.Session.Engine, "APP_SESSION_NAME": &c.Session.Name,
 				"APP_SESSION_DIR": &c.Session.Directory, "APP_SESSION_CACHE": &c.Session.Cache,
+				"APP_SESSION_PATH": &c.Session.Path, "APP_SESSION_DOMAIN": &c.Session.Domain,
+				"APP_SESSION_SAME_SITE": &c.Session.SameSite,
 				"APP_DB_DRIVER": &c.Database.Driver, "APP_DB_DSN": &c.Database.DSN,
 			} {
 				if value, ok := lookup(key); ok {
@@ -86,6 +94,27 @@ func loadConfig(files fs.FS) (Config, error) {
 					return fmt.Errorf("APP_SESSION_SECURE deve ser booleano")
 				}
 				c.Session.Secure = &secure
+			}
+			if raw, ok := lookup("APP_SESSION_HTTP_ONLY"); ok {
+				value, err := strconv.ParseBool(raw)
+				if err != nil {
+					return fmt.Errorf("APP_SESSION_HTTP_ONLY deve ser booleano")
+				}
+				c.Session.HTTPOnly = &value
+			}
+			if raw, ok := lookup("APP_SESSION_PARTITIONED"); ok {
+				value, err := strconv.ParseBool(raw)
+				if err != nil {
+					return fmt.Errorf("APP_SESSION_PARTITIONED deve ser booleano")
+				}
+				c.Session.Partitioned = value
+			}
+			if raw, ok := lookup("APP_SESSION_COOKIE_SECONDS"); ok {
+				value, err := strconv.ParseInt(raw, 10, 64)
+				if err != nil {
+					return fmt.Errorf("APP_SESSION_COOKIE_SECONDS deve ser um inteiro")
+				}
+				c.Session.CookieSeconds = value
 			}
 			return nil
 		}},

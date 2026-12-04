@@ -1,7 +1,16 @@
 {
   "greeting": "Olá",
   "debug": true,
-  "session": {"engine": "memory", "name": "vereda_session", "minutes": 480, "directory": "var/sessions"},
+  "session": {
+    "engine": "memory",
+    "name": "vereda_session",
+    "minutes": 480,
+    "directory": "var/sessions",
+    "path": "/",
+    "http_only": true,
+    "same_site": "lax",
+    "cookie_seconds": 0
+  },
   "caches": {"sessions": {"engine": "file", "directory": "var/cache/sessions"}},
   "database": {"driver": "sqlite", "dsn": ""}
 }

@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gabrielsouto/vereda/cache"
@@ -39,9 +40,6 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 func openSession(ctx context.Context, cfg Config) (web.ServerSession[SessionData], func() error, error) {
 	settings := cfg.Session
 	var session web.ServerSession[SessionData]
-	if err := (&http.Cookie{Name: settings.Name}).Valid(); err != nil {
-		return session, nil, fmt.Errorf("nome de cookie da sessão inválido: %w", err)
-	}
 	if settings.Minutes < 1 || int64(settings.Minutes) > math.MaxInt64/int64(time.Minute) {
 		return session, nil, fmt.Errorf("a duração da sessão deve ser positiva e representável em minutos")
 	}
@@ -50,6 +48,14 @@ func openSession(ctx context.Context, cfg Config) (web.ServerSession[SessionData
 	session.Secure = !cfg.Debug
 	if settings.Secure != nil {
 		session.Secure = *settings.Secure
+	}
+	cookie, err := sessionCookieOptions(settings)
+	if err != nil {
+		return session, nil, err
+	}
+	session.Cookie = cookie
+	if err := session.ValidateCookie(); err != nil {
+		return session, nil, err
 	}
 	switch settings.Engine {
 	case "memory":
@@ -72,6 +78,29 @@ func openSession(ctx context.Context, cfg Config) (web.ServerSession[SessionData
 	default:
 		return session, nil, fmt.Errorf("motor de sessão desconhecido %q", settings.Engine)
 	}
+}
+
+func sessionCookieOptions(cfg SessionConfig) (web.SessionCookieOptions, error) {
+	if cfg.CookieSeconds < 0 || cfg.CookieSeconds > math.MaxInt64/int64(time.Second) {
+		return web.SessionCookieOptions{}, fmt.Errorf("duração do cookie fora do intervalo suportado")
+	}
+	options := web.SessionCookieOptions{
+		Path: cfg.Path, Domain: cfg.Domain, HTTPOnly: cfg.HTTPOnly, Lifetime: time.Duration(cfg.CookieSeconds) * time.Second,
+		Partitioned: cfg.Partitioned,
+	}
+	switch strings.ToLower(cfg.SameSite) {
+	case "", "lax":
+		options.SameSite = http.SameSiteLaxMode
+	case "default":
+		options.SameSite = http.SameSiteDefaultMode
+	case "strict":
+		options.SameSite = http.SameSiteStrictMode
+	case "none":
+		options.SameSite = http.SameSiteNoneMode
+	default:
+		return options, fmt.Errorf("SameSite desconhecido %q", cfg.SameSite)
+	}
+	return options, nil
 }
 
 func sessionCache(cfg Config) (cache.Store, string, error) {

@@ -65,6 +65,39 @@ func (s *MemorySessionStore[T]) Delete(_ context.Context, key string) error {
 	return nil
 }
 
+func (s *MemorySessionStore[T]) Move(ctx context.Context, from, to string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, found := s.records[from]
+	if !found || !time.Now().Before(record.expires) {
+		return false, nil
+	}
+	delete(s.records, from)
+	s.records[to] = record
+	return true, nil
+}
+
+// SessionMover é o contrato opcional para a renovação. Move transfere uma
+// sessão ativa ao novo identificador em uma operação indivisível, preservando
+// o valor e seu vencimento. O destino é um identificador novo da aplicação.
+type SessionMover interface {
+	Move(ctx context.Context, from, to string) (bool, error)
+}
+
+// SessionCookieOptions controla o cookie que transporta o ID da sessão.
+// O padrão usa caminho /, HttpOnly, SameSite=Lax e vida da janela do navegador.
+type SessionCookieOptions struct {
+	Path        string
+	Domain      string
+	HTTPOnly    *bool
+	SameSite    http.SameSite
+	Lifetime    time.Duration
+	Partitioned bool
+}
+
 // ServerSession envia só um identificador aleatório no cookie. MaxAge é uma
 // validade absoluta a partir do login e assume oito horas quando omitida.
 type ServerSession[T any] struct {
@@ -72,12 +105,13 @@ type ServerSession[T any] struct {
 	Store  SessionStore[T]
 	MaxAge time.Duration
 	Secure bool
+	Cookie SessionCookieOptions
 }
 
 type sessionContextKey[T any] struct{}
 
 // Middleware disponibiliza o serviço à aplicação sem abrir uma sessão
-// até que uma action chame Read, Write ou Clear.
+// até que uma action chame Read, Write, Renew ou Clear.
 func (s ServerSession[T]) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), sessionContextKey[T]{}, s)
@@ -92,8 +126,11 @@ func RequestSession[T any](r *http.Request) (ServerSession[T], bool) {
 }
 
 func (s ServerSession[T]) Write(w http.ResponseWriter, r *http.Request, value T) error {
-	if s.Name == "" || s.Store == nil || s.MaxAge < 0 {
+	if s.Store == nil {
 		return errors.New("web: configuração de sessão no servidor inválida")
+	}
+	if err := s.ValidateCookie(); err != nil {
+		return err
 	}
 	maxAge := s.MaxAge
 	if maxAge == 0 {
@@ -103,9 +140,6 @@ func (s ServerSession[T]) Write(w http.ResponseWriter, r *http.Request, value T)
 	next := rand.Text()
 	cookie := s.cookie()
 	cookie.Value = next
-	if err := cookie.Valid(); err != nil {
-		return err
-	}
 	if err := s.Store.Put(ctx, next, value, time.Now().Add(maxAge)); err != nil {
 		return err
 	}
@@ -118,6 +152,31 @@ func (s ServerSession[T]) Write(w http.ResponseWriter, r *http.Request, value T)
 	return nil
 }
 
+// Renew troca apenas o identificador de uma sessão ativa. O valor e o prazo
+// de expiração no servidor são preservados. Sem sessão, retorna false.
+func (s ServerSession[T]) Renew(w http.ResponseWriter, r *http.Request) (bool, error) {
+	old := s.id(r)
+	if old == "" {
+		return false, nil
+	}
+	if err := s.ValidateCookie(); err != nil {
+		return false, err
+	}
+	store, ok := s.Store.(SessionMover)
+	if !ok {
+		return false, errors.New("web: armazenamento de sessão sem renovação")
+	}
+	next := rand.Text()
+	done, err := store.Move(r.Context(), old, next)
+	if err != nil || !done {
+		return false, err
+	}
+	cookie := s.cookie()
+	cookie.Value = next
+	http.SetCookie(w, cookie)
+	return true, nil
+}
+
 func (s ServerSession[T]) Read(r *http.Request) (T, bool, error) {
 	if key := s.id(r); key != "" && s.Store != nil {
 		return s.Store.Get(r.Context(), key)
@@ -128,6 +187,9 @@ func (s ServerSession[T]) Read(r *http.Request) (T, bool, error) {
 
 // Clear revoga a sessão antes de apagar a referência no navegador.
 func (s ServerSession[T]) Clear(w http.ResponseWriter, r *http.Request) error {
+	if err := s.ValidateCookie(); err != nil {
+		return err
+	}
 	if key := s.id(r); key != "" && s.Store != nil {
 		if err := s.Store.Delete(r.Context(), key); err != nil {
 			return err
@@ -135,12 +197,44 @@ func (s ServerSession[T]) Clear(w http.ResponseWriter, r *http.Request) error {
 	}
 	cookie := s.cookie()
 	cookie.MaxAge = -1
+	cookie.Expires = time.Unix(0, 0).UTC()
 	http.SetCookie(w, cookie)
 	return nil
 }
 
+// ValidateCookie verifica as opções sem acessar o armazenamento.
+func (s ServerSession[T]) ValidateCookie() error {
+	o := s.Cookie
+	if s.MaxAge < 0 || o.Lifetime < 0 || o.Lifetime%time.Second != 0 ||
+		int64(int(o.Lifetime/time.Second)) != int64(o.Lifetime/time.Second) ||
+		(o.Path != "" && o.Path[0] != '/') || o.SameSite < 0 || o.SameSite > http.SameSiteNoneMode {
+		return errors.New("web: opções de cookie da sessão inválidas")
+	}
+	if o.SameSite == http.SameSiteNoneMode && !s.Secure {
+		return errors.New("web: cookie de sessão SameSite=None exige Secure")
+	}
+	return s.cookie().Valid()
+}
+
 func (s ServerSession[T]) cookie() *http.Cookie {
-	return (Session[T]{Name: s.Name, Secure: s.Secure}).cookie()
+	c := (Session[T]{Name: s.Name, Secure: s.Secure}).cookie()
+	o := s.Cookie
+	if o.Path != "" {
+		c.Path = o.Path
+	}
+	c.Domain = o.Domain
+	c.Partitioned = o.Partitioned
+	if o.HTTPOnly != nil {
+		c.HttpOnly = *o.HTTPOnly
+	}
+	if o.SameSite != 0 {
+		c.SameSite = o.SameSite
+	}
+	if o.Lifetime > 0 {
+		c.MaxAge = int(o.Lifetime / time.Second)
+		c.Expires = time.Now().Add(o.Lifetime)
+	}
+	return c
 }
 
 func (s ServerSession[T]) id(r *http.Request) string {

@@ -71,3 +71,12 @@ func (s *CacheSessionStore[T]) Delete(ctx context.Context, id string) error {
 	}
 	return s.store.Delete(ctx, s.key(id))
 }
+
+// Move delega a troca de identificador ao backend, sem regravar o prazo.
+func (s *CacheSessionStore[T]) Move(ctx context.Context, from, to string) (bool, error) {
+	backend, ok := s.store.(SessionMover)
+	if !ok {
+		return false, errors.New("web: cache de sessões sem renovação")
+	}
+	return backend.Move(ctx, s.key(from), s.key(to))
+}

@@ -46,8 +46,19 @@ ou superior. `APP_SESSION_ENGINE`, `APP_SESSION_NAME`, `APP_SESSION_MINUTES`,
 `APP_SESSION_SECURE`, `APP_DB_DRIVER` e `APP_DB_DSN` substituem os valores do
 arquivo. O cookie leva só o identificador e usa `Secure` por padrão em produção.
 Na action, obtenha o serviço com `web.RequestSession[SessionData](r)` e use
-`Read`, `Write` ou `Clear`. O conteúdo é a struct em `session.go`. A leitura
+`Read`, `Write`, `Renew` ou `Clear`. O conteúdo é a struct em `session.go`. A leitura
 ignora registros vencidos e `SQLSessionStore.Purge` permite limpar esses registros.
+
+`Renew` troca o identificador de uma sessão ativa sem mudar o conteúdo nem o
+prazo no servidor. `Write` cria uma sessão com novo prazo. Para configurar
+o cookie, use `path`, `domain`, `http_only`, `same_site`, `partitioned` e `cookie_seconds` em
+`session`. `cookie_seconds: 0` mantém o cookie até o fechamento do navegador.
+`same_site` aceita `default`, `lax`, `strict` e `none`. O modo `none` exige
+`secure: true`. Cookies particionados também exigem `secure: true`. As variáveis
+`APP_SESSION_PATH`, `APP_SESSION_DOMAIN`, `APP_SESSION_HTTP_ONLY`,
+`APP_SESSION_SAME_SITE`, `APP_SESSION_PARTITIONED` e `APP_SESSION_COOKIE_SECONDS`
+sobrescrevem esses valores. Um armazenamento próprio pode oferecer renovação
+implementando `web.SessionMover`.
 
 Para sessões em arquivo, use `"session": {"engine": "file", "directory": "var/sessions"}`.
 Para sessões em cache, selecione um perfil pelo nome.

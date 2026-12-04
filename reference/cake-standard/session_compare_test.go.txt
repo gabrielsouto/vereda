@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"testing"
@@ -64,11 +66,42 @@ func TestComparacaoDeSessaoComCakePHP(t *testing.T) {
 	write(second, "alpha", "updated", 9, now.Add(time.Minute))
 	value, _ = read(first, "alpha")
 	report["read_after_update"] = float64(value.UserID)
-	if err := first.Store.Delete(ctx, "alpha"); err != nil {
+	req := httptest.NewRequest(http.MethodPost, "https://example.test/cms", nil)
+	req.AddCookie(&http.Cookie{Name: first.Name, Value: "alpha"})
+	res := httptest.NewRecorder()
+	renewed, err := second.Renew(res, req)
+	if err != nil || !renewed {
+		t.Fatalf("renovação: %t, %v", renewed, err)
+	}
+	cookies := res.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Value == "alpha" || cookies[0].Value == "" {
+		t.Fatalf("cookie renovado: %v", cookies)
+	}
+	cookie := cookies[0]
+	_, oldFound := read(first, "alpha")
+	value, newFound := read(first, cookie.Value)
+	if oldFound || !newFound || value.UserID != 9 {
+		t.Fatalf("renovação preservou sessão antiga ou perdeu dados: %t, %t, %+v", oldFound, newFound, value)
+	}
+	if _, found := expected["cookie"]; found {
+		sameSite := ""
+		if cookie.SameSite == http.SameSiteStrictMode {
+			sameSite = "Strict"
+		}
+		report["cookie"] = map[string]any{"lifetime": float64(cookie.MaxAge), "path": cookie.Path, "domain": cookie.Domain,
+			"secure": cookie.Secure, "httponly": cookie.HttpOnly, "samesite": sameSite}
+		if _, exists := expected["cookie"].(map[string]any)["partitioned"]; exists {
+			report["cookie"].(map[string]any)["partitioned"] = cookie.Partitioned
+		}
+		report["renewed"] = renewed
+		report["old_after_renew"] = !oldFound
+		report["read_after_renew"] = float64(value.UserID)
+	}
+	if err := first.Store.Delete(ctx, cookie.Value); err != nil {
 		t.Fatal(err)
 	}
 	report["deleted"] = true
-	_, ok := read(second, "alpha")
+	_, ok := read(second, cookie.Value)
 	report["missing"] = !ok
 	write(first, "expired", "created_expired", 7, now.Add(-time.Minute))
 	if _, ok := read(second, "expired"); ok {

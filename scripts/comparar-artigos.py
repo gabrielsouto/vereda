@@ -3018,9 +3018,16 @@ def comparar_sessao_padrao(projeto, cake_root, php, php_args, banco, base_teste,
                            cwd=project, env=env, check=True, timeout=120)
 
         if motor != "database":
+            extra = {}
+            if motor == "file":
+                partitioned = json.loads(php_run.stdout)["cookie"].get("partitioned", False)
+                extra = {"APP_SESSION_PATH": "/cms", "APP_SESSION_DOMAIN": "example.test", "APP_SESSION_SAME_SITE": "strict",
+                         "APP_SESSION_COOKIE_SECONDS": "120", "APP_SESSION_SECURE": "true", "APP_SESSION_HTTP_ONLY": "true",
+                         "APP_SESSION_PARTITIONED": str(partitioned).lower()}
             run_go(APP_SESSION_DIR=str(temp / "go"), APP_SESSION_CACHE="fixture",
-                   VEREDA_SESSION_COMPARE_CACHE_DIR=str(temp / "go-cache") if motor == "cache" else "")
-            print(f"Sessão no Go e CakePHP ({motor}): gravação, leitura compartilhada, atualização, revogação e expiração conferidas.")
+                   VEREDA_SESSION_COMPARE_CACHE_DIR=str(temp / "go-cache") if motor == "cache" else "", **extra)
+            extra_info = ", atributos do cookie e rotação de ID" if motor == "file" else ""
+            print(f"Sessão no Go e CakePHP ({motor}): gravação, leitura, atualização, revogação e expiração{extra_info} conferidas.")
             return
 
         driver = banco if base_teste else "sqlite"
