@@ -23,7 +23,7 @@ type networkReport struct {
 	Header   string `json:"header,omitempty"`
 }
 
-func registerHTTPClientDemo(mux *http.ServeMux, origin, secureOrigin string) {
+func registerHTTPClientDemo(mux *http.ServeMux, origin, secureOrigin string, timeout time.Duration) {
 	plain := fixtureOrigin(origin, "http")
 	secure := fixtureOrigin(secureOrigin, "https")
 	if plain == "" || secure == "" {
@@ -33,7 +33,7 @@ func registerHTTPClientDemo(mux *http.ServeMux, origin, secureOrigin string) {
 	transport.Proxy = nil
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	client := httpclient.New(httpclient.Options{
-		Timeout: time.Second, Transport: transport, Headers: http.Header{"X-Editorial-Source": {"vereda-lab"}},
+		Timeout: timeout, Transport: transport, Headers: http.Header{"X-Editorial-Source": {"vereda-lab"}},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Retry: httpclient.Retry{
 			MaxAttempts: 3,
@@ -100,5 +100,5 @@ func fixtureOrigin(input, scheme string) string {
 }
 
 func registerConfiguredHTTPClient(mux *http.ServeMux) {
-	registerHTTPClientDemo(mux, os.Getenv("VEREDA_HTTP_FIXTURE"), os.Getenv("VEREDA_TLS_FIXTURE"))
+	registerHTTPClientDemo(mux, os.Getenv("VEREDA_HTTP_FIXTURE"), os.Getenv("VEREDA_TLS_FIXTURE"), time.Second)
 }

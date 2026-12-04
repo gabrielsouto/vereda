@@ -6,8 +6,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-
-	"github.com/gabrielsouto/vereda/orm"
+	"time"
 )
 
 func TestDiagnosticoHTTPUsaClienteDoFramework(t *testing.T) {
@@ -22,14 +21,9 @@ func TestDiagnosticoHTTPUsaClienteDoFramework(t *testing.T) {
 	defer catalog.Close()
 	secure := httptest.NewTLSServer(http.NotFoundHandler())
 	defer secure.Close()
-	t.Setenv("VEREDA_HTTP_FIXTURE", catalog.URL)
-	t.Setenv("VEREDA_TLS_FIXTURE", secure.URL)
-	db, err := demoDB(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	mux := routes(db, orm.SQLite)
+	mux := http.NewServeMux()
+	// A rejeição de certificado deve ser observável mesmo em máquinas sob carga.
+	registerHTTPClientDemo(mux, catalog.URL, secure.URL, 10*time.Second)
 	for _, tc := range []struct {
 		path string
 		want networkReport

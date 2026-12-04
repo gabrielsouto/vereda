@@ -10,6 +10,8 @@ O [inventário de paridade](docs/paridade-cakephp.md) acompanha os componentes d
 
 Para importar o ORM de outro projeto Go, rode `go get github.com/gabrielsouto/vereda/orm@latest`. Os módulos dos exemplos usam `replace` para apontar para o framework do mesmo clone. [Notas da v0.2.0](release-notes/v0.2.0.md)
 
+`python scripts/validar-modulo.py` valida o commit atual em um consumidor Go externo, instala a CLI e testa uma aplicação gerada pelo Bake. [Verificação de compatibilidade](docs/paridade-cakephp.md#compatibilidade-em-módulo-go-independente)
+
 ## Rodar a primeira rota
 
 Com Go 1.26 ou superior, execute na raiz do projeto. O CMS é um segundo módulo que importa o framework pelo `replace` no seu `go.mod`.
