@@ -5,6 +5,7 @@ package main
 import (
 	"embed"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -31,7 +32,7 @@ func loadViews() (*view.View, error) {
 }
 
 // routes liga os caminhos às actions, como o config/routes.php do Cake.
-func routes(cfg Config) (http.Handler, error) {
+func routes(cfg Config, logger *slog.Logger) (http.Handler, error) {
 	views, err := loadViews()
 	if err != nil {
 		return nil, err
@@ -73,5 +74,5 @@ func routes(cfg Config) (http.Handler, error) {
 		}
 		notFound(w, r)
 	})
-	return (web.ErrorHandler{Views: views}).Middleware(mux), nil
+	return (web.ErrorHandler{Views: views, Logger: logger}).Middleware(mux), nil
 }

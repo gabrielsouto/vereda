@@ -26,7 +26,7 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 | ID | Estado | Trabalho e critério de aceite |
 | --- | --- | --- |
 | IP-01 | Em andamento | Completar a jornada da instalação limpa. Comparar o projeto gerado pelo `bake project` com o esqueleto quanto a entrada web/CLI, startup, página inicial, estáticos, páginas e erros 400/500, layouts padrão/Ajax/e-mail, variantes de Flash, testes iniciais e schemas de sessão e tradução. Demonstrar tudo após instalar o Vereda por versão num diretório vazio, sem acesso a este checkout. [Primeira navegação](#ip-01-e-ip-02--aplicação-gerada). |
-| IP-02 | Em andamento | Completar bootstrap e configuração de aplicação. Cobrir prioridades de configuração padrão/local/ambiente, `.env`, configuração de logs, cache, e-mail, bancos, sessão, locale e debug; verificar configuração ausente ou inválida e isolamento entre desenvolvimento e produção. [Comportamento do modo debug](#ip-01-e-ip-02--aplicação-gerada). |
+| IP-02 | Em andamento | Completar bootstrap e configuração de aplicação. Cobrir prioridades de configuração padrão/local/ambiente, `.env`, configuração de logs, cache, e-mail, bancos, sessão, locale e debug; verificar configuração ausente ou inválida e isolamento entre desenvolvimento e produção. [Modo debug](#ip-01-e-ip-02--aplicação-gerada) · [Configuração de logs](#ip-02--configuração-de-logs). |
 | IP-03 | Em andamento | Completar ferramentas do console do núcleo. Cobrir `server`, `version`, `benchmark` e recomputação de contadores (`counter_cache`). Manter comportamento equivalente de ajuda, argumentos, autocompletar, código de saída e falha. Para o servidor, testar execução e encerramento com o runner de desenvolvimento e as possibilidades de serviço oferecidas pelo comando da referência. [Aceites executados](#ip-03--console-da-instalação). |
 | IP-04 | Em andamento | Completar `routes generate` e `i18n init`; fechar a comparação de `routes`, `routes check`, `cache list/clear/clear_all/clear_group`, `schema_cache build/clear` e `i18n extract`, incluindo opções, falhas, saída e seleção de configuração. [Aceites já executados](#ip-04--comandos-de-manutenção). |
 | IP-05 | Implementar | Completar instalação, descoberta, registro e ciclo de plugins no Go. Cobrir `plugin list/loaded/load/unload`, disponibilidade por ambiente/CLI, dependências, hooks, escopo de rotas e persistência da configuração. Testar plugins locais e vindos de outro módulo. |
@@ -131,6 +131,12 @@ python scripts/comparar-artigos.py --views-padrao $projeto --console-cake $dev
 python scripts/comparar-artigos.py --schemas-padrao $projeto --console-cake $dev
 python scripts/validar-modulo.py --revision <commit> --console-cake $dev
 ```
+
+### IP-02 · Configuração de logs
+
+O Bake prepara `debug`, `error` e `queries` em `logs/`. Os perfis locais preservam os campos da camada anterior que não forem redefinidos. `APP_LOG_DIR` e `APP_LOG_REQUESTS` seguem a precedência `.env` e processo. Os testes do app gerado conferiram configuração inválida, destinos distintos em desenvolvimento e produção, perfil desativado, correlação entre a linha HTTP e o erro, e máscara de credenciais na query string. Os recursos de log fecham no fim do servidor.
+
+`python scripts/comparar-artigos.py --configuracao-logs $projeto --console-cake $dev` conferiu a distribuição dos oito níveis, dos escopos padrão e de um perfil que recebe todos os escopos. A referência usa a configuração de `FileLog` do CakePHP 5.4.5 com os nomes HTTP, e os dois lados executam uma consulta SQLite em memória com logging habilitado explicitamente no comparador. O registro de SQL no Go é opt-in via `orm.LogQueries`. Rotação, retenção e destinos adicionais seguem no IP-30.
 
 ### IP-02 e IP-11 · Motores de sessão
 

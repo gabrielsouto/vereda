@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"net/http"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gabrielsouto/vereda/cache"
+	"github.com/gabrielsouto/vereda/logging"
 	"github.com/gabrielsouto/vereda/migrate"
 	"github.com/gabrielsouto/vereda/web"
 	_ "github.com/go-sql-driver/mysql"
@@ -40,25 +40,37 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	if seconds < 0 || seconds > math.MaxInt64/int64(time.Second) {
 		return nil, nil, fmt.Errorf("intervalo de limpeza de sessões fora do intervalo suportado")
 	}
-	app, err := routes(cfg)
+	logger, closeLogs, err := openLogs(cfg)
 	if err != nil {
 		return nil, nil, err
+	}
+	app, err := routes(cfg, logger)
+	if err != nil {
+		return nil, nil, errors.Join(err, closeLogs())
 	}
 	session, closeStore, err := openSession(ctx, cfg)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, errors.Join(err, closeLogs())
 	}
+	stop := func() {}
 	if purger, ok := session.Store.(web.SessionPurger); ok && seconds > 0 {
-		stop := startSessionCleanup(ctx, purger, time.Duration(seconds)*time.Second)
-		return session.Middleware(app), func() error {
-			stop()
-			if closeStore != nil {
-				return closeStore()
-			}
-			return nil
-		}, nil
+		stop = startSessionCleanup(logging.WithLogger(ctx, logger), purger, time.Duration(seconds)*time.Second)
 	}
-	return session.Middleware(app), closeStore, nil
+	app = session.Middleware(app)
+	if cfg.LogRequests {
+		app = logging.Requests(logger)(app)
+	}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		app.ServeHTTP(w, r.WithContext(logging.WithLogger(r.Context(), logger)))
+	})
+	return handler, func() error {
+		stop()
+		var err error
+		if closeStore != nil {
+			err = closeStore()
+		}
+		return errors.Join(err, closeLogs())
+	}, nil
 }
 
 func startSessionCleanup(ctx context.Context, store web.SessionPurger, interval time.Duration) func() {
@@ -74,7 +86,7 @@ func startSessionCleanup(ctx context.Context, store web.SessionPurger, interval 
 				return
 			case <-ticker.C:
 				if _, err := store.Purge(ctx, time.Now()); err != nil && ctx.Err() == nil {
-					slog.Warn("falha na limpeza de sessões vencidas", "erro", err)
+					logging.FromContext(ctx).WarnContext(ctx, "falha na limpeza de sessões vencidas", "erro", err)
 				}
 			}
 		}

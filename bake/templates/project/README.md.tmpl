@@ -89,6 +89,22 @@ envia o objeto `options` à fábrica, que pode decodificá-lo em uma struct com
 devolver uma função para fechar seus recursos. O servidor também usa
 `web.SessionPurger` para coleta quando o motor implementa esse contrato.
 
+## Logs
+
+Por padrão, o servidor usa `logs/debug.log` para `debug`, `info` e `notice`,
+`logs/error.log` para `warning`, `error`, `critical`, `alert` e `emergency`,
+e `logs/queries.log` para o escopo `queries`. Encaminhe as consultas do ORM com
+`orm.LogQueries(db, logger)` quando quiser habilitar o registro de SQL.
+
+Configure `log_directory` ou `APP_LOG_DIR` para mudar a pasta. Em `logs`, cada
+perfil pode definir `engine` (`file`, `stderr` ou `off`), `directory`, `file`,
+`levels` e `scopes`. A configuração local sobrescreve os campos que declarar.
+Use `null` para omitir um perfil inteiro. `scopes: null` recebe registros sem
+escopo, `scopes: []` recebe todos e uma lista recebe os escopos indicados.
+Com `log_requests` ou `APP_LOG_REQUESTS=true`, os registros HTTP usam o escopo
+`request`. Defina um perfil com esse escopo para gravá-los. As actions obtêm
+o logger com `logging.FromContext(r.Context())`.
+
 `APP_DEBUG=false` desativa a página inicial de demonstração. Substitua a action
 `showHome` em `routes.go` ao definir a página inicial da sua aplicação.
 

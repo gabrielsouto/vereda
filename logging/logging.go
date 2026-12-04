@@ -129,6 +129,20 @@ func (r *Router) WithGroup(name string) slog.Handler {
 }
 
 type requestIDKey struct{}
+type loggerKey struct{}
+
+// WithLogger disponibiliza o logger da aplicação no contexto.
+func WithLogger(ctx context.Context, logger *slog.Logger) context.Context {
+	return context.WithValue(ctx, loggerKey{}, logger)
+}
+
+// FromContext devolve o logger da aplicação ou o padrão do processo.
+func FromContext(ctx context.Context) *slog.Logger {
+	if logger, ok := ctx.Value(loggerKey{}).(*slog.Logger); ok && logger != nil {
+		return logger
+	}
+	return slog.Default()
+}
 
 // WithRequestID guarda o identificador da requisição no contexto.
 func WithRequestID(ctx context.Context, id string) context.Context {

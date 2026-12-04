@@ -19,6 +19,9 @@ type Config struct {
 	Session  SessionConfig `json:"session"`
 	Database DatabaseConfig `json:"database"`
 	Caches map[string]CacheConfig `json:"caches"`
+	Logs LogProfiles `json:"logs"`
+	LogDirectory string `json:"log_directory"`
+	LogRequests bool `json:"log_requests"`
 	SessionEngines map[string]SessionEngine `json:"-"`
 }
 
@@ -59,6 +62,7 @@ func loadConfig(files fs.FS) (Config, error) {
 		config.Layer[Config]{Name: "padrões", Apply: func(c *Config) error {
 			c.Name, c.Greeting, c.Debug = "[[.Name]]", "Olá", true
 			c.Session = SessionConfig{Engine: "memory", Name: "vereda_session", Minutes: 480, Directory: "var/sessions", CleanupSeconds: 60}
+			c.Logs, c.LogDirectory = defaultLogs(), "logs"
 			return nil
 		}},
 		config.JSON[Config](files, "app.json"),
@@ -80,10 +84,18 @@ func loadConfig(files fs.FS) (Config, error) {
 				"APP_SESSION_PATH": &c.Session.Path, "APP_SESSION_DOMAIN": &c.Session.Domain,
 				"APP_SESSION_SAME_SITE": &c.Session.SameSite,
 				"APP_DB_DRIVER": &c.Database.Driver, "APP_DB_DSN": &c.Database.DSN,
+				"APP_LOG_DIR": &c.LogDirectory,
 			} {
 				if value, ok := lookup(key); ok {
 					*target = value
 				}
+			}
+			if raw, ok := lookup("APP_LOG_REQUESTS"); ok {
+				flag, err := strconv.ParseBool(raw)
+				if err != nil {
+					return fmt.Errorf("APP_LOG_REQUESTS: %w", err)
+				}
+				c.LogRequests = flag
 			}
 			if raw, ok := lookup("APP_SESSION_MINUTES"); ok {
 				minutes, err := strconv.Atoi(raw)

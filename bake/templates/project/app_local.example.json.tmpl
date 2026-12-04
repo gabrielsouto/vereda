@@ -1,6 +1,14 @@
 {
   "greeting": "Olá",
   "debug": true,
+  "log_directory": "logs",
+  "log_requests": false,
+  "logs": {
+    "debug": {"file": "debug.log"},
+    "error": {"file": "error.log"},
+    "queries": {"file": "queries.log"},
+    "request": {"scopes": ["request"]}
+  },
   "session": {
     "engine": "memory",
     "name": "vereda_session",

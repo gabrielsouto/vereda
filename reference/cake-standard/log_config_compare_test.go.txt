@@ -1,0 +1,87 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/gabrielsouto/vereda/logging"
+	"github.com/gabrielsouto/vereda/orm"
+)
+
+func TestComparacaoDaConfiguracaoDeLogs(t *testing.T) {
+	type records struct {
+		Messages []string `json:"messages"`
+		HasQuery bool     `json:"hasQuery"`
+	}
+	data, err := os.ReadFile(os.Getenv("VEREDA_CAKE_LOG_CONFIG_FIXTURE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expected map[string]records
+	if err := json.Unmarshal(data, &expected); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	t.Setenv("APP_LOG_DIR", dir)
+	cfg, err := loadConfig(os.DirFS("config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Logs["all"] = LogConfig{Scopes: []string{}}
+	logger, closeLogs, err := openLogs(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	for _, name := range []string{"debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"} {
+		level, err := logging.ParseLevel(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		logger.Log(ctx, level, "fixture:"+name)
+	}
+	logging.Channel(logger, "audit").InfoContext(ctx, "fixture:audit")
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := orm.LogQueries(db, logger).QueryContext(ctx, "SELECT 1 AS vereda_bootstrap_query")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		t.Fatalf("consulta fictícia vazia: %v", rows.Err())
+	}
+	var number int
+	if err := rows.Scan(&number); err != nil || number != 1 {
+		t.Fatalf("consulta de teste: %d, %v", number, err)
+	}
+	if err := closeLogs(); err != nil {
+		t.Fatal(err)
+	}
+	report := make(map[string]records)
+	pattern := regexp.MustCompile(`fixture:([a-z]+)`)
+	for _, name := range []string{"debug", "error", "queries", "all"} {
+		data, err := os.ReadFile(filepath.Join(dir, name+".log"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := string(data)
+		entry := records{Messages: []string{}, HasQuery: strings.Contains(file, "vereda_bootstrap_query")}
+		for _, match := range pattern.FindAllStringSubmatch(file, -1) {
+			entry.Messages = append(entry.Messages, match[1])
+		}
+		report[name] = entry
+	}
+	if !reflect.DeepEqual(report, expected) {
+		t.Fatalf("Go %v, CakePHP %v", report, expected)
+	}
+}

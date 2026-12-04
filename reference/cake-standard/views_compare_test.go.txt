@@ -30,7 +30,7 @@ func TestComparacaoDeViewsComCakePHP(t *testing.T) {
 	if err := json.Unmarshal(data, &cake); err != nil {
 		t.Fatal(err)
 	}
-	app, err := routes(Config{Name: "teste", Greeting: "Pauta", Debug: true})
+	app, err := routes(Config{Name: "teste", Greeting: "Pauta", Debug: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
