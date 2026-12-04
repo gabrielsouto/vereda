@@ -29,7 +29,25 @@ página. As variantes HTML e texto de e-mail seguem `templates/email` e
 
 `config/schema/<dialeto>/` contém scripts opcionais para as tabelas `sessions`
 e `i18n`. Escolha `sqlite`, `mysql` ou `sqlserver` conforme a base da aplicação.
-O servidor inicial só exibe a página de demonstração e não executa esses scripts.
+O servidor não executa esses scripts automaticamente.
+
+A sessão padrão fica em memória. Para compartilhar sessões entre instâncias,
+aplique o `sessions.sql` do banco escolhido e configure `config/app_local.json`.
+
+```json
+{
+  "session": {"engine": "database", "minutes": 480},
+  "database": {"driver": "sqlite", "dsn": "sessions.db"}
+}
+```
+
+O projeto gerado inclui drivers de SQLite, MySQL e SQL Server e usa Go 1.26
+ou superior. `APP_SESSION_ENGINE`, `APP_SESSION_NAME`, `APP_SESSION_MINUTES`,
+`APP_SESSION_SECURE`, `APP_DB_DRIVER` e `APP_DB_DSN` substituem os valores do
+arquivo. O cookie leva só o identificador e usa `Secure` por padrão em produção.
+Na action, obtenha o serviço com `web.RequestSession[SessionData](r)` e use
+`Read`, `Write` ou `Clear`. O conteúdo é a struct em `session.go`. A leitura
+ignora registros vencidos e `SQLSessionStore.Purge` permite limpar esses registros.
 
 `APP_DEBUG=false` desativa a página inicial de demonstração. Substitua a action
 `showHome` em `routes.go` ao definir a página inicial da sua aplicação.

@@ -1,0 +1,80 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/gabrielsouto/vereda/web"
+)
+
+func TestComparacaoDeSessaoComCakePHP(t *testing.T) {
+	var expected map[string]any
+	data, err := os.ReadFile(os.Getenv("VEREDA_CAKE_SESSION_FIXTURE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &expected); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	cfg, err := loadConfig(os.DirFS("config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, closeFirst, err := openSession(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFirst()
+	second, closeSecond, err := openSession(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeSecond()
+	report := make(map[string]any)
+	write := func(s web.ServerSession[SessionData], key, reportKey string, value int64, expiration time.Time) {
+		t.Helper()
+		if err := s.Store.Put(ctx, key, SessionData{UserID: value}, expiration); err != nil {
+			t.Fatal(err)
+		}
+		report[reportKey] = true
+	}
+	read := func(s web.ServerSession[SessionData], key string) (SessionData, bool) {
+		t.Helper()
+		data, ok, err := s.Store.Get(ctx, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data, ok
+	}
+	now := time.Now()
+	write(first, "alpha", "inserted", 7, now.Add(time.Minute))
+	value, _ := read(second, "alpha")
+	report["read"] = float64(value.UserID)
+	write(second, "alpha", "updated", 9, now.Add(time.Minute))
+	value, _ = read(first, "alpha")
+	report["read_after_update"] = float64(value.UserID)
+	if err := first.Store.Delete(ctx, "alpha"); err != nil {
+		t.Fatal(err)
+	}
+	report["deleted"] = true
+	_, ok := read(second, "alpha")
+	report["missing"] = !ok
+	write(first, "expired", "created_expired", 7, now.Add(-time.Minute))
+	if _, ok := read(second, "expired"); ok {
+		t.Fatal("a sessão vencida ainda ficou visível")
+	}
+	count, err := second.Store.(*web.SQLSessionStore[SessionData]).Purge(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report["purged"] = float64(count)
+	_, ok = read(first, "expired")
+	report["expired_missing"] = !ok
+	if !reflect.DeepEqual(report, expected) {
+		t.Fatalf("Go %v, CakePHP %v", report, expected)
+	}
+}

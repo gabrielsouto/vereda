@@ -142,7 +142,7 @@ def verify(directory, revision, cake=None):
         raise ValueError("version na aplicação gerada deve mostrar a versão da dependência")
     if cake is not None:
         comparator = str(ROOT / "scripts" / "comparar-artigos.py")
-        for check in ("--views-padrao", "--schemas-padrao"):
+        for check in ("--views-padrao", "--schemas-padrao", "--sessao-padrao"):
             run(sys.executable, comparator, check, str(project), "--console-cake", str(cake), cwd=project)
     print(f"Compatibilidade confirmada para {version}.", flush=True)
 
@@ -151,7 +151,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", default="HEAD", help="commit do Vereda a empacotar e auditar")
     parser.add_argument("--audit-only", action="store_true", help="valida apenas a rastreabilidade no Git e na matriz")
-    parser.add_argument("--console-cake", type=Path, help="instalação limpa para comparar views e schemas do projeto gerado")
+    parser.add_argument("--console-cake", type=Path, help="instalação limpa para comparar views, schemas e sessões do projeto gerado")
     args = parser.parse_args()
     revision = git("rev-parse", f"{args.revision}^{{commit}}").decode().strip()
     audit(revision)

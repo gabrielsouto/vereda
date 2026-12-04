@@ -15,6 +15,15 @@ import (
 // Server registra o servidor HTTP de desenvolvimento para o handler da
 // aplicação. O handler só é montado na execução, após validar os argumentos.
 func Server(app *console.Program, address string, handler func(context.Context) (http.Handler, error)) error {
+	return ServerWithSetup(app, address, func(ctx context.Context) (http.Handler, func() error, error) {
+		h, err := handler(ctx)
+		return h, nil, err
+	})
+}
+
+// ServerWithSetup também fecha os recursos da aplicação após encerrar o
+// servidor ou caso a porta escolhida não possa ser aberta.
+func ServerWithSetup(app *console.Program, address string, setup func(context.Context) (http.Handler, func() error, error)) error {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return err
@@ -25,12 +34,15 @@ func Server(app *console.Program, address string, handler func(context.Context) 
 			{Name: "host", Short: "H", Default: host, Help: "Endereço de escuta"},
 			{Name: "port", Short: "p", Default: port, Help: "Porta de escuta, ou 0 para seleção automática"},
 		},
-		Run: func(ctx context.Context, i *console.Invocation) error {
+		Run: func(ctx context.Context, i *console.Invocation) (err error) {
 			port, err := strconv.ParseUint(i.Option("port"), 10, 16)
 			if err != nil {
 				return fmt.Errorf("--port exige uma porta entre 0 e 65535: %w", err)
 			}
-			h, err := handler(ctx)
+			h, closeApp, err := setup(ctx)
+			if closeApp != nil {
+				defer func() { err = errors.Join(err, closeApp()) }()
+			}
 			if err != nil {
 				return err
 			}

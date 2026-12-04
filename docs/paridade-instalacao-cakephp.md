@@ -40,7 +40,7 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 | IP-08 | Conferir | Fechar controllers e componentes. Testar seleção de actions por convenção, composição, ordem e interrupção de callbacks, redirect, renderização e fallback, Pages, Flash, paginação e revalidação. Cobrir também extensões via plugins e respostas de erro. |
 | IP-09 | Conferir | Fechar o contrato HTTP de entrada e saída. Cobrir cookies e atributos, redirecionamento, URL/base/host/proxy, negociação de tipo/idioma, cabeçalhos, streaming, download/ranges, detecção de método e dispositivo móvel/tablet, limites e formas de upload. Comparar casos inválidos e conteúdo vazio. |
 | IP-10 | Conferir | Fechar a pilha padrão do esqueleto (`ErrorHandler`, validação de host, `Asset`, `Routing`, `BodyParser`, `CsrfProtection`). Conferir também os middlewares disponíveis no núcleo, incluindo cookie criptografado, CSRF com sessão, segurança de cabeçalhos, CSP, HTTPS e rate limit. Verificar ordem, configuração por rota e respostas esperadas com dados fictícios. |
-| IP-11 | Conferir | Completar sessões configuráveis, incluindo armazenamento em arquivo, cache, banco e implementação fornecida pela aplicação, com regeneração, expiração, destruição e cookies. Comparar a proteção dos formulários, campos desbloqueados, inputs gerados, mensagens e sessão em múltiplas requisições. |
+| IP-11 | Em andamento | Completar sessões configuráveis, incluindo armazenamento em arquivo, cache, banco e implementação fornecida pela aplicação, com regeneração, expiração, destruição e cookies. Comparar a proteção dos formulários, campos desbloqueados, inputs gerados, mensagens e sessão em múltiplas requisições. [Sessões em banco](#ip-02-e-ip-11--sessões-em-banco). |
 | IP-12 | Conferir | Completar o cliente HTTP e as operações de rede úteis à aplicação. Exercitar métodos, payloads/formulários/multipart, autenticação, cookies, redirects, proxy, certificados, timeout e cancelamento, codificação do corpo, leitura/streams e respostas inválidas. Usar servidor de teste local. |
 | IP-13 | Conferir | Fechar o sistema de views. Comparar resolução de arquivos por app/plugin/tema, prioridade e cache de layouts e elements, blocks, cells, helpers personalizados, serialização JSON/XML, Ajax, respostas de erro e views de e-mail. |
 | IP-14 | Conferir | Fechar funções dos helpers `Breadcrumbs`, `Flash`, `Form`, `Html`, `Number`, `Paginator`, `Text`, `Time` e `Url`. Cobrir controles e widgets, selects agrupados, inputs associados, atributos, templates, contexto de erro, ativos, links POST, navegação, escape e localização. Comparar DOM e comportamento dos formulários. |
@@ -118,7 +118,7 @@ O projeto gerado aplica padrões, `config/app.json`, `config/app_local.json`, `c
 
 O esqueleto também passou a gerar layouts Ajax e de erro, a view de e-mail nos formatos HTML e texto e os cinco elementos Flash. `view.Config.Layouts` seleciona o layout por página. O servidor usa o layout Ajax quando recebe `X-Requested-With: XMLHttpRequest`, e serve arquivos regulares do `webroot` embutido. `--views-padrao` comparou o fragmento Ajax, as cinco variantes Flash com texto escapado, o assunto e corpo dos e-mails e os erros HTML 400/500 contra o CakePHP 5.4.5. O teste Go também conferiu o consumo do cookie Flash após a página seguinte.
 
-`--schemas-padrao` executou o DDL original do CakePHP no MySQL e o DDL gerado no SQLite em memória, no MySQL e no SQL Server. Todos preservaram os bytes da sessão e o vencimento, aceitaram duas traduções em locales distintos e rejeitaram a duplicata da chave composta. As bases temporárias criadas pela comparação foram removidas ao final. Os scripts em `config/schema/<dialeto>` são opcionais. O aplicativo inicial ainda depende de configuração dos serviços para usar as tabelas, e a atribuição automática de `created`/`modified` do schema MySQL deve ser verificada junto do backend de sessão.
+`--schemas-padrao` executou o DDL original do CakePHP no MySQL e o DDL gerado no SQLite em memória, no MySQL e no SQL Server. Todos preservaram os bytes da sessão e o vencimento, aceitaram duas traduções em locales distintos e rejeitaram a duplicata da chave composta. As bases temporárias criadas pela comparação foram removidas ao final. Os scripts em `config/schema/<dialeto>` são opcionais. A sessão SQL passou a usar `sessions` quando o desenvolvedor seleciona o motor de banco. A ligação da tabela `i18n` ao esqueleto continua pendente.
 
 A regressão `--detalhe --html` do CMS passou nas bases fictícias `vereda_teste_12c2f1623f84` (SQL Server 2025) e `vereda_teste_bccb7b0b0215` (MySQL 8.4.13). O roteiro de comparação conferiu listagem, slug, paginação, negociação HTML/JSON e navegação da ficha da tag.
 
@@ -131,6 +131,18 @@ python scripts/comparar-artigos.py --views-padrao $projeto --console-cake $dev
 python scripts/comparar-artigos.py --schemas-padrao $projeto --console-cake $dev
 python scripts/validar-modulo.py --revision <commit> --console-cake $dev
 ```
+
+### IP-02 e IP-11 · Sessões em banco
+
+O projeto gerado mantém o motor em memória por padrão. Com `session.engine` igual a `database`, o servidor abre o driver escolhido em `database`, verifica o schema `sessions` durante o bootstrap e fecha a conexão ao encerrar. A aplicação obtém a sessão tipada pela requisição. O cookie leva só o identificador, usa `HttpOnly` e ativa `Secure` por padrão em produção. O projeto gerado requer Go 1.26 para as versões dos drivers de SQLite, MySQL e SQL Server já usadas no CMS.
+
+O teste Go de uma aplicação nova verificou configuração por ambiente, ausência do schema, leitura por outra conexão, rotação do identificador, falha de gravação sem perda da sessão anterior, revogação e expiração. `--sessao-padrao` comparou com `DatabaseSession` do CakePHP 5.4.5 em SQLite. A mesma sequência Go passou em SQLite, MySQL 8.4.13 (`vereda_teste_f3e1d55e5b2a`) e SQL Server 2025 (`vereda_teste_bd7eca0cdaf0`). O Go ignora registros vencidos na leitura e a API `Purge` remove os registros quando a aplicação a chama. A referência foi conferida após sua coleta de expirados. Cada aplicação mantém seu próprio formato de payload.
+
+```powershell
+python scripts/comparar-artigos.py --sessao-padrao $projeto --console-cake $dev
+```
+
+Ainda faltam os motores de arquivo e cache, as demais variantes de sessão e o restante da configuração de serviços.
 
 ### IP-03 · Console da instalação
 

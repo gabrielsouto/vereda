@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -70,5 +71,25 @@ func TestVersaoEOpcoesDeConsole(t *testing.T) {
 	}
 	if code, out, _ := run("", "completion", "version", "-v"); code != console.ExitOK || out != "-v\n" {
 		t.Fatalf("completion version -v: %d %q", code, out)
+	}
+}
+
+func TestServidorFechaServicosQuandoPortaJaEstaEmUso(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	closed := false
+	run := program(t, func(app *console.Program) error {
+		return command.ServerWithSetup(app, listener.Addr().String(), func(context.Context) (http.Handler, func() error, error) {
+			return http.NewServeMux(), func() error {
+				closed = true
+				return nil
+			}, nil
+		})
+	})
+	if code, _, _ := run("", "server"); code != console.ExitError || !closed {
+		t.Fatalf("porta ocupada: código %d, serviço fechado %t", code, closed)
 	}
 }

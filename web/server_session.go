@@ -74,6 +74,23 @@ type ServerSession[T any] struct {
 	Secure bool
 }
 
+type sessionContextKey[T any] struct{}
+
+// Middleware disponibiliza o serviço à aplicação sem abrir uma sessão
+// até que uma action chame Read, Write ou Clear.
+func (s ServerSession[T]) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), sessionContextKey[T]{}, s)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// RequestSession devolve o serviço registrado com o mesmo tipo de valor.
+func RequestSession[T any](r *http.Request) (ServerSession[T], bool) {
+	s, ok := r.Context().Value(sessionContextKey[T]{}).(ServerSession[T])
+	return s, ok
+}
+
 func (s ServerSession[T]) Write(w http.ResponseWriter, r *http.Request, value T) error {
 	if s.Name == "" || s.Store == nil || s.MaxAge < 0 {
 		return errors.New("web: configuração de sessão no servidor inválida")
@@ -89,13 +106,13 @@ func (s ServerSession[T]) Write(w http.ResponseWriter, r *http.Request, value T)
 	if err := cookie.Valid(); err != nil {
 		return err
 	}
-	if old := s.id(r); old != "" {
-		if err := s.Store.Delete(ctx, old); err != nil {
-			return err
-		}
-	}
 	if err := s.Store.Put(ctx, next, value, time.Now().Add(maxAge)); err != nil {
 		return err
+	}
+	if old := s.id(r); old != "" {
+		if err := s.Store.Delete(ctx, old); err != nil {
+			return errors.Join(err, s.Store.Delete(ctx, next))
+		}
 	}
 	http.SetCookie(w, cookie)
 	return nil

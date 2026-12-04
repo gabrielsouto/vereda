@@ -40,12 +40,12 @@ func serverProgram() (*console.Program, error) {
 	if err := command.Version(program); err != nil {
 		return nil, err
 	}
-	err := command.Server(program, addr, func(_ context.Context) (http.Handler, error) {
+	err := command.ServerWithSetup(program, addr, func(ctx context.Context) (http.Handler, func() error, error) {
 		cfg, err := loadConfig(os.DirFS("config"))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return routes(cfg)
+		return application(ctx, cfg)
 	})
 	return program, err
 }

@@ -2988,6 +2988,58 @@ def comparar_counter_cache(go_binary, cake_root, php, php_args, banco, base_test
     print("Go e CakePHP: counter_cache atualizou apenas a página 2, recuperou todos os contadores e pôde ser repetido.")
 
 
+def comparar_sessao_padrao(projeto, cake_root, php, php_args, banco, base_teste):
+    """Compara o ciclo do store Go com DatabaseSession do CakePHP em SQLite."""
+    import sqlite3
+    import tempfile
+
+    project = Path(projeto).resolve()
+    fixtures = Path(__file__).resolve().parents[1] / "reference" / "cake-standard"
+
+    def ddl(driver):
+        return project / "config" / "schema" / driver / "sessions.sql"
+
+    with tempfile.TemporaryDirectory(prefix="vereda-sessao-padrao-") as temp:
+        temp = Path(temp)
+        php_run = subprocess.run([php, *php_args, str(fixtures / "session-fixture.php"), str(temp / "cake.db"), str(ddl("sqlite"))],
+                                 cwd=Path(cake_root).resolve(), check=True, stdout=subprocess.PIPE, timeout=30)
+        report = temp / "sessao.json"
+        report.write_bytes(php_run.stdout)
+        overlay = temp / "overlay.json"
+        overlay.write_text(json.dumps({"Replace": {str(project / "session_compare_test.go"):
+                                                   str(fixtures / "session_compare_test.go.txt")}}), encoding="utf-8")
+        driver = banco if base_teste else "sqlite"
+        if driver == "sqlite":
+            dsn = str(temp / "go.db")
+            conn = sqlite3.connect(dsn)
+            try:
+                conn.executescript(ddl(driver).read_text(encoding="utf-8"))
+            finally:
+                conn.close()
+        elif driver == "mysql":
+            dsn = os.environ.get("CMS_MYSQL_DSN", "")
+            if not re.search(r"@tcp\(127\.0\.0\.1:13306\)/" + base_teste + r"(?:\?|$)", dsn):
+                raise SystemExit("CMS_MYSQL_DSN deve apontar para a base fictícia no MySQL local")
+        else:
+            dsn = os.environ.get("CMS_SQLSERVER_DSN", "")
+            url = urlparse(dsn)
+            if (url.hostname, url.port, dict(parse_qsl(url.query)).get("database")) != ("127.0.0.1", 11433, base_teste):
+                raise SystemExit("CMS_SQLSERVER_DSN deve apontar para a base fictícia no SQL Server local")
+        if base_teste:
+            sql_laboratorio(driver, ddl(driver).read_text(encoding="utf-8"), base_teste)
+        try:
+            if driver == "sqlserver":
+                sql_laboratorio(driver, "GRANT SELECT, INSERT, UPDATE, DELETE ON OBJECT::dbo.sessions TO [vereda_app];\n", base_teste)
+            env = {**os.environ, "VEREDA_CAKE_SESSION_FIXTURE": str(report), "APP_SESSION_ENGINE": "database",
+                   "APP_DB_DRIVER": driver, "APP_DB_DSN": dsn, "APP_SESSION_NAME": "fixture", "APP_SESSION_MINUTES": "30"}
+            subprocess.run(["go", "test", "-overlay", str(overlay), "-run", "^TestComparacaoDeSessaoComCakePHP$", "-count=1", "-v", "."],
+                           cwd=project, env=env, check=True, timeout=120)
+        finally:
+            if base_teste:
+                sql_laboratorio(driver, "DROP TABLE sessions;\n", base_teste)
+    print(f"Sessão no Go ({driver}) e CakePHP (SQLite): gravação, leitura compartilhada, atualização, revogação e limpeza conferidas.")
+
+
 def comparar_schemas_padrao(projeto, cake_root):
     """Aplica os schemas do esqueleto em bases de laboratório criadas aqui."""
     import sqlite3
@@ -3238,6 +3290,7 @@ parser.add_argument("--instalacao-padrao", nargs="?", const="desenvolvimento", c
 parser.add_argument("--console-padrao", help="Binário vereda para comparar version e benchmark via CLI")
 parser.add_argument("--views-padrao", help="Diretório gerado pelo Bake para comparar Ajax, Flash e e-mail")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
+parser.add_argument("--sessao-padrao", help="Diretório gerado pelo Bake para comparar o store de sessões SQL")
 parser.add_argument("--servidor-go", help="Executável do CMS Go, que também traz os comandos de manutenção")
 parser.add_argument("--mailer", action="store_true", help="Compara o resumo do catálogo entregue a um SMTP de laboratório (sem HTTP)")
 parser.add_argument("--smtp-lab", help="Executável do servidor SMTP de laboratório (examples/cms/cmd/smtplab)")
@@ -3302,6 +3355,11 @@ grava_dados = any((args.formulario, args.tags, args.bake, args.crud, args.escrit
                   args.auth, args.cache, args.timestamp, args.editorial, args.eventos, args.rotas, args.tree, args.tree_advanced, args.translate))
 if args.base_teste is not None and not re.fullmatch(r"vereda_teste_[0-9a-f]{12}", args.base_teste):
     parser.error("--base-teste deve seguir o formato vereda_teste_ seguido de 12 dígitos hexadecimais minúsculos")
+if args.sessao_padrao:
+    if not args.console_cake:
+        parser.error("--sessao-padrao exige --console-cake")
+    comparar_sessao_padrao(args.sessao_padrao, args.console_cake, args.console_php, args.console_php_arg, args.banco, args.base_teste)
+    raise SystemExit(0)
 if grava_dados and (not args.base_teste or args.vazia):
     parser.error("Os cenários de escrita precisam de --base-teste com dados fictícios, sem --vazia")
 SERVIDOR = args.banco

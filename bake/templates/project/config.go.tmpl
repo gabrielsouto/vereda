@@ -15,6 +15,20 @@ type Config struct {
 	Name     string `json:"name"`
 	Greeting string `json:"greeting"`
 	Debug    bool   `json:"debug"`
+	Session  SessionConfig `json:"session"`
+	Database DatabaseConfig `json:"database"`
+}
+
+type SessionConfig struct {
+	Engine string `json:"engine"`
+	Name string `json:"name"`
+	Minutes int `json:"minutes"`
+	Secure *bool `json:"secure"`
+}
+
+type DatabaseConfig struct {
+	Driver string `json:"driver"`
+	DSN string `json:"dsn"`
 }
 
 // loadConfig aplica padrões, configuração compartilhada, local e ambiente.
@@ -26,6 +40,7 @@ func loadConfig(files fs.FS) (Config, error) {
 	return config.Load(
 		config.Layer[Config]{Name: "padrões", Apply: func(c *Config) error {
 			c.Name, c.Greeting, c.Debug = "[[.Name]]", "Olá", true
+			c.Session = SessionConfig{Engine: "memory", Name: "vereda_session", Minutes: 480}
 			return nil
 		}},
 		config.JSON[Config](files, "app.json"),
@@ -40,6 +55,28 @@ func loadConfig(files fs.FS) (Config, error) {
 					return fmt.Errorf("APP_DEBUG: %w", err)
 				}
 				c.Debug = value
+			}
+			for key, target := range map[string]*string{
+				"APP_SESSION_ENGINE": &c.Session.Engine, "APP_SESSION_NAME": &c.Session.Name,
+				"APP_DB_DRIVER": &c.Database.Driver, "APP_DB_DSN": &c.Database.DSN,
+			} {
+				if value, ok := lookup(key); ok {
+					*target = value
+				}
+			}
+			if raw, ok := lookup("APP_SESSION_MINUTES"); ok {
+				minutes, err := strconv.Atoi(raw)
+				if err != nil {
+					return fmt.Errorf("APP_SESSION_MINUTES deve ser um inteiro")
+				}
+				c.Session.Minutes = minutes
+			}
+			if raw, ok := lookup("APP_SESSION_SECURE"); ok {
+				secure, err := strconv.ParseBool(raw)
+				if err != nil {
+					return fmt.Errorf("APP_SESSION_SECURE deve ser booleano")
+				}
+				c.Session.Secure = &secure
 			}
 			return nil
 		}},
