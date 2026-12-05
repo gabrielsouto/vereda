@@ -3,6 +3,8 @@ package orm
 import (
 	"context"
 	"database/sql"
+
+	"github.com/gabrielsouto/vereda/schema"
 )
 
 // Connection reúne o pool e o acesso ao ORM para uma fonte de dados.
@@ -11,6 +13,7 @@ type Connection struct {
 	Queries Queryer
 	Dialect Dialect
 	Driver  string
+	Schema  *schema.Cached
 }
 
 // Connections reúne as fontes de dados nomeadas da aplicação.

@@ -54,6 +54,9 @@ func createTable(t Table) operation {
 			})
 			var parts []string
 			for _, c := range t.Columns {
+				if err := validateColumnDialect(d, c); err != nil {
+					return nil, err
+				}
 				parts = append(parts, columnSQL(d, c, inline && c.Name == t.PrimaryKey[0]))
 			}
 			if len(t.PrimaryKey) > 0 && !inline {
@@ -71,6 +74,9 @@ func createTable(t Table) operation {
 				}
 			}
 			for _, fk := range t.ForeignKeys {
+				if err := validateForeignKeyDialect(d, fk); err != nil {
+					return nil, err
+				}
 				parts = append(parts, foreignKeySQL(d, fk))
 			}
 			statements := []string{"CREATE TABLE " + quote(d, t.Name) + " (" + strings.Join(parts, ", ") + ")"}
@@ -106,6 +112,9 @@ func addColumn(table string, c Column) operation {
 			return c.validate()
 		},
 		forward: func(d migrate.Dialect) ([]string, error) {
+			if err := validateColumnDialect(d, c); err != nil {
+				return nil, err
+			}
 			if d == migrate.SQLite && !c.Null {
 				return nil, fmt.Errorf("schema: SQLite não acrescenta a coluna NOT NULL %q sem valor padrão", c.Name)
 			}
@@ -166,6 +175,9 @@ func addForeignKey(table string, fk ForeignKey) operation {
 			return fk.validate(table, nil)
 		},
 		forward: func(d migrate.Dialect) ([]string, error) {
+			if err := validateForeignKeyDialect(d, fk); err != nil {
+				return nil, err
+			}
 			return []string{"ALTER TABLE " + quote(d, table) + " ADD " + foreignKeySQL(d, fk)}, unsupported(d)
 		},
 		reverse: func(d migrate.Dialect) ([]string, error) {
@@ -176,6 +188,23 @@ func addForeignKey(table string, fk ForeignKey) operation {
 			return []string{"ALTER TABLE " + quote(d, table) + drop + quote(d, fk.Name)}, unsupported(d)
 		},
 	}
+}
+
+func validateColumnDialect(d migrate.Dialect, c Column) error {
+	switch c.Type {
+	case DateTimeTZ, UUID, JSON, JSONB:
+		if d != migrate.PostgreSQL {
+			return fmt.Errorf("schema: %s: tipo %q indisponível em %s", c.Name, c.Type, d)
+		}
+	}
+	return nil
+}
+
+func validateForeignKeyDialect(d migrate.Dialect, fk ForeignKey) error {
+	if (fk.OnDelete == Restrict || fk.OnDelete == SetDefault) && d != migrate.PostgreSQL {
+		return fmt.Errorf("schema: %s: regra %q indisponível em %s", fk.Name, fk.OnDelete, d)
+	}
+	return nil
 }
 
 // Migration monta uma versão do runner: Up executa as operações na ordem e

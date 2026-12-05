@@ -95,7 +95,7 @@ def module_proxy(directory, revision):
     return version
 
 
-def verify(directory, revision, cake=None):
+def verify(directory, revision, cake=None, php_args=()):
     proxy = directory / "proxy"
     version = module_proxy(proxy, revision)
     app = directory / "consumer"
@@ -135,17 +135,22 @@ def verify(directory, revision, cake=None):
     generated_module = json.loads(run("go", "list", "-m", "-json", MODULE, cwd=project, capture=True))
     if generated_module.get("Version") != version or generated_module.get("Replace") or generated_module["Dir"] != module["Dir"]:
         raise ValueError("o projeto gerado deve resolver o mesmo módulo versionado, sem replace")
-    run("go", "test", "-count=1", "./...", cwd=project)
+    run("go", "tool", "vereda", "check", cwd=project)
     run("go", "run", "./cmd/demo", "hello", cwd=project)
     output = run("go", "run", "./cmd/demo", "version", cwd=project, capture=True)
     if output.strip() != version:
         raise ValueError("version na aplicação gerada deve mostrar a versão da dependência")
     if cake is not None:
-        comparator = str(ROOT / "scripts" / "comparar-artigos.py")
-        for check in ("--views-padrao", "--schemas-padrao", "--protecao-formulario", "--configuracao-logs", "--configuracao-cache", "--configuracao-email", "--configuracao-bancos"):
-            run(sys.executable, comparator, check, str(project), "--console-cake", str(cake), cwd=project)
+        comparator = str(Path(generated_module["Dir"]) / "scripts" / "comparar-artigos.py")
+        checks = ["--views-padrao", "--schemas-padrao", "--protecao-formulario", "--configuracao-logs", "--configuracao-cache",
+                  "--configuracao-email", "--configuracao-bancos", "--configuracao-locale"]
+        if env.get("VEREDA_POSTGRES_TEST_DSN"):
+            checks.append("--postgres-padrao")
+        extra = tuple(f"--console-php-arg={arg}" for arg in php_args)
+        for check in checks:
+            run(sys.executable, comparator, check, str(project), "--console-cake", str(cake), *extra, cwd=project)
         for motor in ("database", "file", "cache", "custom"):
-            run(sys.executable, comparator, "--sessao-padrao", str(project), "--console-cake", str(cake), "--motor-sessao", motor, cwd=project)
+            run(sys.executable, comparator, "--sessao-padrao", str(project), "--console-cake", str(cake), "--motor-sessao", motor, *extra, cwd=project)
     print(f"Compatibilidade confirmada para {version}.", flush=True)
 
 
@@ -154,6 +159,7 @@ def main():
     parser.add_argument("--revision", default="HEAD", help="commit do Vereda a empacotar e auditar")
     parser.add_argument("--audit-only", action="store_true", help="valida apenas a rastreabilidade no Git e na matriz")
     parser.add_argument("--console-cake", type=Path, help="instalação limpa para comparar views, schemas e sessões do projeto gerado")
+    parser.add_argument("--console-php-arg", action="append", default=[], help="Argumento adicional do PHP usado nas comparações")
     args = parser.parse_args()
     revision = git("rev-parse", f"{args.revision}^{{commit}}").decode().strip()
     audit(revision)
@@ -163,7 +169,7 @@ def main():
         temp = Path(directory).resolve()
         if temp.is_relative_to(ROOT):
             raise ValueError("TMP deve ficar fora do repositório")
-        verify(temp, revision, args.console_cake.resolve() if args.console_cake else None)
+        verify(temp, revision, args.console_cake.resolve() if args.console_cake else None, args.console_php_arg)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/gabrielsouto/vereda/cache"
 	"github.com/gabrielsouto/vereda/orm"
 )
 
@@ -30,7 +31,8 @@ func TestComparacaoDaConfiguracaoDeBancos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	connections, cleanup, err := openDatabases(t.Context(), cfg, nil)
+	profile := &cache.Cache{Name: "_vereda_model_", Store: &cache.Memory{}}
+	connections, cleanup, err := openDatabases(t.Context(), cfg, nil, profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +76,28 @@ func TestComparacaoDaConfiguracaoDeBancos(t *testing.T) {
 		audit, _ := orm.ConnectionFromContext(r.Context(), "audit")
 		report["differentPools"] = main.DB != audit.DB
 		report["samePool"] = main.DB == again.DB
+		columns := func(connection orm.Connection) []any {
+			t.Helper()
+			table, err := connection.Schema.Inspect(r.Context(), "fixture")
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := make([]any, 0, len(table.Columns))
+			for _, column := range table.Columns {
+				out = append(out, column.Name)
+			}
+			return out
+		}
+		report["schemaInitial"] = columns(main)
+		if _, err := main.Queries.ExecContext(r.Context(), "ALTER TABLE fixture ADD COLUMN note VARCHAR(80)"); err != nil {
+			t.Fatal(err)
+		}
+		report["schemaCached"] = columns(main)
+		if _, err := main.Schema.Build(r.Context(), "fixture"); err != nil {
+			t.Fatal(err)
+		}
+		report["schemaRefreshed"] = columns(main)
+		report["schemaOther"] = columns(audit)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	response := httptest.NewRecorder()

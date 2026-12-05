@@ -2,11 +2,14 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"testing"
+	"testing/fstest"
 
 	"github.com/gabrielsouto/vereda/container"
 	"github.com/gabrielsouto/vereda/event"
@@ -97,6 +100,73 @@ func TestInicializacaoDuplicadaOuFalhaNaoPublicaAplicacao(t *testing.T) {
 	}
 	if a, err := New(plugin).Start(t.Context()); a != nil || !errors.Is(err, ErrStartupStopped) || !routesCalled {
 		t.Fatalf("interrupção em Ready = %v, %v, rotas %t", a, err, routesCalled)
+	}
+}
+
+func TestDependenciasEEscopoDePlugins(t *testing.T) {
+	expected := struct {
+		Plugins []string `json:"plugins"`
+		Path    string   `json:"path"`
+		Asset   struct {
+			Status  int    `json:"status"`
+			Body    string `json:"body"`
+			Missing int    `json:"missing"`
+		} `json:"asset"`
+	}{Plugins: []string{"Core", "Reports"}, Path: "/reports/summary"}
+	expected.Asset.Status, expected.Asset.Body, expected.Asset.Missing = 200, "body { color: blue; }", 404
+	if fixture := os.Getenv("VEREDA_CAKE_PLUGIN_FIXTURE"); fixture != "" {
+		data, err := os.ReadFile(fixture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, &expected); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := Plugin{Name: "Core"}
+	reports := Plugin{Name: "Reports", Requires: []string{"Core"},
+		Assets: fstest.MapFS{"fixture.css": {Data: []byte("body { color: blue; }")}},
+		ScopedRoutes: func(_ context.Context, scope web.RouteScope, a *Application) error {
+			scope.Handle("summary", "GET /summary", web.JSON(func(*http.Request) ([]string, error) {
+				return a.Plugins(), nil
+			}))
+			return nil
+		},
+	}
+	builder := New(reports, base)
+	reports.Requires[0] = "mudança depois do registro"
+	app, err := builder.Start(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	app.ServeHTTP(response, httptest.NewRequest(http.MethodGet, expected.Path, nil))
+	var loaded []string
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &loaded) != nil || !reflect.DeepEqual(loaded, expected.Plugins) {
+		t.Fatalf("escopo e ordem: HTTP %d, %s", response.Code, response.Body)
+	}
+	response = httptest.NewRecorder()
+	app.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/summary", nil))
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("rota fora do escopo: HTTP %d", response.Code)
+	}
+	response = httptest.NewRecorder()
+	app.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/plugins/reports/fixture.css", nil))
+	if response.Code != expected.Asset.Status || response.Body.String() != expected.Asset.Body {
+		t.Fatalf("asset: HTTP %d, %s", response.Code, response.Body)
+	}
+	response = httptest.NewRecorder()
+	app.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/plugins/reports/missing.css", nil))
+	if response.Code != expected.Asset.Missing {
+		t.Fatalf("asset ausente: HTTP %d", response.Code)
+	}
+	reports.Requires = []string{"Core"}
+	if _, err := New(reports).Start(t.Context()); err == nil {
+		t.Fatal("dependência ausente foi aceita")
+	}
+	base.Requires = []string{"Reports"}
+	if _, err := New(reports, base).Start(t.Context()); err == nil {
+		t.Fatal("dependência circular foi aceita")
 	}
 }
 

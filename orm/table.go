@@ -237,7 +237,7 @@ func (t Table[T]) Insert(ctx context.Context, columns ...Column) error {
 }
 
 // InsertID insere uma linha e devolve a chave id gerada na mesma operação.
-// SQL Server entrega a chave com OUTPUT; SQLite e MySQL a devolvem no resultado.
+// SQL Server usa OUTPUT, PostgreSQL usa RETURNING, e SQLite e MySQL usam o resultado.
 func (t Table[T]) InsertID(ctx context.Context, columns ...Column) (int64, error) {
 	var output string
 	if t.Dialect.outputIdentity {
@@ -247,7 +247,10 @@ func (t Table[T]) InsertID(ctx context.Context, columns ...Column) (int64, error
 	if err != nil {
 		return 0, err
 	}
-	if !t.Dialect.outputIdentity {
+	if t.Dialect.returningIdentity {
+		statement += " RETURNING id"
+	}
+	if !t.Dialect.outputIdentity && !t.Dialect.returningIdentity {
 		result, err := t.DB.ExecContext(ctx, statement, args...)
 		if err != nil {
 			return 0, err

@@ -26,6 +26,9 @@ func newProgram() (*console.Program, error) {
 	if err := command.Benchmark(program); err != nil {
 		return nil, err
 	}
+	if err := command.Check(program); err != nil {
+		return nil, err
+	}
 	return program, bake.Register(program, bake.CLI{})
 }
 

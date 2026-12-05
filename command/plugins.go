@@ -1,0 +1,181 @@
+package command
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/gabrielsouto/vereda/app"
+	"github.com/gabrielsouto/vereda/console"
+	"github.com/gofrs/flock"
+)
+
+// Plugins registra a descoberta e ativação dos plugins compilados na aplicação.
+func Plugins(program *console.Program, available []app.Plugin, file string, debug func() (bool, error)) error {
+	names := make([]string, 0, len(available))
+	for _, plugin := range available {
+		names = append(names, plugin.Name)
+	}
+	slices.Sort(names)
+	read := func() (app.PluginConfig, error) {
+		return app.ReadPlugins(os.DirFS(filepath.Dir(file)), filepath.Base(file))
+	}
+	write := func(ctx context.Context, i *console.Invocation, enable bool) (err error) {
+		name := i.Argument("name")
+		if !slices.Contains(names, name) {
+			return fmt.Errorf("plugin %q não está registrado na aplicação", name)
+		}
+		lock := flock.New(file+".lock", flock.SetPermissions(0o600))
+		locked, err := lock.TryLockContext(ctx, 30*time.Millisecond)
+		if err != nil {
+			return err
+		}
+		if !locked {
+			return fmt.Errorf("plugin: bloqueio da configuração indisponível")
+		}
+		defer func() { err = errors.Join(err, lock.Unlock()) }()
+		cfg, err := read()
+		if err != nil {
+			return err
+		}
+		current := cfg[name]
+		current.Enabled = enable
+		if env := i.Option("environment"); env != "" {
+			current.Environment = env
+		}
+		if entry := i.Option("entry-point"); entry != "" {
+			current.EntryPoint = entry
+		}
+		cfg[name] = current
+		for _, debug := range []bool{false, true} {
+			for _, cli := range []bool{false, true} {
+				if _, err := app.SelectPlugins(available, cfg, debug, cli); err != nil {
+					return err
+				}
+			}
+		}
+		return app.WritePlugins(file, cfg)
+	}
+	pluginArg := []console.Argument{{Name: "name", Help: "Nome do plugin compilado", Required: true, Choices: names}}
+	entryPoint := console.Option{Name: "entry-point", Help: "Entrada em que o plugin é carregado", Choices: []string{"all", "web", "cli"}}
+	commands := []console.Command{
+		{Name: "plugin list", Summary: "Lista os plugins compilados na aplicação.",
+			Run: func(_ context.Context, i *console.Invocation) error {
+				for _, name := range names {
+					if _, err := fmt.Fprintln(i.Out(), name); err != nil {
+						return err
+					}
+				}
+				return nil
+			}},
+		{Name: "plugin loaded", Summary: "Lista os plugins ativos na entrada e no ambiente atuais.",
+			Options: []console.Option{{Name: "entry-point", Default: "web", Choices: []string{"web", "cli"}, Help: "Entrada a consultar"}},
+			Run: func(_ context.Context, i *console.Invocation) error {
+				cfg, err := read()
+				if err != nil {
+					return err
+				}
+				dev, err := debug()
+				if err != nil {
+					return err
+				}
+				selected, err := app.SelectPlugins(available, cfg, dev, i.Option("entry-point") == "cli")
+				if err != nil {
+					return err
+				}
+				for _, plugin := range selected {
+					if _, err := fmt.Fprintln(i.Out(), plugin.Name); err != nil {
+						return err
+					}
+				}
+				return nil
+			}},
+		{Name: "plugin load", Summary: "Ativa um plugin compilado na aplicação.", Arguments: pluginArg,
+			Options: []console.Option{
+				{Name: "environment", Help: "Ambiente em que o plugin é carregado", Choices: []string{"all", "development", "production"}},
+				entryPoint,
+			},
+			Run: func(ctx context.Context, i *console.Invocation) error { return write(ctx, i, true) }},
+		{Name: "plugin unload", Summary: "Desativa um plugin compilado na aplicação.", Arguments: pluginArg,
+			Run: func(ctx context.Context, i *console.Invocation) error { return write(ctx, i, false) }},
+	}
+	for _, cmd := range commands {
+		if err := program.Register(cmd); err != nil {
+			return err
+		}
+	}
+	for _, plugin := range available {
+		for _, cmd := range plugin.Commands {
+			if cmd.Run == nil {
+				return fmt.Errorf("plugin %q: comando %q sem execução", plugin.Name, cmd.Name)
+			}
+			run := cmd.Run
+			cmd.Run = func(ctx context.Context, i *console.Invocation) error {
+				cfg, err := read()
+				if err != nil {
+					return err
+				}
+				dev, err := debug()
+				if err != nil {
+					return err
+				}
+				selected, err := app.SelectPlugins(available, cfg, dev, true)
+				if err != nil {
+					return err
+				}
+				if !slices.ContainsFunc(selected, func(active app.Plugin) bool { return active.Name == plugin.Name }) {
+					return fmt.Errorf("plugin %q desativado neste console", plugin.Name)
+				}
+				return run(ctx, i)
+			}
+			if err := program.Register(cmd); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// PluginAssets registra a publicação de arquivos para o webroot da aplicação.
+func PluginAssets(program *console.Program, plugins []app.Plugin, webroot string) error {
+	available := make(map[string]app.Plugin)
+	for _, plugin := range plugins {
+		if plugin.Assets != nil || plugin.AssetDirectory != "" {
+			available[plugin.Name] = plugin
+		}
+	}
+	var names []string
+	for name := range available {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, op := range []string{"copy", "symlink", "remove"} {
+		if err := program.Register(console.Command{
+			Name:      "plugin assets " + op,
+			Summary:   "Gerencia arquivos públicos de um plugin.",
+			Arguments: []console.Argument{{Name: "name", Help: "Nome do plugin", Required: true, Choices: names}},
+			Run: func(ctx context.Context, i *console.Invocation) error {
+				plugin, ok := available[i.Argument("name")]
+				if !ok {
+					return fmt.Errorf("plugin %q não tem assets registrados", i.Argument("name"))
+				}
+				if op == "remove" {
+					return app.RemovePublishedAssets(ctx, webroot, plugin)
+				}
+				method, err := app.PublishAssets(ctx, webroot, plugin, op == "symlink")
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(i.Out(), "%s\t%s\n", plugin.Name, method)
+				return err
+			},
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}

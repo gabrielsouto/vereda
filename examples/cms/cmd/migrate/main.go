@@ -46,17 +46,34 @@ var sqliteOption = console.Option{Name: "sqlite", Help: "Arquivo SQLite sem DSN 
 
 func newProgram() (*console.Program, error) {
 	program := console.New("migrate")
+	changeOptions := []console.Option{
+		sqliteOption,
+		{Name: "target", Short: "t", Help: "Versão-alvo"},
+		{Name: "count", Short: "k", Help: "Número de migrations"},
+		{Name: "dry-run", Short: "x", Help: "Exibe o SQL da operação sem executá-lo", Boolean: true},
+		{Name: "fake", Help: "Atualiza apenas o histórico", Boolean: true},
+	}
 	commands := []console.Command{
-		{Name: "up", Summary: "Aplica as versões pendentes.", Options: []console.Option{sqliteOption},
-			Run: withRunner(func(ctx context.Context, r migrate.Runner, _ *sql.DB, _ *console.Invocation) error {
-				return r.Apply(ctx)
-			})},
-		{Name: "down", Summary: "Reverte a última versão aplicada.", Options: []console.Option{sqliteOption},
-			Run: withRunner(func(ctx context.Context, r migrate.Runner, _ *sql.DB, _ *console.Invocation) error {
-				return r.Rollback(ctx)
-			})},
+		{Name: "up", Summary: "Aplica as versões pendentes.", Options: changeOptions, Run: withRunner(change(false))},
+		{Name: "down", Summary: "Reverte a última versão aplicada.", Options: changeOptions, Run: withRunner(change(true))},
 		{Name: "status", Summary: "Lista as versões e o estado de cada uma.", Options: []console.Option{sqliteOption},
 			Run: withRunner(status)},
+		{Name: "dump", Summary: "Exporta o esquema atual em JSON.", Options: []console.Option{sqliteOption},
+			Run: withRunner(func(ctx context.Context, r migrate.Runner, db *sql.DB, i *console.Invocation) error {
+				tables, err := schema.Snapshot(ctx, db, r.Dialect)
+				if err != nil {
+					return err
+				}
+				encoder := json.NewEncoder(i.Out())
+				encoder.SetIndent("", "  ")
+				return encoder.Encode(tables)
+			})},
+		{Name: "mark_migrated", Summary: "Registra migrations aplicadas fora do runner.",
+			Options: []console.Option{sqliteOption,
+				{Name: "target", Short: "t", Help: "Versão-alvo"},
+				{Name: "only", Short: "o", Help: "Registra somente a versão-alvo", Boolean: true},
+				{Name: "exclude", Short: "x", Help: "Registra até antes da versão-alvo", Boolean: true}},
+			Run: withRunner(markMigrated)},
 		{Name: "resolve", Summary: "Encerra uma versão interrompida depois de conferir o esquema.",
 			Arguments: []console.Argument{{Name: "version", Help: "Número da versão", Required: true}},
 			Options: []console.Option{sqliteOption,
@@ -85,6 +102,62 @@ func newProgram() (*console.Program, error) {
 }
 
 type action func(context.Context, migrate.Runner, *sql.DB, *console.Invocation) error
+
+func change(reverse bool) action {
+	return func(ctx context.Context, r migrate.Runner, _ *sql.DB, invocation *console.Invocation) error {
+		options := migrate.ChangeOptions{Reverse: reverse, Fake: invocation.Bool("fake")}
+		target, err := targetVersion(invocation, reverse)
+		if err != nil {
+			return err
+		}
+		options.Target = target
+		if raw := invocation.Option("count"); raw != "" {
+			if invocation.Option("target") != "" {
+				return fmt.Errorf("informe --target ou --count")
+			}
+			value, err := strconv.Atoi(raw)
+			if err != nil || value < 1 {
+				return fmt.Errorf("quantidade inválida %q", raw)
+			}
+			options.Count = value
+		} else if reverse && invocation.Option("target") == "" {
+			options.Count = 1
+		}
+		if invocation.Bool("dry-run") {
+			plan, err := r.Preview(ctx, options)
+			if err != nil {
+				return err
+			}
+			for _, statement := range plan {
+				if _, err := fmt.Fprintln(invocation.Out(), statement); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		return r.Change(ctx, options)
+	}
+}
+
+func targetVersion(i *console.Invocation, allowZero bool) (int64, error) {
+	raw := i.Option("target")
+	if raw == "" {
+		return 0, nil
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || value < 0 || value == 0 && !allowZero {
+		return 0, fmt.Errorf("versão-alvo inválida %q", raw)
+	}
+	return value, nil
+}
+
+func markMigrated(ctx context.Context, r migrate.Runner, _ *sql.DB, i *console.Invocation) error {
+	target, err := targetVersion(i, false)
+	if err != nil {
+		return err
+	}
+	return r.MarkMigrated(ctx, migrate.MarkOptions{Target: target, Only: i.Bool("only"), Exclude: i.Bool("exclude")})
+}
 
 func withRunner(run action) func(context.Context, *console.Invocation) error {
 	return func(ctx context.Context, invocation *console.Invocation) error {

@@ -38,6 +38,8 @@ func Inspect(ctx context.Context, db Queryer, d migrate.Dialect, table string) (
 		err = inspectSQLServer(ctx, db, &t)
 	case migrate.MySQL:
 		err = inspectMySQL(ctx, db, &t)
+	case migrate.PostgreSQL:
+		err = inspectPostgreSQL(ctx, db, &t)
 	default:
 		err = supported(d)
 	}

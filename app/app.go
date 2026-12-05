@@ -5,11 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
 
+	"github.com/gabrielsouto/vereda/console"
 	"github.com/gabrielsouto/vereda/container"
 	"github.com/gabrielsouto/vereda/event"
 	"github.com/gabrielsouto/vereda/web"
@@ -26,12 +29,21 @@ var (
 	ErrStartupStopped  = errors.New("app: inicialização interrompida pelo evento")
 )
 
+var pluginSegment = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*$`)
+
 // Plugin declara os pontos de registro de um módulo.
 type Plugin struct {
-	Name     string
-	Services func(*container.Registry) error
-	Events   func(*event.Bus[*Application]) error
-	Routes   func(context.Context, *web.Router, *Application) error
+	Name         string
+	Requires     []string
+	Services     func(*container.Registry) error
+	Events       func(*event.Bus[*Application]) error
+	Routes       func(context.Context, *web.Router, *Application) error
+	ScopedRoutes func(context.Context, web.RouteScope, *Application) error
+	Commands     []console.Command
+	Assets       fs.FS
+	// AssetDirectory é a origem local opcional para publicar por link.
+	AssetDirectory string
+	Templates      fs.FS
 }
 
 // Builder é uma composição para uma única tentativa de inicialização.
@@ -42,7 +54,11 @@ type Builder struct {
 }
 
 func New(plugins ...Plugin) *Builder {
-	return &Builder{plugins: slices.Clone(plugins)}
+	plugins = slices.Clone(plugins)
+	for i := range plugins {
+		plugins[i].Requires = slices.Clone(plugins[i].Requires)
+	}
+	return &Builder{plugins: plugins}
 }
 
 // Application atende HTTP e expõe os serviços e os eventos do mesmo processo.
@@ -50,34 +66,38 @@ type Application struct {
 	Services *container.Container
 	Events   *event.Bus[*Application]
 	mux      *http.ServeMux
+	plugins  []string
 }
 
 func (a *Application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.mux.ServeHTTP(w, r)
 }
 
+// Plugins retorna os nomes carregados em ordem de dependência.
+func (a *Application) Plugins() []string { return slices.Clone(a.plugins) }
+
 // Start verifica os plugins, registra serviços e listeners, dispara Bootstrap,
 // registra as rotas e dispara Ready. Uma falha impede a publicação da aplicação.
 // O contexto também acompanha as fábricas Shared durante a vida da aplicação.
 func (b *Builder) Start(ctx context.Context) (*Application, error) {
+	return b.StartWithRoutes(ctx, nil)
+}
+
+// StartWithRoutes registra as rotas da aplicação no mesmo router dos plugins.
+func (b *Builder) StartWithRoutes(ctx context.Context, routes func(*web.Router)) (*Application, error) {
 	if !b.started.CompareAndSwap(false, true) {
 		return nil, ErrAlreadyStarted
 	}
-	names := make(map[string]bool, len(b.plugins))
-	for _, plugin := range b.plugins {
-		name := strings.TrimSpace(plugin.Name)
-		if name == "" || name != plugin.Name {
-			return nil, fmt.Errorf("app: nome de plugin inválido %q", plugin.Name)
-		}
-		if names[name] {
-			return nil, fmt.Errorf("%w: %q", ErrDuplicatePlugin, name)
-		}
-		names[name] = true
+	plugins, err := orderPlugins(b.plugins)
+	if err != nil {
+		return nil, err
 	}
-
 	registry := &container.Registry{}
 	application := &Application{Events: &event.Bus[*Application]{}, mux: http.NewServeMux()}
-	for _, plugin := range b.plugins {
+	for _, plugin := range plugins {
+		application.plugins = append(application.plugins, plugin.Name)
+	}
+	for _, plugin := range plugins {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -92,7 +112,6 @@ func (b *Builder) Start(ctx context.Context) (*Application, error) {
 			}
 		}
 	}
-	var err error
 	application.Services, err = registry.Build(ctx)
 	if err != nil {
 		return nil, err
@@ -101,7 +120,10 @@ func (b *Builder) Start(ctx context.Context) (*Application, error) {
 		return nil, err
 	}
 	router := web.NewRouter(application.mux)
-	for _, plugin := range b.plugins {
+	if routes != nil {
+		routes(router)
+	}
+	for _, plugin := range plugins {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -110,11 +132,76 @@ func (b *Builder) Start(ctx context.Context) (*Application, error) {
 				return nil, fmt.Errorf("app: rotas de %q: %w", plugin.Name, err)
 			}
 		}
+		if plugin.ScopedRoutes != nil {
+			if err := plugin.ScopedRoutes(ctx, router.Prefix(plugin.Name), application); err != nil {
+				return nil, fmt.Errorf("app: rotas de %q: %w", plugin.Name, err)
+			}
+		}
+		if plugin.Assets != nil {
+			router.Scope("/plugins/"+strings.ToLower(plugin.Name), "").Handle("", "GET /{file...}", pluginAssets(plugin.Assets))
+		}
 	}
 	if err := application.dispatch(ctx, Ready); err != nil {
 		return nil, err
 	}
 	return application, nil
+}
+
+func orderPlugins(plugins []Plugin) ([]Plugin, error) {
+	names := make(map[string]Plugin, len(plugins))
+	prefixes := make(map[string]string)
+	for _, plugin := range plugins {
+		name := strings.TrimSpace(plugin.Name)
+		if name == "" || name != plugin.Name {
+			return nil, fmt.Errorf("app: nome de plugin inválido %q", plugin.Name)
+		}
+		if _, exists := names[name]; exists {
+			return nil, fmt.Errorf("%w: %q", ErrDuplicatePlugin, name)
+		}
+		names[name] = plugin
+		if plugin.ScopedRoutes != nil || plugin.Assets != nil {
+			if !pluginSegment.MatchString(name) {
+				return nil, fmt.Errorf("app: plugin %q exige nome com letras, números ou hífen para montar rotas", name)
+			}
+			prefix := strings.ToLower(name)
+			if previous, exists := prefixes[prefix]; exists {
+				return nil, fmt.Errorf("app: plugins %q e %q usam o mesmo escopo", previous, name)
+			}
+			prefixes[prefix] = name
+		}
+	}
+
+	var ordered []Plugin
+	added, active := make(map[string]bool), make(map[string]bool)
+	var visit func(Plugin) error
+	visit = func(plugin Plugin) error {
+		if active[plugin.Name] {
+			return fmt.Errorf("app: ciclo de dependências no plugin %q", plugin.Name)
+		}
+		if added[plugin.Name] {
+			return nil
+		}
+		active[plugin.Name] = true
+		for _, name := range plugin.Requires {
+			dependency, exists := names[name]
+			if !exists {
+				return fmt.Errorf("app: plugin %q requer %q", plugin.Name, name)
+			}
+			if err := visit(dependency); err != nil {
+				return err
+			}
+		}
+		delete(active, plugin.Name)
+		added[plugin.Name] = true
+		ordered = append(ordered, plugin)
+		return nil
+	}
+	for _, plugin := range plugins {
+		if err := visit(plugin); err != nil {
+			return nil, err
+		}
+	}
+	return ordered, nil
 }
 
 func (a *Application) dispatch(ctx context.Context, name string) error {

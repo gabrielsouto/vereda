@@ -2,6 +2,8 @@ package migrations_test
 
 import (
 	"database/sql"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gabrielsouto/vereda/bake"
@@ -9,6 +11,61 @@ import (
 	"github.com/gabrielsouto/vereda/migrate"
 	_ "modernc.org/sqlite"
 )
+
+func TestPlanoEHistoricoDeMigrations(t *testing.T) {
+	ctx := t.Context()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	db.SetMaxOpenConns(1)
+	versions := migrations.Notes(migrate.SQLite)
+	runner := migrate.Runner{DB: db, Dialect: migrate.SQLite, Migrations: versions}
+	target := migrate.ChangeOptions{Target: versions[0].Version}
+	plan, err := runner.Preview(ctx, target)
+	if err != nil || !slices.Equal(plan, versions[0].Up) {
+		t.Fatalf("preview: %v, %v", plan, err)
+	}
+	var tables int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'").Scan(&tables); err != nil || tables != 0 {
+		t.Fatalf("preview alterou o banco: %d, %v", tables, err)
+	}
+	checkStatus := func(first, second bool) {
+		t.Helper()
+		state, err := runner.Status(ctx)
+		if err != nil || len(state) != 2 || state[0].Applied != first || state[1].Applied != second {
+			t.Fatalf("histórico %v, erro %v", state, err)
+		}
+	}
+	if err := runner.Change(ctx, migrate.ChangeOptions{Count: 1}); err != nil {
+		t.Fatal(err)
+	}
+	checkStatus(true, false)
+	fake := migrate.ChangeOptions{Fake: true, Count: 1}
+	plan, err = runner.Preview(ctx, fake)
+	if err != nil || len(plan) != 1 || !strings.HasPrefix(plan[0], "INSERT INTO vereda_schema_versions") {
+		t.Fatalf("preview fake: %v, %v", plan, err)
+	}
+	if err := runner.Change(ctx, fake); err != nil {
+		t.Fatal(err)
+	}
+	checkStatus(true, true)
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('notes') WHERE name = 'description'").Scan(&tables); err != nil || tables != 0 {
+		t.Fatalf("fake executou DDL: %d, %v", tables, err)
+	}
+	if err := runner.Change(ctx, migrate.ChangeOptions{Reverse: true, Target: versions[0].Version, Fake: true}); err != nil {
+		t.Fatal(err)
+	}
+	checkStatus(true, false)
+	if err := runner.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.Change(ctx, migrate.ChangeOptions{Reverse: true, Target: versions[0].Version}); err != nil {
+		t.Fatal(err)
+	}
+	checkStatus(true, false)
+}
 
 func TestNotesMigrations(t *testing.T) {
 	ctx := t.Context()

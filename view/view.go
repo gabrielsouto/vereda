@@ -36,6 +36,8 @@ type Config struct {
 	// Layouts associa nome da página ao nome do layout, sem .html.
 	// Por exemplo, "Error/error500": "error" usa layout/error.html.
 	Layouts map[string]string
+	// Page restringe a compilação a uma página, mantendo layouts e includes.
+	Page string
 }
 
 // New lê o layout e todos os templates de fsys. Cada template é combinado ao
@@ -54,6 +56,11 @@ func NewConfigured(fsys fs.FS, config Config) (*View, error) {
 	base, err := readTemplates(fsys)
 	if err != nil {
 		return nil, err
+	}
+	if config.Page != "" {
+		if err := selectPage(base, config.Page); err != nil {
+			return nil, err
+		}
 	}
 	funcs := make(template.FuncMap)
 	for name, call := range config.Helpers {
@@ -84,12 +91,39 @@ func NewConfigured(fsys fs.FS, config Config) (*View, error) {
 				overrides[file] = source
 			}
 		}
+		if config.Page != "" {
+			if err := selectPage(overrides, config.Page); err != nil {
+				return nil, fmt.Errorf("view: tema %q: %w", name, err)
+			}
+		}
 		v.themes[name], err = compilePages(overrides, funcs, config.Layouts)
 		if err != nil {
 			return nil, fmt.Errorf("view: tema %q: %w", name, err)
 		}
 	}
 	return v, nil
+}
+
+func selectPage(files map[string]string, page string) error {
+	name := strings.TrimSuffix(page, ".html") + ".html"
+	if _, exists := files[name]; !exists || !isPage(name) {
+		return fmt.Errorf("view: página %q não encontrada", page)
+	}
+	for file := range files {
+		if file != name && isPage(file) {
+			delete(files, file)
+		}
+	}
+	return nil
+}
+
+func isPage(file string) bool {
+	switch section, _, _ := strings.Cut(file, "/"); section {
+	case "layout", "element", "cell", "email":
+		return false
+	default:
+		return true
+	}
 }
 
 func readTemplates(fsys fs.FS) (map[string]string, error) {
@@ -125,8 +159,7 @@ func compilePages(files map[string]string, funcs template.FuncMap, layouts map[s
 	}
 	frames := make(map[string]*template.Template)
 	for _, file := range slices.Sorted(maps.Keys(files)) {
-		if strings.HasPrefix(file, "layout/") || strings.HasPrefix(file, "element/") ||
-			strings.HasPrefix(file, "cell/") || strings.HasPrefix(file, "email/") {
+		if !isPage(file) {
 			continue
 		}
 		name := strings.TrimSuffix(file, ".html")

@@ -41,6 +41,10 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	if err != nil {
 		return nil, nil, err
 	}
+	locale, err := openLocale(ctx, cfg.Locale, registry)
+	if err != nil {
+		return nil, nil, err
+	}
 	email, err := openEmail(cfg)
 	if err != nil {
 		return nil, nil, err
@@ -49,11 +53,12 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	if err != nil {
 		return nil, nil, err
 	}
-	app, err := routes(cfg, logger)
+	app, err := routes(ctx, cfg, logger)
 	if err != nil {
 		return nil, nil, errors.Join(err, closeLogs())
 	}
-	databases, closeDatabases, err := openDatabases(ctx, cfg, logger)
+	modelCache, _ := registry.Get("_vereda_model_")
+	databases, closeDatabases, err := openDatabases(ctx, cfg, logger, modelCache)
 	if err != nil {
 		return nil, nil, errors.Join(err, closeLogs())
 	}
@@ -69,7 +74,7 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	if cfg.LogRequests {
 		app = logging.Requests(logger)(app)
 	}
-	app = withDatabases(databases, withCaches(registry, withEmail(email, app)))
+	app = withLocale(locale, withDatabases(databases, withCaches(registry, withEmail(email, app))))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		app.ServeHTTP(w, r.WithContext(logging.WithLogger(r.Context(), logger)))
 	}), func() error {

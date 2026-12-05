@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gabrielsouto/vereda/migrate"
@@ -23,7 +24,7 @@ func NewSQLSessionStore[T any](db *sql.DB, dialect migrate.Dialect) (*SQLSession
 		return nil, errors.New("web: sessão SQL exige conexão")
 	}
 	switch dialect {
-	case migrate.SQLite, migrate.MySQL, migrate.SQLServer:
+	case migrate.SQLite, migrate.MySQL, migrate.SQLServer, migrate.PostgreSQL:
 		return &SQLSessionStore[T]{db: db, dialect: dialect}, nil
 	default:
 		return nil, fmt.Errorf("web: dialeto de sessão SQL desconhecido %q", dialect)
@@ -69,7 +70,7 @@ ON CONFLICT(id) DO UPDATE SET data = excluded.data, expires = excluded.expires, 
 ON DUPLICATE KEY UPDATE data = ?, expires = ?, modified = ?`
 		args = append(args, data, expires.Unix(), now)
 	}
-	_, err = s.db.ExecContext(ctx, statement, args...)
+	_, err = s.db.ExecContext(ctx, s.bind(statement), args...)
 	return err
 }
 
@@ -80,7 +81,7 @@ func (s *SQLSessionStore[T]) Get(ctx context.Context, key string) (T, bool, erro
 	if s.dialect == migrate.SQLServer {
 		statement = "SELECT data FROM sessions WHERE id = @p1 AND expires > @p2"
 	}
-	err := s.db.QueryRowContext(ctx, statement, key, time.Now().Unix()).Scan(&data)
+	err := s.db.QueryRowContext(ctx, s.bind(statement), key, time.Now().Unix()).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return value, false, nil
 	}
@@ -99,7 +100,7 @@ func (s *SQLSessionStore[T]) Delete(ctx context.Context, key string) error {
 	if s.dialect == migrate.SQLServer {
 		statement = "DELETE FROM sessions WHERE id = @p1"
 	}
-	_, err := s.db.ExecContext(ctx, statement, key)
+	_, err := s.db.ExecContext(ctx, s.bind(statement), key)
 	return err
 }
 
@@ -108,7 +109,7 @@ func (s *SQLSessionStore[T]) Move(ctx context.Context, from, to string) (bool, e
 	if s.dialect == migrate.SQLServer {
 		statement = "UPDATE sessions SET id = @p1 WHERE id = @p2 AND expires > @p3"
 	}
-	result, err := s.db.ExecContext(ctx, statement, to, from, time.Now().Unix())
+	result, err := s.db.ExecContext(ctx, s.bind(statement), to, from, time.Now().Unix())
 	if err != nil {
 		return false, err
 	}
@@ -122,9 +123,23 @@ func (s *SQLSessionStore[T]) Purge(ctx context.Context, now time.Time) (int64, e
 	if s.dialect == migrate.SQLServer {
 		statement = "DELETE FROM sessions WHERE expires <= @p1"
 	}
-	result, err := s.db.ExecContext(ctx, statement, now.Unix())
+	result, err := s.db.ExecContext(ctx, s.bind(statement), now.Unix())
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+// bind converte os marcadores dos comandos fixos do store para PostgreSQL.
+func (s *SQLSessionStore[T]) bind(statement string) string {
+	if s.dialect != migrate.PostgreSQL {
+		return statement
+	}
+	parts := strings.Split(statement, "?")
+	var query strings.Builder
+	query.WriteString(parts[0])
+	for i, part := range parts[1:] {
+		fmt.Fprintf(&query, "$%d%s", i+1, part)
+	}
+	return query.String()
 }

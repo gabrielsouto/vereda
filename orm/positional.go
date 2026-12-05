@@ -5,11 +5,16 @@ import (
 	"database/sql"
 	"fmt"
 	"regexp"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // MySQL usa LIMIT/OFFSET, como o SQLite. O driver do MySQL não aceita
 // parâmetros nomeados; abra a conexão com Positional.
 var MySQL = Dialect{limit: SQLite.limit}
+
+// PostgreSQL usa LIMIT/OFFSET e RETURNING para devolver a identidade.
+var PostgreSQL = Dialect{limit: SQLite.limit, returningIdentity: true}
 
 var namedParam = regexp.MustCompile(`@([A-Za-z_][A-Za-z0-9_]*)`)
 
@@ -17,17 +22,22 @@ var namedParam = regexp.MustCompile(`@([A-Za-z_][A-Za-z0-9_]*)`)
 // O ORM escreve @title e passa sql.Named("title", ...); aqui cada @nome vira ?
 // e os valores seguem na ordem em que aparecem no SQL, como o Cake faz ao
 // preparar a consulta para cada driver.
-func Positional(db *sql.DB) Queryer { return positional{db: db} }
+func Positional(db *sql.DB) Queryer { return positional{db: db, bind: rebind} }
+
+// PostgreSQLQueries adapta os parâmetros do ORM para um pool PostgreSQL.
+// Consultas com parâmetros nativos ($1, $2, …) passam diretamente ao driver.
+func PostgreSQLQueries(db *sql.DB) Queryer { return positional{db: db, bind: rebindPostgreSQL} }
 
 type positional struct {
-	db interface {
+	bind func(string, []any) (string, []any, error)
+	db   interface {
 		QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 		ExecContext(context.Context, string, ...any) (sql.Result, error)
 	}
 }
 
 func (p positional) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	q, a, err := rebind(query, args)
+	q, a, err := p.bind(query, args)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +45,7 @@ func (p positional) QueryContext(ctx context.Context, query string, args ...any)
 }
 
 func (p positional) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	q, a, err := rebind(query, args)
+	q, a, err := p.bind(query, args)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +62,25 @@ func (p positional) BeginQueryer(ctx context.Context) (Queryer, *sql.Tx, error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	return positional{db: tx}, tx, nil
+	return positional{db: tx, bind: p.bind}, tx, nil
+}
+
+func rebindPostgreSQL(query string, args []any) (string, []any, error) {
+	named := make(pgx.StrictNamedArgs)
+	for _, arg := range args {
+		if value, ok := arg.(sql.NamedArg); ok {
+			named[value.Name] = value.Value
+		}
+	}
+	if len(named) == 0 {
+		return query, args, nil
+	}
+	for _, arg := range args {
+		if _, ok := arg.(sql.NamedArg); !ok {
+			return "", nil, fmt.Errorf("orm: parâmetros nomeados e posicionais misturados")
+		}
+	}
+	return named.RewriteQuery(context.Background(), nil, query, nil)
 }
 
 func rebind(query string, args []any) (string, []any, error) {

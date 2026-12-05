@@ -12,8 +12,9 @@ import (
 
 // Dialect guarda os trechos de SQL que mudam entre bancos, como os Drivers do Cake.
 type Dialect struct {
-	limit          func(statement string) string
-	outputIdentity bool
+	limit             func(statement string) string
+	outputIdentity    bool
+	returningIdentity bool
 }
 
 var (

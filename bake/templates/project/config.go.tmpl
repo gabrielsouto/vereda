@@ -8,15 +8,18 @@ import (
 	"io/fs"
 	"strconv"
 
+	"github.com/gabrielsouto/vereda/app"
 	"github.com/gabrielsouto/vereda/config"
 )
 
 // Config reúne a configuração da aplicação, como o config/app.php do Cake.
 type Config struct {
+	Plugins []app.Plugin `json:"-"`
 	Name     string `json:"name"`
 	Greeting string `json:"greeting"`
 	Debug    bool   `json:"debug"`
 	Session  SessionConfig `json:"session"`
+	Locale LocaleConfig `json:"locale"`
 	Database DatabaseConfig `json:"database"`
 	Datasources config.Named[DatabaseConfig] `json:"datasources"`
 	Caches config.Named[CacheConfig] `json:"caches"`
@@ -102,6 +105,8 @@ func loadConfig(files fs.FS) (Config, error) {
 				"APP_DB_DRIVER": &c.Database.Driver, "APP_DB_DSN": &c.Database.DSN,
 				"APP_LOG_DIR": &c.LogDirectory,
 				"APP_CACHE_DIR": &c.CacheDirectory,
+				"APP_DEFAULT_LOCALE": &c.Locale.Language, "APP_FALLBACK_LOCALE": &c.Locale.Fallback,
+				"APP_DEFAULT_TIMEZONE": &c.Locale.Timezone,
 			} {
 				if value, ok := lookup(key); ok {
 					*target = value

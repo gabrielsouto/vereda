@@ -2,6 +2,8 @@
 
 Este roteiro cobre o que um desenvolvedor pode usar a partir de uma instalação limpa do CakePHP, incluindo as ferramentas que o Composer instala por padrão em desenvolvimento. O equivalente no Vereda pode ser uma API Go, um comando ou um recurso da biblioteca padrão. O critério é que a aplicação consiga realizar a mesma tarefa, com resultados equivalentes nos casos normais, nos erros e nas opções documentadas.
 
+O princípio que orienta cada item: **ser fiel ao CakePHP na experiência de desenvolvimento, nas convenções e nos recursos, mas ser idiomático em Go na implementação e na arquitetura interna.**
+
 ## Referência reproduzida
 
 ```powershell
@@ -29,8 +31,8 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 | IP-02 | Em andamento | Completar bootstrap e configuração de aplicação. Cobrir prioridades de configuração padrão/local/ambiente, `.env`, configuração de logs, cache, e-mail, bancos, sessão, locale e debug; verificar configuração ausente ou inválida e isolamento entre desenvolvimento e produção. [Modo debug](#ip-01-e-ip-02--aplicação-gerada) · [Configuração de logs](#ip-02--configuração-de-logs) · [Cache da aplicação](#ip-02--cache-da-aplicação) · [E-mail](#ip-02--e-mail) · [Conexões](#ip-02--conexões-de-banco). |
 | IP-03 | Em andamento | Completar ferramentas do console do núcleo. Cobrir `server`, `version`, `benchmark` e recomputação de contadores (`counter_cache`). Manter comportamento equivalente de ajuda, argumentos, autocompletar, código de saída e falha. Para o servidor, testar execução e encerramento com o runner de desenvolvimento e as possibilidades de serviço oferecidas pelo comando da referência. [Aceites executados](#ip-03--console-da-instalação). |
 | IP-04 | Em andamento | Completar `routes generate` e `i18n init`; fechar a comparação de `routes`, `routes check`, `cache list/clear/clear_all/clear_group`, `schema_cache build/clear` e `i18n extract`, incluindo opções, falhas, saída e seleção de configuração. [Aceites já executados](#ip-04--comandos-de-manutenção). |
-| IP-05 | Implementar | Completar instalação, descoberta, registro e ciclo de plugins no Go. Cobrir `plugin list/loaded/load/unload`, disponibilidade por ambiente/CLI, dependências, hooks, escopo de rotas e persistência da configuração. Testar plugins locais e vindos de outro módulo. |
-| IP-06 | Implementar | Completar `plugin assets copy/remove/symlink`, incluindo fallback de cópia, remoção seletiva, publicação e serviço de arquivos por plugin. Verificar caminhos de compilação, execução e desenvolvimento. |
+| IP-05 | Em andamento | Registro no projeto gerado, `plugin list/loaded/load/unload`, configuração persistente, dependências, comandos e rotas por ambiente. Restam as variantes de hooks, descoberta, instalação e comparação da CLI de referência. [Aceite executado](#ip-05-e-ip-06--plugins). |
+| IP-06 | Em andamento | Assets de plugins compilados são atendidos por `app.Plugin.Assets`. Completar `copy/remove/symlink`, fallback, remoção seletiva e validação dos caminhos de publicação. [Aceite executado](#ip-05-e-ip-06--plugins). |
 
 ### HTTP, controllers e apresentação
 
@@ -51,7 +53,7 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 
 | ID | Estado | Trabalho e critério de aceite |
 | --- | --- | --- |
-| IP-17 | Implementar | Acrescentar PostgreSQL. A referência traz MySQL, PostgreSQL, SQLite e SQL Server. Provar PostgreSQL do driver ao Bake, passando por bind, quoting, identidade, tipos, transações, introspecção, DDL, migrations, ORM e testes HTTP. Preservar o aceite nos três dialetos existentes. |
+| IP-17 | Em andamento | PostgreSQL com driver pgx, parâmetros do ORM, identidade, DDL, migrations, inspeção, Bake e action HTTP em laboratório. Restam variantes de tipos e quoting no ORM, CRUD gerado via CLI e a regressão com os quatro bancos. [Aceite executado](#ip-17-e-ip-25--postgresql-e-evolução-de-esquema). |
 | IP-18 | Conferir | Fechar conexões, pool, transações e esquema. Cobrir conexões nomeadas, URLs/DSNs, múltiplas bases, aliases, tipos customizados, conversão de lotes, savepoints, catálogos e constraints. Validar por dialeto os tipos booleanos, UUID/binário, temporal com precisão/fuso, decimal, JSON, enum e nulos. |
 | IP-19 | Conferir | Completar o construtor de consultas. Conferir operações de leitura e escrita, binds, expressões compostas, funções, projeções, joins, subconsultas, operações de conjuntos, CTEs, janelas, consultas correlacionadas, tuple comparisons, hints e bloqueios quando expostos pelo dialeto. Comparar tipos, resultados, alterações de estado e erros. |
 | IP-20 | Conferir | Completar o ciclo de Tables/Entities. Conferir descoberta e aliases, tabelas genéricas, `get`/finders nomeados, hidratação e seleção de colunas, valores virtuais/ocultos, alterações parciais, marshalling de campos permitidos e aninhados, ciclo de eventos e regras de aplicação. |
@@ -59,8 +61,8 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 | IP-22 | Conferir | Fechar persistência de entidades e grafos. Conferir criação, edição, `saveMany`/`deleteMany`, operações em lote, estratégias de append/replace, `link`/`unlink`, regras, cascatas, gravações com chaves compostas e rollback em falha. Usar as mesmas fixtures e conferir as tabelas e associações após cada operação. |
 | IP-23 | Conferir | Fechar `Timestamp`, `CounterCache`, `Tree` e `Translate`, incluindo estratégias de tradução, configuração, finders, hooks, escopos, reconstrução, atualização em lote e limites transacionais. Aproveitar os testes atuais do CMS e acrescentar as variantes que faltam. |
 | IP-24 | Conferir | Completar validação e Forms, incluindo catálogo de regras por tipo e locale, mensagens e contexto, conjuntos e condições em create/update, dados ausentes/zero/nulos, callbacks, formulários sem tabela, arrays aninhados e regras relacionais de unicidade e referência. |
-| IP-25 | Implementar | Completar operações de schema e geração de migrations. Cobrir mudança/rename de coluna e tabela, índices e constraints, opções por dialeto, snapshot e diff, emissão repetível e reversibilidade. Aplicar o resultado em banco vazio e sobre uma versão anterior. |
-| IP-26 | Implementar | Completar CLI de migrations. Comparar `dump`, `mark_migrated`, `migrate`, `reset`, `rollback`, `status`, `upgrade` com os equivalentes Go, incluindo versões-alvo, seleção por conexão/plugin, estado legado, histórico e interrupção. Executar comandos que escrevem apenas em bases fictícias. |
+| IP-25 | Em andamento | Há API de rename de coluna e tabela, alteração de tipo e nulabilidade, snapshot e diff. Validar as variantes restantes por dialeto, incluindo recriação de tabelas SQLite em mudanças de tipo ou nulabilidade, novas constraints e geradores CLI. [Aceite executado](#ip-17-e-ip-25--postgresql-e-evolução-de-esquema). |
+| IP-26 | Em andamento | O runner e os comandos `up` e `down` do CMS aceitam alvo, quantidade, preview e atualização apenas do histórico. O CMS também registra `mark_migrated` e `dump` (snapshot JSON). Restam `reset` e `upgrade`, seleção por conexão/plugin e demais opções. [Aceite executado](#ip-26--seleção-e-histórico-de-migrations). |
 | IP-27 | Implementar | Completar seeds gerados e versionados, com `seeds run/status/reset`, seleção, ordenação/dependências e controle de execução. Verificar reaplicação, falha parcial e isolamento de conexão. |
 
 ### Cache, logs, correio, localização e APIs auxiliares
@@ -85,7 +87,7 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 | IP-38 | Conferir | Fechar personalização do Bake. Comparar seleção de tema/templates, opções, escopo, nomes, regeneração parcial, confirmação de sobrescrita, extensões de comandos e geração automatizada sem interação. |
 | IP-39 | Implementar | Completar Debug Kit. Acrescentar interface navegável e histórico correlacionado, com equivalentes dos painéis de cache, depreciações, ambiente, histórico, arquivos, logs, e-mail, pacotes, plugins, request, rotas, sessão, SQL, tempo e variáveis. Cobrir renderização, comandos/rotas que o expõem, acionamento em desenvolvimento, limites e configuração de storage. |
 | IP-40 | Conferir | Completar TestSuite e o workflow instalado de teste. Demonstrar fixtures, seleção de bases, teste HTTP/CLI, mocks e pontos de substituição, headers/sessão/cookies/forms/uploads, inspeção de eventos/logs/e-mails, asserções, filtros e relatórios/cobertura quando oferecidos pelo runner. Mapear para `testing`, `httptest`, `go test` e helpers do Vereda. |
-| IP-41 | Implementar | Entregar o equivalente Go à verificação de estilo e ao comando `check` do esqueleto. Uma instalação nova deve ter um fluxo documentado que formate, inspecione e teste a aplicação, com controle de escopo e código de saída confiável. Usar `gofmt`, `go vet` e `go test` onde atendem aos comportamentos do processo de desenvolvimento. |
+| IP-41 | Verificado | O esqueleto documenta `go tool vereda check` e o modo `--fix`, com `gofmt`, `go vet` e `go test`, escopo por pacote e código de saída. [Aceite executado](#ip-41--checagem-da-aplicação). |
 
 ### Fechamento da cobertura
 
@@ -156,6 +158,39 @@ O projeto gerado abre as fontes de `datasources` no bootstrap e disponibiliza po
 
 `python scripts/comparar-artigos.py --configuracao-bancos $projeto --console-cake $dev` comparou a seleção pelo nome, a reutilização da conexão e o isolamento de duas bases SQLite em memória com `ConnectionManager` do CakePHP 5.4.5. Os testes Go conferiram precedência, sessão e action no mesmo pool, encerramento e diagnóstico sem expor o DSN. A regressão de sessão passou com Go em SQL Server 2025 (`vereda_teste_f5836f2cfb05`) e MySQL 8.4.13 (`vereda_teste_d92cb832bf28`) e a referência em SQLite. O aceite de aliases, tipos, schema e transações segue no IP-18.
 
+### IP-02 · Locale e cache de esquema
+
+O projeto gerado configura idioma, fallback, fuso e diretório de catálogos. As actions têm acesso ao tradutor e ao fuso da requisição. Os templates recebem `locale` e `translate`. O perfil `_vereda_translations_` reaproveita a leitura dos catálogos. Cada conexão expõe um `Schema` que recebe o perfil `_vereda_model_` com chaves isoladas por conexão. O teste local conferiu precedência, configuração inválida, atualização dos arquivos e reaproveitamento dos catálogos.
+
+`--configuracao-locale` confrontou gettext, números e fuso em en_US/UTC e pt_BR/America/Sao_Paulo com o CakePHP 5.4.5. `--configuracao-bancos` conferiu nome, dados e cache de esquema nas duas conexões em SQLite. Os perfis ainda precisam ser conferidos nas demais variantes do bootstrap.
+
+### IP-17 e IP-25 · PostgreSQL e evolução de esquema
+
+Em PostgreSQL 17.12, `--postgres-padrao` comparou com CakePHP 5.4.5 identidade, colunas, leitura de entidade e rollback de uma gravação. O teste Go também exercitou binds nas queries e transações, introspecção de índice e chave estrangeira, geração pelo Bake, paginação, action HTTP, DDL inicial e sessão SQL. Cada implementação usou seu próprio schema fictício na mesma instância. O teste verificou que a falha de uma migration reverteu seu DDL e não gravou a versão no histórico.
+
+O mesmo comparador executou rename da tabela e da coluna, ampliou a coluna e acrescentou um campo. Comparou o dado preservado e a descrição do novo esquema com a referência. No Go, `Snapshot` e `Diff` emitiram a segunda migration, e o rollback recuperou o esquema anterior. Renames precisam ser declarados explicitamente. O diff cobre as operações modeladas por `schema.Table`, preservando a ordem de criação das dependências entre tabelas. Ainda faltam variantes de catálogo, constraints, opções por dialeto, mudanças de coluna por recriação no SQLite e um fluxo integral de CRUD gerado em PostgreSQL.
+
+```powershell
+$env:VEREDA_POSTGRES_TEST_DSN = 'postgres://vereda:vereda-fixture@127.0.0.1:15432/vereda?sslmode=disable'
+python scripts/comparar-artigos.py --postgres-padrao $projeto --console-cake $dev --console-php-arg=-d --console-php-arg=extension=pdo_pgsql
+```
+
+Use uma base fictícia PostgreSQL já iniciada, com permissão para criar e remover os schemas da comparação.
+
+### IP-41 · Checagem da aplicação
+
+`composer check` passou no esqueleto CakePHP com 9 testes, 23 asserções e o código de estilo selecionado no manifesto. No projeto Go gerado, `go tool vereda check` passou na aplicação limpa, recusou um arquivo de teste sem formatação e aceitou `./cmd/...` enquanto esse arquivo estava fora do escopo. `--fix` formatou o arquivo e passou nos testes. Uma falha intencional de teste num arquivo já formatado retornou código 1. O comando também integra `validar-modulo.py` ao verificar um projeto novo por versão.
+
+### IP-26 · Seleção e histórico de migrations
+
+`scripts/validar-cms.ps1 -Migracoes` conferiu com CakePHP 5.4.5 em SQL Server 2025 e MySQL 8.4.13 o preview da primeira migration, o registro isolado da versão 2 com `mark_migrated --only`, a remoção do registro com `rollback --fake` e aplicação e reversão com alvo. O comparador verificou o esquema e o histórico depois de cada operação, em bases fictícias próprias de cada ferramenta. O teste SQLite em memória verificou que o preview em banco vazio deixa inclusive o histórico intacto e que o modo fake não aplica DDL.
+
+### IP-05 e IP-06 · Plugins
+
+`--escopo-plugins --console-cake <instalação>` comparou a rota de um plugin e o resultado de servir um CSS e solicitar um arquivo ausente. As rotas do plugin Go usam o prefixo do nome e os arquivos do `fs.FS` do plugin usam `/plugins/<nome>/`. O teste Go confere que as dependências são iniciadas primeiro e que um ciclo ou uma dependência ausente bloqueiam a inicialização.
+
+O Bake gera o registro de plugins. O console grava a seleção em `config/plugins.json`, com exclusão mútua durante a edição, e verifica a disponibilidade por ambiente e entrada. Aplicações importam plugins de módulos Go pela resolução normal do Go. Ainda é preciso concluir a comparação dos comandos do CakePHP e os comandos de publicação dos próprios assets.
+
 ### IP-02 e IP-11 · Motores de sessão
 
 O projeto gerado mantém o motor em memória por padrão. Com `session.engine` igual a `database`, o servidor abre o driver escolhido em `database`, verifica o schema `sessions` durante o bootstrap e fecha a conexão ao encerrar. A aplicação obtém a sessão tipada pela requisição. O cookie leva só o identificador, usa `HttpOnly` e ativa `Secure` por padrão em produção. O projeto gerado requer Go 1.26 para as versões dos drivers de SQLite, MySQL e SQL Server já usadas no CMS.
@@ -188,7 +223,7 @@ A aplicação gerada pode associar um nome de `session.engine` a uma fábrica em
 
 ### IP-03 · Console da instalação
 
-- O executável gerado responde a `server -H 127.0.0.1 -p <porta>`. A comparação abriu o Vereda e o `bin/cake.php server` em portas próprias no Windows, conferiu a primeira navegação e o CSS, enviou Ctrl+Break e verificou o fechamento das duas portas. O processo Go saiu com código zero. As opções específicas de execução do CakePHP, incluindo seleção de runner e diretório público em tempo de execução, ainda precisam de equivalentes ou de evidência.
+- O executável gerado responde a `server -H 127.0.0.1 -p <porta>`. A comparação abriu o Vereda e o `bin/cake.php server` em portas próprias no Windows, conferiu a primeira navegação e o CSS, enviou Ctrl+Break e verificou o fechamento das duas portas. O processo Go saiu com código zero. `--servidor-padrao <pasta-gerada>` conferiu `-d` com GET, HEAD, arquivo fora do diretório público e encerramento. A escolha de runner e as demais opções específicas do CakePHP permanecem em revisão.
 - O gerador e o console gerado mostram sua versão compilada com `version`, e o modo `-v` também informa o runtime. O CLI de desenvolvimento `vereda benchmark` faz GETs sequenciais, lê o corpo inteiro e respeita o limite total de tempo. O comparador `--console-padrao` conferiu o modo verboso e três requisições contra a mesma fixture local. A comparação verificou o comando, sem usar as estatísticas para medir diferença de desempenho entre os frameworks.
 - `validar-modulo.py` instalou a pseudoversão local `v0.0.0-20261204085901-1c8c3ec9dfc7`, conferiu a versão informada pelo binário e compilou e testou um novo projeto fora do checkout. O console gerado informou a mesma versão da dependência.
 - O CMS ganhou `counter_cache <modelo>` com `--assoc`, `--limit` e `--page`, incluindo `-a`, `-l` e `-p`. O teste SQLite e a comparação de `Articles` comprovaram que a página 2 corrigiu só o segundo autor e que a rodada completa restaurou os contadores. A repetição manteve o mesmo resultado. `validar-cms.ps1 -CounterCache` passou no SQL Server 2025 (`vereda_teste_9aac76fbafbe`) e no MySQL 8.4.13 (`vereda_teste_a94fb387e1ca`). O comando registrado para `EditorialNotes` usa as mesmas contagens filtradas das gravações do CMS. A comparação direta dessa variante e a ampliação para chaves de ligação diferentes de `id` fazem parte do trabalho restante.

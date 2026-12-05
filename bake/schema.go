@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/gabrielsouto/vereda/schema"
 )
 
 // Column descreve uma coluna lida do banco.
@@ -73,7 +75,7 @@ func (t Table) DisplayField() string {
 	return "id"
 }
 
-// Introspect lê o esquema da tabela. dialect é "sqlite", "sqlserver" ou "mysql".
+// Introspect lê o esquema da tabela em SQLite, SQL Server, MySQL ou PostgreSQL.
 func Introspect(ctx context.Context, db *sql.DB, dialect, table string) (Table, error) {
 	if !regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(table) {
 		return Table{}, fmt.Errorf("bake: nome de tabela inválido %q", table)
@@ -86,6 +88,8 @@ func Introspect(ctx context.Context, db *sql.DB, dialect, table string) (Table, 
 		s = sqlserverReader{db}
 	case "mysql":
 		s = mysqlReader{db}
+	case "postgres":
+		s = postgresReader{db: db, inspected: make(map[string]schema.Table)}
 	default:
 		return Table{}, fmt.Errorf("bake: dialeto desconhecido %q", dialect)
 	}

@@ -42,7 +42,7 @@ func projectSchemas() ([]File, error) {
 		},
 	}
 	var files []File
-	for _, dialect := range []migrate.Dialect{migrate.SQLite, migrate.MySQL, migrate.SQLServer} {
+	for _, dialect := range []migrate.Dialect{migrate.SQLite, migrate.MySQL, migrate.SQLServer, migrate.PostgreSQL} {
 		for _, table := range tables {
 			m, err := schema.Migration(1, table.Name, dialect, schema.CreateTable(table))
 			if err != nil {

@@ -11,6 +11,29 @@ import (
 	"testing/fstest"
 )
 
+func TestValidacaoDeIncludesNaCompilacao(t *testing.T) {
+	source := fstest.MapFS{
+		"layout/default.html": {Data: []byte(`{{template "content" .}}`)},
+		"page.html":           {Data: []byte(`{{define "content"}}{{if .}}{{template "element/label" .}}{{end}}{{end}}`)},
+		"element/label.html":  {Data: []byte(`<p>{{.}}</p>`)},
+	}
+	compiled, err := New(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := compiled.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	delete(source, "element/label.html")
+	compiled, err = New(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := compiled.Validate(); err == nil || !strings.Contains(err.Error(), "element/label") {
+		t.Fatalf("include ausente: %v", err)
+	}
+}
+
 func TestThemeCellAndBlocks(t *testing.T) {
 	base := fstest.MapFS{
 		"layout/default.html": {Data: []byte(`<title>{{block "title" .}}Padrão{{end}}</title>{{template "content" .}}`)},

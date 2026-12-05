@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -15,7 +16,11 @@ import (
 	"time"
 
 	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/cache"
+	"github.com/gabrielsouto/vereda/migrate"
+	"github.com/gabrielsouto/vereda/schema"
 	_ "github.com/go-sql-driver/mysql"
+	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "github.com/microsoft/go-mssqldb"
 	_ "modernc.org/sqlite"
 )
@@ -26,7 +31,7 @@ func withDatabases(connections orm.Connections, next http.Handler) http.Handler 
 	})
 }
 
-func openDatabases(ctx context.Context, cfg Config, logger *slog.Logger) (orm.Connections, func() error, error) {
+func openDatabases(ctx context.Context, cfg Config, logger *slog.Logger, modelCache *cache.Cache) (orm.Connections, func() error, error) {
 	profiles := maps.Clone(cfg.Datasources)
 	if profiles == nil {
 		profiles = make(map[string]DatabaseConfig)
@@ -66,9 +71,28 @@ func openDatabases(ctx context.Context, cfg Config, logger *slog.Logger) (orm.Co
 		if err != nil {
 			return nil, nil, errors.Join(fmt.Errorf("conexão %q: %w", name, err), closeAll())
 		}
+		connection.Schema = configuredSchema(profiles[name], name, cfg.Debug, connection, modelCache)
 		connections[name] = connection
 	}
 	return connections, closeAll, nil
+}
+
+func configuredSchema(cfg DatabaseConfig, name string, debug bool, connection orm.Connection, profile *cache.Cache) *schema.Cached {
+	if profile == nil {
+		return nil
+	}
+	local := *profile
+	if cfg.Driver == "sqlite" && (strings.Contains(cfg.DSN, ":memory:") || strings.Contains(cfg.DSN, "mode=memory")) {
+		// Bancos efêmeros podem ter o mesmo DSN e esquemas diferentes.
+		if _, off := profile.Store.(cache.Null); !off {
+			local.Store = &cache.Memory{}
+		}
+	}
+	key := sha256.Sum256([]byte(fmt.Sprintf("%q %q %q %t", name, cfg.Driver, cfg.DSN, debug)))
+	local.Prefix += fmt.Sprintf("%x_", key[:16])
+	return &schema.Cached{
+		Cache: &local, DB: connection.Queries, Dialect: migrate.Dialect(connection.Driver),
+	}
 }
 
 func openDatabase(ctx context.Context, cfg DatabaseConfig, logger *slog.Logger) (orm.Connection, error) {
@@ -84,6 +108,8 @@ func openDatabase(ctx context.Context, cfg DatabaseConfig, logger *slog.Logger) 
 		}
 	case "mysql":
 		dialect = orm.MySQL
+	case "postgres":
+		dialect = orm.PostgreSQL
 	case "sqlserver":
 		dialect = orm.SQLServer
 	default:
@@ -98,7 +124,11 @@ func openDatabase(ctx context.Context, cfg DatabaseConfig, logger *slog.Logger) 
 	if cfg.Driver == "sqlite" && cfg.DSN == ":memory:" && cfg.MaxIdle != nil && *cfg.MaxIdle == 0 {
 		return orm.Connection{}, errors.New("SQLite :memory: exige manter a conexão ociosa")
 	}
-	db, err := sql.Open(cfg.Driver, cfg.DSN)
+	driver := cfg.Driver
+	if driver == "postgres" {
+		driver = "pgx"
+	}
+	db, err := sql.Open(driver, cfg.DSN)
 	if err != nil {
 		return orm.Connection{}, errors.New("não foi possível abrir o banco")
 	}
@@ -118,6 +148,9 @@ func openDatabase(ctx context.Context, cfg DatabaseConfig, logger *slog.Logger) 
 	var queries orm.Queryer = db
 	if cfg.Driver == "mysql" {
 		queries = orm.Positional(db)
+	}
+	if cfg.Driver == "postgres" {
+		queries = orm.PostgreSQLQueries(db)
 	}
 	if cfg.LogQueries {
 		queries = orm.LogQueries(queries, logger)

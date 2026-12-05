@@ -4,13 +4,33 @@ Aplicação gerada pelo `bake project` do Vereda.
 
 ```sh
 go mod tidy
-go test ./...
+go tool vereda check              # formatação, go vet e go test
 go run .                       # servidor em http://127.0.0.1:8080/
 go run . server -H 127.0.0.1 -p 8765
 go run ./[[.Commands]] hello      # comando de console
 go run ./[[.Commands]] version -v # versão do framework e runtime Go
 go tool vereda bake command "report daily"
 ```
+
+`go tool vereda check ./cmd/...` limita a verificação a esses pacotes.
+`go tool vereda check --fix` aplica a formatação e depois roda a análise e os testes.
+
+## Plugins
+
+Importe o pacote do plugin e registre seu `app.Plugin` em `availablePlugins`,
+no arquivo `plugins.go`. Para um módulo externo, use o fluxo normal de dependências
+do Go, com `go get` e `go mod tidy`. O console `go run . plugin list` mostra os
+plugins compilados. `plugin load Nome` e `plugin unload Nome` atualizam
+`config/plugins.json`, lido no próximo início do servidor. `plugin loaded` mostra
+os plugins ativos. Use `--environment development` ou `--environment production`
+para restringir um plugin a um ambiente, e `--entry-point web` para restringi-lo
+às rotas HTTP. Declare dependências em `Requires` e ative-as antes do plugin.
+
+Declare os arquivos públicos em `app.Plugin.Assets`. O servidor os disponibiliza
+em `/plugins/<nome-em-minúsculas>/`. Para publicar no disco, execute
+`go run . plugin assets copy Nome`. O comando `plugin assets symlink Nome` usa
+`AssetDirectory` como origem e recorre à cópia quando o sistema não permite
+criar o link. Use `plugin assets remove Nome` para remover a publicação desse plugin.
 
 O `vereda-bake.json` guarda as preferências do gerador. Um arquivo em
 `bake/templates` com o nome de um template do framework, como
@@ -28,7 +48,7 @@ página. As variantes HTML e texto de e-mail seguem `templates/email` e
 `templates/layout/email`, com a API `mailer.Templates`.
 
 `config/schema/<dialeto>/` contém scripts opcionais para as tabelas `sessions`
-e `i18n`. Escolha `sqlite`, `mysql` ou `sqlserver` conforme a base da aplicação.
+e `i18n`. Escolha `sqlite`, `mysql`, `sqlserver` ou `postgres` conforme a base da aplicação.
 O servidor não executa esses scripts automaticamente.
 
 A sessão padrão fica em memória. Para compartilhar sessões entre instâncias,
@@ -41,7 +61,7 @@ aplique o `sessions.sql` do banco escolhido e configure `config/app_local.json`.
 }
 ```
 
-O projeto gerado inclui drivers de SQLite, MySQL e SQL Server e usa Go 1.26
+O projeto gerado inclui drivers de SQLite, MySQL, SQL Server e PostgreSQL e usa Go 1.26
 ou superior. `APP_SESSION_ENGINE`, `APP_SESSION_NAME`, `APP_SESSION_MINUTES`,
 `APP_SESSION_SECURE`, `APP_DB_DRIVER` e `APP_DB_DSN` substituem os valores do
 arquivo. O cookie leva só o identificador e usa `Secure` por padrão em produção.
@@ -155,7 +175,7 @@ de texto e HTML e `profile.Send(r.Context(), msg)` para entregar.
 
 Declare as bases em `datasources`. Cada nome identifica um pool de conexões
 aberto no início do servidor e fechado ao encerrar. O projeto aceita `sqlite`,
-`mysql` e `sqlserver`, com o DSN no formato do driver Go escolhido.
+`mysql`, `sqlserver` e `postgres`, com o DSN no formato do driver Go escolhido.
 
 ```json
 {
@@ -173,6 +193,22 @@ para obter `DB`, `Queries` e `Dialect`. O perfil `default` continua aceitando
 `database`, `APP_DB_DRIVER` e `APP_DB_DSN`. Para sessões SQL em outro banco,
 escolha o perfil em `session.datasource` ou `APP_SESSION_DATASOURCE` e aplique
 o schema `sessions.sql` nele.
+
+Para PostgreSQL, configure `driver: "postgres"` e use uma URL PostgreSQL no DSN.
+O driver da aplicação é pgx. Para escolher o schema usado pela introspecção,
+defina `search_path` no DSN. Use `connection.Schema.Inspect` para consultar o
+esquema com o perfil `_vereda_model_` e `connection.Schema.Build` para atualizá-lo
+depois de uma migration.
+
+## Idioma e fuso horário
+
+Configure `locale.language`, `locale.fallback` e `locale.timezone` em
+`config/app_local.json`. O projeto lê `APP_DEFAULT_LOCALE` e
+`APP_DEFAULT_TIMEZONE`. Os catálogos em `resources/locales/<locale>/<domínio>.po`
+entram no binário. Use `locale.directory` para carregar catálogos de outro diretório.
+Nas actions, `i18n.FromContext` entrega o tradutor e o fuso. Nos templates,
+`{{locale}}` produz a tag de idioma e `{{translate "default" "Welcome"}}`
+aplica a tradução.
 
 `APP_DEBUG=false` desativa a página inicial de demonstração. Substitua a action
 `showHome` em `routes.go` ao definir a página inicial da sua aplicação.

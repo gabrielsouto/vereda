@@ -21,6 +21,8 @@ func Tables(ctx context.Context, db Queryer, d migrate.Dialect) ([]string, error
 		query = "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_SCHEMA = SCHEMA_NAME()"
 	case migrate.MySQL:
 		query = "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_SCHEMA = DATABASE()"
+	case migrate.PostgreSQL:
+		query = "SELECT table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema = current_schema()"
 	default:
 		return nil, supported(d)
 	}

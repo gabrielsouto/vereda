@@ -1,0 +1,273 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gabrielsouto/vereda/bake"
+	"github.com/gabrielsouto/vereda/cache"
+	"github.com/gabrielsouto/vereda/migrate"
+	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/schema"
+	"github.com/gabrielsouto/vereda/web"
+)
+
+func TestComparacaoPostgreSQL(t *testing.T) {
+	ctx := t.Context()
+	dsn := os.Getenv("VEREDA_POSTGRES_TEST_DSN")
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	namespace := "vereda_ip17_" + strings.ToLower(rand.Text())
+	if _, err := db.ExecContext(ctx, "CREATE SCHEMA "+namespace); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := db.ExecContext(ctx, "DROP SCHEMA "+namespace+" CASCADE"); err != nil {
+			t.Error(err)
+		}
+	})
+	target, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := target.Query()
+	options.Set("search_path", namespace)
+	target.RawQuery = options.Encode()
+	caches := &cache.Cache{Name: "_vereda_model_", Store: &cache.Memory{}}
+	connections, cleanup, err := openDatabases(ctx, Config{Datasources: map[string]DatabaseConfig{
+		"default": {Driver: "postgres", DSN: target.String()},
+	}}, nil, caches)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cleanup() })
+	conn := connections["default"]
+	m, err := schema.Migration(1, "books", migrate.PostgreSQL,
+		schema.CreateTable(schema.Table{Name: "authors", PrimaryKey: []string{"id"}, Columns: []schema.Column{
+			schema.ID(), {Name: "name", Type: schema.String, Length: 80},
+		}}),
+		schema.CreateTable(schema.Table{Name: "books", PrimaryKey: []string{"id"}, Columns: []schema.Column{
+			schema.ID(), {Name: "author_id", Type: schema.Integer}, {Name: "title", Type: schema.String, Length: 80},
+			{Name: "active", Type: schema.Boolean}, {Name: "price", Type: schema.Decimal, Precision: 10, Scale: 2, Null: true},
+			{Name: "payload", Type: schema.Blob, Null: true}, {Name: "details", Type: schema.JSONB, Null: true},
+			{Name: "reference", Type: schema.UUID, Null: true}, {Name: "released_at", Type: schema.DateTimeTZ, Null: true},
+		}, Indexes: []schema.Index{{Name: "books_author_title", Columns: []string{"author_id", "title"}, Unique: true}},
+			ForeignKeys: []schema.ForeignKey{{Name: "books_author", Columns: []string{"author_id"}, References: "authors",
+				ReferencedColumns: []string{"id"}, OnDelete: schema.Cascade}},
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := migrate.Runner{DB: conn.DB, Dialect: migrate.PostgreSQL, Migrations: []migrate.Migration{m}}
+	if err := runner.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	broken := runner
+	broken.Migrations = append(slices.Clone(runner.Migrations), migrate.Migration{Version: 2, Name: "failure",
+		Up:   []string{"CREATE TABLE should_rollback(id integer)", "SELECT invalid_column FROM should_rollback"},
+		Down: []string{"DROP TABLE should_rollback"}})
+	if err := broken.Apply(ctx); err == nil {
+		t.Fatal("migration inválida foi aceita")
+	}
+	if _, err := conn.Schema.Inspect(ctx, "should_rollback"); !errors.Is(err, schema.ErrTableNotFound) {
+		t.Fatalf("DDL após rollback: %v", err)
+	}
+	status, err := broken.Status(ctx)
+	if err != nil || len(status) != 2 || !status[0].Applied || status[1].Applied || status[1].Dirty {
+		t.Fatalf("histórico da migration: %+v, %v", status, err)
+	}
+	table, err := conn.Schema.Inspect(ctx, "books")
+	if err != nil || !table.Columns[0].Identity || !slices.Equal(table.PrimaryKey, []string{"id"}) ||
+		len(table.Indexes) != 1 || !slices.Equal(table.Indexes[0].Columns, []string{"author_id", "title"}) ||
+		len(table.ForeignKeys) != 1 || table.ForeignKeys[0].OnDelete != schema.Cascade {
+		t.Fatalf("esquema: %+v, %v", table, err)
+	}
+	baked, err := bake.Introspect(ctx, conn.DB, conn.Driver, "books")
+	if err != nil || len(baked.BelongsToColumns) != 1 {
+		t.Fatalf("introspecção Bake: %+v, %v", baked, err)
+	}
+	if files, err := bake.Generate("example.com/postgres", baked); err != nil || len(files) == 0 {
+		t.Fatalf("geração Bake: %d arquivos, %v", len(files), err)
+	}
+
+	if _, err := conn.Queries.ExecContext(ctx, "INSERT INTO authors(name) VALUES (@name)", sql.Named("name", "Ada")); err != nil {
+		t.Fatal(err)
+	}
+	type book struct {
+		ID     int64  `json:"id"`
+		Title  string `json:"title"`
+		Active bool   `json:"active"`
+		Price  string `json:"price"`
+	}
+	books := orm.Table[book]{DB: conn.Queries, Dialect: conn.Dialect, Projection: orm.Projection[book]{
+		Name: "books", Columns: []string{"id", "title", "active", "price"},
+		Targets: func(b *book) []any { return []any{&b.ID, &b.Title, &b.Active, &b.Price} },
+	}}
+	add := func(ctx context.Context, table orm.Table[book], title string) (int64, error) {
+		return table.InsertID(ctx, orm.Column{Name: "author_id", Value: 1}, orm.Column{Name: "title", Value: title},
+			orm.Column{Name: "active", Value: true}, orm.Column{Name: "price", Value: "12.34"})
+	}
+	id, err := add(ctx, books, "Go & SQL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	discard := errors.New("descartar")
+	if err := orm.Transaction(ctx, conn.Queries, func(db orm.Queryer) error {
+		copy := books
+		copy.DB = db
+		if _, err := add(ctx, copy, "Descartar"); err != nil {
+			return err
+		}
+		return discard
+	}); !errors.Is(err, discard) {
+		t.Fatal(err)
+	}
+	page, err := books.Find().OrderByID().Paginate(ctx, orm.PageRequest{Page: 1, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpAction := withDatabases(connections, web.JSON(func(r *http.Request) (book, error) {
+		db, ok := orm.ConnectionFromContext(r.Context(), "default")
+		if !ok {
+			return book{}, errors.New("conexão indisponível na action")
+		}
+		copy := books
+		copy.DB = db.Queries
+		return copy.Find().OneBy(r.Context(), "id", id)
+	}))
+	response := httptest.NewRecorder()
+	httpAction.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/books/1", nil))
+	var found book
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &found) != nil {
+		t.Fatalf("HTTP %d: %s", response.Code, response.Body.String())
+	}
+	type comparison struct {
+		Columns []string `json:"columns"`
+		Book    book     `json:"book"`
+		Count   int      `json:"count"`
+		Evolved struct {
+			Label   string   `json:"label"`
+			Length  int      `json:"length"`
+			Columns []string `json:"columns"`
+		} `json:"evolved"`
+	}
+	got := comparison{Book: found, Count: page.Paging.TotalCount}
+	for _, col := range table.Columns {
+		got.Columns = append(got.Columns, col.Name)
+	}
+	rename, err := schema.Migration(2, "rename_books", migrate.PostgreSQL,
+		schema.RenameTable("books", "editions"), schema.RenameColumn("editions", "title", "label"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner.Migrations = append(runner.Migrations, rename)
+	if err := runner.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before, err := schema.Snapshot(ctx, conn.DB, migrate.PostgreSQL, "editions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := slices.Clone(before)
+	after[0].Columns = slices.Clone(after[0].Columns)
+	after[0].Columns[2].Length = 120
+	after[0].Columns = append(after[0].Columns, schema.Column{Name: "note", Type: schema.Text, Null: true})
+	changes, err := schema.Diff(before, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evolution, err := schema.Migration(3, "expand_editions", migrate.PostgreSQL, changes...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner.Migrations = append(runner.Migrations, evolution)
+	if err := runner.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	current, err := schema.Snapshot(ctx, conn.DB, migrate.PostgreSQL, "editions")
+	if err != nil || !reflect.DeepEqual(current, after) {
+		t.Fatalf("snapshot após diff: %+v, %v", current, err)
+	}
+	for _, col := range current[0].Columns {
+		got.Evolved.Columns = append(got.Evolved.Columns, col.Name)
+		if col.Name == "label" {
+			got.Evolved.Length = col.Length
+		}
+	}
+	if err := conn.DB.QueryRowContext(ctx, "SELECT label FROM editions").Scan(&got.Evolved.Label); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	current, err = schema.Snapshot(ctx, conn.DB, migrate.PostgreSQL, "editions")
+	if err != nil || !reflect.DeepEqual(current, before) {
+		t.Fatalf("snapshot após reversão do diff: %+v, %v", current, err)
+	}
+	if err := runner.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(os.Getenv("VEREDA_CAKE_POSTGRES_FIXTURE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want comparison
+	if err := json.Unmarshal(data, &want); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Go %+v, Cake %+v, erro %v", got, want, err)
+	}
+
+	for _, name := range []string{"sessions", "i18n"} {
+		data, err := os.ReadFile("config/schema/postgres/" + name + ".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.DB.ExecContext(ctx, string(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := web.NewSQLSessionStore[string](conn.DB, migrate.PostgreSQL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"primeiro", "último"} {
+		if err := store.Put(ctx, "old", value, time.Now().Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if moved, err := store.Move(ctx, "old", "new"); err != nil || !moved {
+		t.Fatalf("regeneração: %v, %v", moved, err)
+	}
+	if value, ok, err := store.Get(ctx, "new"); err != nil || !ok || value != "último" {
+		t.Fatalf("sessão: %q, %v, %v", value, ok, err)
+	}
+	if err := store.Delete(ctx, "new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := schema.Inspect(ctx, conn.DB, migrate.PostgreSQL, "books"); !errors.Is(err, schema.ErrTableNotFound) {
+		t.Fatal(fmt.Errorf("tabela após reversão: %w", err))
+	}
+}

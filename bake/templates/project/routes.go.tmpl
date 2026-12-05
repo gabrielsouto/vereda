@@ -3,17 +3,19 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"strings"
 
+	"github.com/gabrielsouto/vereda/app"
 	"github.com/gabrielsouto/vereda/view"
 	"github.com/gabrielsouto/vereda/web"
 )
 
-//go:embed templates webroot
+//go:embed templates webroot resources/locales
 var files embed.FS
 
 type home struct {
@@ -22,17 +24,21 @@ type home struct {
 }
 
 func loadViews() (*view.View, error) {
+	return loadViewPage("")
+}
+
+func loadViewPage(page string) (*view.View, error) {
 	templates, err := fs.Sub(files, "templates")
 	if err != nil {
 		return nil, err
 	}
-	return view.NewConfigured(templates, view.Config{Layouts: map[string]string{
+	return view.NewConfigured(templates, view.Config{Page: page, Layouts: map[string]string{
 		"Pages/home_ajax": "ajax", "Error/http_error": "error", "Error/not_found": "error", "Error/error500": "error",
 	}})
 }
 
 // routes liga os caminhos às actions, como o config/routes.php do Cake.
-func routes(cfg Config, logger *slog.Logger) (http.Handler, error) {
+func routes(ctx context.Context, cfg Config, logger *slog.Logger) (http.Handler, error) {
 	views, err := loadViews()
 	if err != nil {
 		return nil, err
@@ -41,8 +47,6 @@ func routes(cfg Config, logger *slog.Logger) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	mux := http.NewServeMux()
-	router := web.NewRouter(mux)
 	loadHome := func(_ *http.Request) (home, error) {
 		if !cfg.Debug {
 			return home{}, web.ErrNotFound
@@ -59,12 +63,10 @@ func routes(cfg Config, logger *slog.Logger) (http.Handler, error) {
 		}
 		page(w, r)
 	})
-	router.Handle("home", "GET /{$}", showHome)
-	router.Handle("pages:home", "GET /pages/home", showHome)
 	notFound := web.Render(views, "Pages/home", func(_ *http.Request) (home, error) {
 		return home{}, web.ErrNotFound
 	})
-	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+	static := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if fs.ValidPath(name) {
 			if asset, err := fs.Stat(assets, name); err == nil && asset.Mode().IsRegular() {
@@ -74,5 +76,13 @@ func routes(cfg Config, logger *slog.Logger) (http.Handler, error) {
 		}
 		notFound(w, r)
 	})
-	return (web.ErrorHandler{Views: views, Logger: logger}).Middleware(mux), nil
+	handler, err := app.New(cfg.Plugins...).StartWithRoutes(ctx, func(router *web.Router) {
+		router.Handle("home", "GET /{$}", showHome)
+		router.Handle("pages:home", "GET /pages/home", showHome)
+		router.Scope("/", "").Handle("", "GET /{asset...}", static)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return (web.ErrorHandler{Views: views, Logger: logger}).Middleware(handler), nil
 }

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gabrielsouto/vereda/i18n"
 	"github.com/gabrielsouto/vereda/orm"
 )
 
@@ -21,6 +22,8 @@ var helperStubs = template.FuncMap{
 	"formToken":    func() template.HTML { return "" },
 	"formTokenFor": func(string) template.HTML { return "" },
 	"identity":     func() string { return "" },
+	"locale":       func() string { return "en-US" },
+	"translate":    func(_, key string, _ ...any) string { return key },
 }
 
 // helpers liga os helpers à requisição e às mensagens Flash desta resposta.
@@ -28,6 +31,7 @@ func helpers(r *http.Request) template.FuncMap {
 	token := CSRFToken(r.Context())
 	formToken, _ := r.Context().Value(formTokenKey{}).(string)
 	namedTokens, _ := r.Context().Value(namedFormTokensKey{}).(map[string]string)
+	settings, localized := i18n.FromContext(r.Context())
 	filters := r.URL.Query()
 	for _, key := range []string{"page", "limit", "sort", "direction"} {
 		filters.Del(key)
@@ -45,6 +49,13 @@ func helpers(r *http.Request) template.FuncMap {
 		"formTokenFor": func(name string) template.HTML { return hiddenToken("_formToken", namedTokens[name]) },
 		// No layout, {{identity}} é o e-mail do usuário logado ou vazio.
 		"identity": func() string { return identityFrom(r.Context()) },
+		"locale": func() string {
+			if !localized {
+				return "en-US"
+			}
+			return settings.Translator.Locale.String()
+		},
+		"translate": settings.Translator.Text,
 	}
 }
 

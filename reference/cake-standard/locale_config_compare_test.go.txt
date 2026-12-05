@@ -1,0 +1,59 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/gabrielsouto/vereda/i18n"
+)
+
+func TestComparacaoDaConfiguracaoDeLocale(t *testing.T) {
+	data, err := os.ReadFile(os.Getenv("VEREDA_CAKE_LOCALE_FIXTURE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expected map[string]string
+	if err := json.Unmarshal(data, &expected); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("APP_CACHE_DIR", t.TempDir())
+	cfg, err := loadConfig(fstest.MapFS{"app.json": {Data: []byte(`{}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := openCaches(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := openLocale(t.Context(), cfg.Locale, registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := map[string]string{}
+	handler := withLocale(settings, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		configured, ok := i18n.FromContext(r.Context())
+		if !ok {
+			t.Fatal("locale ausente na action")
+		}
+		translator := configured.Translator
+		formatter := i18n.Formatter{Locale: translator.Locale, DateLayout: "2006-01-02 15:04 -07:00"}
+		date := time.Date(2025, time.July, 14, 18, 17, 0, 0, time.UTC)
+		report = map[string]string{
+			"locale": translator.Locale.String(), "timezone": configured.Location.String(),
+			"welcome": translator.Text("default", "Welcome"), "missing": translator.Text("default", "Other"),
+			"number": formatter.Number(1234.5, 2), "date": formatter.DateTime(date, configured.Location),
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	if response.Code != http.StatusNoContent || !reflect.DeepEqual(report, expected) {
+		t.Fatalf("HTTP %d, Go %v, CakePHP %v", response.Code, report, expected)
+	}
+}

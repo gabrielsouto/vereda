@@ -607,6 +607,83 @@ def comparar_views_padrao(projeto, cake_root, php, php_args):
     print("Go e CakePHP: Ajax, cinco elementos Flash, e-mail HTML/texto e erros HTML 400/500 conferidos.")
 
 
+def comparar_diretorio_publico(projeto, cake_root, php, php_args):
+    """Compara o document root selecionado em tempo de execução e o encerramento."""
+    import signal
+    import socket
+    import tempfile
+    from time import monotonic
+    from urllib.error import URLError
+
+    windows = os.name == "nt"
+    process_group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {"start_new_session": True}
+    with tempfile.TemporaryDirectory(prefix="vereda-document-root-") as directory:
+        root = Path(directory)
+        binary = root / ("server.exe" if windows else "server")
+        subprocess.run(["go", "build", "-o", str(binary), "."], cwd=projeto, check=True, timeout=90)
+        configs = (
+            ("Go", [str(binary)], projeto),
+            ("CakePHP", [php, *php_args, "bin/cake.php"], cake_root),
+        )
+        public = root / "public"
+        public.mkdir()
+        (public / "fixture.txt").write_bytes(b"Vereda e CakePHP")
+        # O runner PHP delega ao index.php do diretório selecionado.
+        (public / "index.php").write_text(
+            "<?php if ($_SERVER['REQUEST_URI'] === '/fixture.txt') { return false; } http_response_code(404);",
+            encoding="ascii",
+        )
+        (root / "private.txt").write_bytes(b"arquivo fora do document root")
+        for name, cmd, cwd in configs:
+            with socket.socket() as port_socket:
+                port_socket.bind(("127.0.0.1", 0))
+                port = port_socket.getsockname()[1]
+            endpoint = f"http://127.0.0.1:{port}"
+            with tempfile.TemporaryFile() as log:
+                run = subprocess.Popen([*cmd, "server", "-H", "127.0.0.1", "-p", str(port), "-d", str(public)],
+                                       cwd=cwd or root, stdout=log, stderr=subprocess.STDOUT, **process_group)
+                try:
+                    deadline = monotonic() + 12
+                    while True:
+                        try:
+                            with urlopen(endpoint + "/fixture.txt", timeout=1) as response:
+                                if response.read() != b"Vereda e CakePHP":
+                                    raise RuntimeError(f"{name}: conteúdo do document root divergente")
+                                break
+                        except URLError:
+                            if run.poll() is not None or monotonic() >= deadline:
+                                log.seek(0)
+                                raise RuntimeError(f"{name}: servidor não respondeu: {log.read().decode(errors='replace')}")
+                            sleep(0.15)
+                    with urlopen(Request(endpoint + "/fixture.txt", method="HEAD"), timeout=2) as response:
+                        if response.status != 200 or response.read():
+                            raise RuntimeError(f"{name}: resposta HEAD inesperada")
+                    try:
+                        with urlopen(endpoint + "/private.txt", timeout=2) as response:
+                            if b"arquivo fora do document root" in response.read():
+                                raise RuntimeError(f"{name}: arquivo fora do diretório público")
+                    except HTTPError as error:
+                        if error.code != 404:
+                            raise
+                finally:
+                    if run.poll() is None:
+                        if windows:
+                            run.send_signal(signal.CTRL_BREAK_EVENT)
+                        else:
+                            os.killpg(run.pid, signal.SIGINT)
+                        try:
+                            run.wait(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            run.kill()
+                            run.wait(timeout=5)
+                            raise
+                with socket.socket() as probe:
+                    probe.settimeout(1)
+                    if probe.connect_ex(("127.0.0.1", port)) == 0:
+                        raise RuntimeError(f"{name}: listener ainda aberto")
+    print("Go e CakePHP: diretório público selecionado, GET/HEAD e encerramento conferidos.")
+
+
 def comparar_protecao_formulario(projeto, cake_root, php, php_args):
     """Compara formulários gerados e envios em sessões fictícias isoladas."""
     import tempfile
@@ -713,7 +790,114 @@ def comparar_configuracao_bancos(projeto, cake_root, php, php_args):
         env = {**os.environ, "VEREDA_CAKE_DATABASE_CONFIG_FIXTURE": str(report)}
         subprocess.run(["go", "test", "-overlay", str(overlay), "-run", "^TestComparacaoDaConfiguracaoDeBancos$", "-count=1", "-v", "."],
                        cwd=project, env=env, check=True, timeout=120)
-    print("Go e CakePHP: conexão nomeada, reutilização do pool e isolamento dos dados em SQLite conferidos.")
+    print("Go e CakePHP: conexões nomeadas, dados isolados e cache de esquema antes e depois da atualização conferidos em SQLite.")
+
+
+def comparar_configuracao_locale(projeto, cake_root, php, php_args):
+    """Compara locale, tradução, formatação numérica e fuso do bootstrap."""
+    import tempfile
+
+    fixtures = Path(__file__).resolve().parents[1] / "reference" / "cake-standard"
+    project = Path(projeto).resolve()
+    with tempfile.TemporaryDirectory(prefix="vereda-locale-config-") as temp:
+        temp = Path(temp)
+        overlay = temp / "overlay.json"
+        overlay.write_text(json.dumps({"Replace": {str(project / "locale_config_compare_test.go"):
+                                                   str(fixtures / "locale_config_compare_test.go.txt")}}), encoding="utf-8")
+        for locale, zone in (("en_US", "UTC"), ("pt_BR", "America/Sao_Paulo")):
+            env = {**os.environ, "APP_DEFAULT_LOCALE": locale, "APP_DEFAULT_TIMEZONE": zone}
+            run = subprocess.run([php, *php_args, str(fixtures / "locale-config-fixture.php"), str(project / "resources" / "locales")],
+                                 cwd=cake_root, env=env, check=True, stdout=subprocess.PIPE, timeout=30)
+            report = temp / f"{locale}.json"
+            report.write_bytes(run.stdout)
+            env["VEREDA_CAKE_LOCALE_FIXTURE"] = str(report)
+            subprocess.run(["go", "test", "-overlay", str(overlay), "-run", "^TestComparacaoDaConfiguracaoDeLocale$", "-count=1", "-v", "."],
+                           cwd=project, env=env, check=True, timeout=120)
+    print("Go e CakePHP: locale, catálogo gettext, número decimal e fuso conferidos em en_US e pt_BR.")
+
+
+def comparar_escopo_plugins(cake_root, php, php_args):
+    """Compara o registro e a rota de um plugin fictício."""
+    import tempfile
+
+    root = Path(__file__).resolve().parents[1]
+    fixture = root / "reference" / "cake-standard" / "plugin-fixture.php"
+    with tempfile.TemporaryDirectory(prefix="vereda-plugin-") as directory:
+        plugin = Path(directory)
+        assets = plugin / "webroot"
+        assets.mkdir()
+        (assets / "fixture.css").write_text("body { color: blue; }", encoding="ascii")
+        report = plugin / "cake.json"
+        with report.open("wb") as output:
+            subprocess.run([php, *php_args, str(fixture), str(plugin)], check=True, cwd=cake_root, stdout=output, timeout=30)
+        env = {**os.environ, "VEREDA_CAKE_PLUGIN_FIXTURE": str(report)}
+        subprocess.run(["go", "test", "./app", "-run", "^TestDependenciasEEscopoDePlugins$", "-count=1", "-v"],
+                       env=env, cwd=root, check=True, timeout=90)
+    print("Go e CakePHP: registro, rota e arquivo estático do plugin fictício conferidos.")
+
+
+def comparar_compilacao_templates(project, cake_root, php, php_args):
+    """Compara o aceite de uma página válida e a recusa de arquivos inválidos."""
+    cake_root = Path(cake_root).resolve()
+    stem = f"paridade_{uuid4().hex}"
+    relative = f"Pages/{stem}.twig"
+    target = cake_root / "templates" / relative
+    bad_template = f"Pages/{stem}_bad.twig"
+    cake_bad = cake_root / "templates" / bad_template
+    go_bad = Path(project) / "templates" / "Pages" / f"{stem}_bad.html"
+    cake = [php, *php_args, "bin/cake.php", "twig-view", "compile", "file"]
+    go = ["go", "run", ".", "templates", "compile", "file"]
+
+    def run(command, cwd, ok):
+        process = subprocess.run(command, cwd=cwd, capture_output=True, text=True, encoding="utf-8", timeout=90)
+        if (process.returncode == 0) != ok:
+            raise RuntimeError(f"Compilação de {cwd} terminou com {process.returncode}:\n{process.stdout}\n{process.stderr}")
+
+    created = []
+
+    def write_fixture(path, content):
+        with path.open("x", encoding="utf-8") as template:
+            created.append(path)
+            template.write(content)
+
+    try:
+        write_fixture(target, "<p>{{ name|upper }}</p>")
+        run([*cake, relative], cake_root, True)
+        run([*go, "Pages/home"], project, True)
+        run([*cake, f"Pages/{stem}_missing.twig"], cake_root, False)
+        run([*go, f"Pages/{stem}_missing"], project, False)
+        write_fixture(cake_bad, "{% if true %}<p>Inválido</p>")
+        write_fixture(go_bad, "{{if true}}<p>Inválido</p>")
+        run([*cake, bad_template], cake_root, False)
+        run([*go, f"Pages/{stem}_bad"], project, False)
+    finally:
+        for path in created:
+            path.unlink(missing_ok=True)
+    print("Go e CakePHP: compilação por página e recusa de arquivo ausente ou com sintaxe inválida conferidas.")
+
+
+def comparar_postgres(projeto, cake_root, php, php_args):
+    """Executa cada lado em um schema fictício exclusivo do PostgreSQL de teste."""
+    import tempfile
+
+    dsn = os.environ.get("VEREDA_POSTGRES_TEST_DSN")
+    if not dsn:
+        raise ValueError("defina VEREDA_POSTGRES_TEST_DSN com a URL da base fictícia")
+    fixtures = Path(__file__).resolve().parents[1] / "reference" / "cake-standard"
+    project = Path(projeto).resolve()
+    with tempfile.TemporaryDirectory(prefix="vereda-postgres-") as directory:
+        temp = Path(directory)
+        report = temp / "cake.json"
+        with report.open("wb") as output:
+            subprocess.run([php, *php_args, str(fixtures / "postgres-fixture.php")],
+                           cwd=cake_root, check=True, stdout=output, timeout=30)
+        overlay = temp / "overlay.json"
+        overlay.write_text(json.dumps({"Replace": {str(project / "postgres_compare_test.go"):
+                                                   str(fixtures / "postgres_compare_test.go.txt")}}), encoding="utf-8")
+        env = {**os.environ, "VEREDA_CAKE_POSTGRES_FIXTURE": str(report)}
+        subprocess.run(["go", "test", "-overlay", str(overlay), "-run", "^TestComparacaoPostgreSQL$", "-count=1", "-v", "."],
+                       cwd=project, env=env, check=True, timeout=150)
+    print("Go e CakePHP: identidade, esquema, rollback de escrita e leitura da entidade conferidos no PostgreSQL.")
 
 
 def comparar_instalacao_padrao(portas, producao=False):
@@ -3301,6 +3485,25 @@ def comparar_migracoes(go_binary, cake_root, php, php_args, banco, base_teste):
 
     aplicadas = {v: "aplicada" for v in range(1, 5)}
     try:
+        pendentes = {v: "pendente" for v in aplicadas}
+        for nome, comando, alvo in (("Go", "up", "1"), ("CakePHP", "migrate", "20260101000001")):
+            saida = executar(nome, comando, "--target", alvo, "--dry-run")
+            if "CREATE TABLE" not in saida.upper() or "notes" not in saida.lower():
+                raise SystemExit(f"{nome}: preview da migration de notas não mostrou o SQL.")
+        conferir("após preview com alvo", pendentes)
+        executar("Go", "mark_migrated", "--target", "2", "--only")
+        executar("CakePHP", "mark_migrated", "--target", "20260101000002", "--only")
+        conferir("após registrar só a versão 2", {**pendentes, 2: "aplicada"})
+        executar("Go", "down", "--count", "1", "--fake")
+        executar("CakePHP", "rollback", "--fake")
+        conferir("após remover a versão 2 do histórico", pendentes)
+        executar("Go", "up", "--target", "2")
+        executar("CakePHP", "migrate", "--target", "20260101000002")
+        conferir("após migrar até a versão 2", {**pendentes, 1: "aplicada", 2: "aplicada"})
+        executar("Go", "down", "--target", "1")
+        executar("CakePHP", "rollback", "--target", "20260101000001")
+        conferir("após reverter mantendo a versão 1", {**pendentes, 1: "aplicada"})
+
         executar("Go", "up")
         executar("CakePHP", "migrate")
         completo = conferir("após migrar", aplicadas)
@@ -3315,8 +3518,7 @@ def comparar_migracoes(go_binary, cake_root, php, php_args, banco, base_teste):
         executar("Go", "down")
         executar("CakePHP", "rollback")
         anterior = conferir("após reverter a versão 4", {**aplicadas, 4: "pendente"})
-        for _ in range(3):
-            executar("Go", "down")
+        executar("Go", "down", "--target", "0")
         executar("CakePHP", "rollback", "-t", "0")
         vazio = conferir("após reverter tudo", {v: "pendente" for v in range(1, 5)})
         if any(vazio.values()):
@@ -3422,6 +3624,11 @@ parser.add_argument("--configuracao-logs", help="Diretório gerado pelo Bake par
 parser.add_argument("--configuracao-cache", help="Diretório gerado pelo Bake para comparar os perfis de cache")
 parser.add_argument("--configuracao-email", help="Diretório gerado pelo Bake para comparar os perfis e transportes de e-mail")
 parser.add_argument("--configuracao-bancos", help="Diretório gerado pelo Bake para comparar as conexões nomeadas")
+parser.add_argument("--configuracao-locale", help="Diretório gerado pelo Bake para comparar locale, tradução e fuso")
+parser.add_argument("--postgres-padrao", help="Diretório gerado pelo Bake para comparar PostgreSQL")
+parser.add_argument("--servidor-padrao", help="Diretório do projeto gerado para comparar o servidor de desenvolvimento")
+parser.add_argument("--escopo-plugins", action="store_true", help="Compara registro e rota de um plugin")
+parser.add_argument("--compilacao-templates", help="Diretório do Bake para comparar compilação de templates")
 parser.add_argument("--protecao-formulario", help="Diretório gerado pelo Bake para comparar a proteção dos formulários")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
 parser.add_argument("--sessao-padrao", help="Diretório gerado pelo Bake para comparar o store de sessões configurado")
@@ -3493,6 +3700,36 @@ if args.configuracao_bancos:
     if not args.console_cake:
         parser.error("--configuracao-bancos exige --console-cake")
     comparar_configuracao_bancos(args.configuracao_bancos, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.compilacao_templates:
+    if not args.console_cake:
+        parser.error("--compilacao-templates exige --console-cake")
+    comparar_compilacao_templates(args.compilacao_templates, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.escopo_plugins:
+    if not args.console_cake:
+        parser.error("--escopo-plugins exige --console-cake")
+    comparar_escopo_plugins(args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.servidor_padrao:
+    if not args.console_cake:
+        parser.error("--servidor-padrao exige --console-cake")
+    comparar_diretorio_publico(args.servidor_padrao, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.postgres_padrao:
+    if not args.console_cake:
+        parser.error("--postgres-padrao exige --console-cake")
+    comparar_postgres(args.postgres_padrao, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.configuracao_locale:
+    if not args.console_cake:
+        parser.error("--configuracao-locale exige --console-cake")
+    comparar_configuracao_locale(args.configuracao_locale, args.console_cake, args.console_php, args.console_php_arg)
     raise SystemExit(0)
 
 if args.console_padrao:

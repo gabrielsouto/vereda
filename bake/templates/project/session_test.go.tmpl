@@ -170,7 +170,7 @@ func openTestSession(ctx context.Context, cfg Config) (web.ServerSession[Session
 	if cfg.Session.Engine != "database" {
 		return openSession(ctx, cfg, nil)
 	}
-	connections, cleanup, err := openDatabases(ctx, cfg, nil)
+	connections, cleanup, err := openDatabases(ctx, cfg, nil, nil)
 	if err != nil {
 		return web.ServerSession[SessionData]{}, nil, err
 	}
