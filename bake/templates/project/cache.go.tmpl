@@ -3,7 +3,10 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math"
 	"net/http"
@@ -34,7 +37,7 @@ func openCaches(cfg Config) (*cache.Registry, error) {
 	registry := &cache.Registry{}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Caches)) {
 		profile := cfg.Caches[name]
-		store, err := appCacheStore(name, cfg.CacheDirectory, profile)
+		store, err := connectCache(name, cfg, profile)
 		if err != nil {
 			return nil, fmt.Errorf("cache %q: %w", name, err)
 		}
@@ -59,10 +62,73 @@ func openCaches(cfg Config) (*cache.Registry, error) {
 	return registry, nil
 }
 
-func appCacheStore(name, root string, profile CacheConfig) (cache.Store, error) {
+// connectCache abre o motor do perfil e aplica o fallback quando ele falha,
+// como Cache::_buildEngine() do CakePHP.
+func connectCache(name string, cfg Config, profile CacheConfig) (cache.Store, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// Erro de configuração nunca cai no fallback; só a falha de conexão.
+	store, err := appCacheStore(ctx, name, cfg.CacheDirectory, profile)
+	if err == nil || !errors.Is(err, errCacheUnavailable) {
+		return store, err
+	}
+	switch fallback := profile.Fallback.(type) {
+	case nil:
+		slog.Warn("cache indisponível; usando o motor nulo", "cache", name, "erro", err)
+		return cache.Null{}, nil
+	case bool:
+		if fallback {
+			return nil, fmt.Errorf("fallback deve ser false ou o nome de outro perfil")
+		}
+		return nil, err
+	case string:
+		if fallback == name {
+			return nil, fmt.Errorf("o perfil não pode usar a si mesmo como fallback")
+		}
+		other, ok := cfg.Caches[fallback]
+		if !ok {
+			return nil, fmt.Errorf("fallback %q não configurado", fallback)
+		}
+		slog.Warn("cache indisponível; usando o fallback", "cache", name, "fallback", fallback, "erro", err)
+		return appCacheStore(ctx, fallback, cfg.CacheDirectory, other)
+	}
+	return nil, fmt.Errorf("fallback deve ser false ou o nome de outro perfil")
+}
+
+var errCacheUnavailable = errors.New("backend indisponível")
+
+// sharedMemory é o equivalente ao APCu: uma memória do processo inteiro,
+// vista por todos os perfis com o motor "apcu" e separada pelo prefixo.
+var sharedMemory = &cache.Memory{}
+
+func appCacheStore(ctx context.Context, name, root string, profile CacheConfig) (cache.Store, error) {
 	switch profile.Engine {
-	case "memory":
+	case "memory", "array":
 		return &cache.Memory{}, nil
+	case "apcu":
+		return sharedMemory, nil
+	case "redis":
+		url := profile.URL
+		if profile.URLEnv != "" {
+			url = os.Getenv(profile.URLEnv)
+		}
+		if url == "" {
+			return nil, fmt.Errorf("o motor redis exige url ou url_env")
+		}
+		store, err := cache.OpenRedis(ctx, url)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errCacheUnavailable, err)
+		}
+		return store, nil
+	case "memcached":
+		if len(profile.Servers) == 0 {
+			return nil, fmt.Errorf("o motor memcached exige servers")
+		}
+		store, err := cache.OpenMemcached(profile.Servers...)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errCacheUnavailable, err)
+		}
+		return store, nil
 	case "null":
 		return cache.Null{}, nil
 	case "", "file":

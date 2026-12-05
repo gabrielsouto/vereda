@@ -907,6 +907,34 @@ def comparar_filtros_templates(cake_root, php, php_args):
     print("Go e CakePHP: filtros e funções do TwigView conferidos caso a caso.")
 
 
+def comparar_cache_engines(cake_root, imagem, redis, memcached):
+    """Roda o mesmo roteiro nos engines de cache do CakePHP (num contêiner PHP
+    com phpredis, memcached e apcu) e nos backends do pacote cache do Go."""
+    import tempfile
+
+    root = Path(__file__).resolve().parents[1]
+    fixtures = root / "reference" / "cake-standard"
+    redis_host, redis_port = redis.rsplit(":", 1)
+    mem_host, mem_port = memcached.rsplit(":", 1)
+    docker_host = lambda host: "host.docker.internal" if host in ("127.0.0.1", "localhost") else host
+    with tempfile.TemporaryDirectory(prefix="vereda-cache-") as directory:
+        cache_dir = Path(directory) / "cake"
+        cache_dir.mkdir()
+        report = Path(directory) / "cake.json"
+        with report.open("wb") as output:
+            subprocess.run(["docker", "run", "--rm", "-w", "/app",
+                            "-v", f"{Path(cake_root).resolve()}:/app",
+                            "-v", f"{fixtures}:/fixture", "-v", f"{cache_dir}:/cachedir",
+                            imagem, "php", "/fixture/cache-engines-fixture.php",
+                            docker_host(redis_host), redis_port, docker_host(mem_host), mem_port, "/cachedir"],
+                           check=True, stdout=output, timeout=180)
+        env = {**os.environ, "VEREDA_CAKE_CACHE_FIXTURE": str(report),
+               "VEREDA_REDIS_URL": f"redis://{redis}/0", "VEREDA_MEMCACHED": memcached}
+        subprocess.run(["go", "test", "./cache", "-run", "^TestEnginesComoCake$", "-count=1", "-v"],
+                       env=env, cwd=root, check=True, timeout=180)
+    print("Go e CakePHP: engines memory, apcu, file, redis, memcached e null conferidos passo a passo.")
+
+
 CAKE_MIGRATION = """<?php
 declare(strict_types=1);
 
@@ -3855,6 +3883,10 @@ parser.add_argument("--servidor-padrao", help="Diretório do projeto gerado para
 parser.add_argument("--escopo-plugins", action="store_true", help="Compara registro e rota de um plugin")
 parser.add_argument("--compilacao-templates", help="Diretório do Bake para comparar compilação de templates")
 parser.add_argument("--seeds-padrao", help="Diretório do Bake para comparar migrations e seeds (exige --console-cake)")
+parser.add_argument("--cache-engines", action="store_true", help="Compara os engines de cache com os do CakePHP em Docker (exige --console-cake)")
+parser.add_argument("--cache-imagem", default="vereda-cake-engines:8.5", help="Imagem PHP com phpredis, memcached e apcu (reference/cake-standard/engines)")
+parser.add_argument("--cache-redis", default="127.0.0.1:16379", help="Redis host:porta para --cache-engines")
+parser.add_argument("--cache-memcached", default="127.0.0.1:11211", help="Memcached host:porta para --cache-engines")
 parser.add_argument("--filtros-templates", action="store_true", help="Compara os filtros do TwigView com os do pacote view (exige --console-cake)")
 parser.add_argument("--protecao-formulario", help="Diretório gerado pelo Bake para comparar a proteção dos formulários")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
@@ -3939,6 +3971,12 @@ if args.seeds_padrao:
     if not args.console_cake:
         parser.error("--seeds-padrao exige --console-cake")
     comparar_seeds_padrao(args.seeds_padrao, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.cache_engines:
+    if not args.console_cake:
+        parser.error("--cache-engines exige --console-cake")
+    comparar_cache_engines(args.console_cake, args.cache_imagem, args.cache_redis, args.cache_memcached)
     raise SystemExit(0)
 
 if args.filtros_templates:

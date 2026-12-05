@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -95,6 +96,9 @@ func (c *Cache) Read(ctx context.Context, key string, dst any) (bool, error) {
 	raw, found, err := c.Store.Get(ctx, full)
 	if err == nil && found {
 		err = gob.NewDecoder(bytes.NewReader(raw)).Decode(dst)
+		if err != nil && counterValue(raw, dst) {
+			err = nil // contador gravado por Increment, em texto decimal
+		}
 		if err != nil {
 			err = fmt.Errorf("cache: %s/%s: %w", c.Name, key, err)
 		}
@@ -109,11 +113,32 @@ func (c *Cache) Write(ctx context.Context, key string, value any) error {
 	if err != nil {
 		return err
 	}
-	var buf bytes.Buffer
-	if err := gob.NewEncoder(&buf).Encode(value); err != nil {
+	raw, err := encode(value)
+	if err != nil {
 		return fmt.Errorf("cache: %s/%s: %w", c.Name, key, err)
 	}
-	return c.Store.Set(ctx, full, buf.Bytes(), c.Duration)
+	return c.Store.Set(ctx, full, raw, c.Duration)
+}
+
+// encode grava inteiros em texto decimal, como os engines do Cake fazem com
+// is_int(), para que Increment e Decrement operem sobre valores escritos por
+// Write. Os demais valores usam gob.
+func encode(value any) ([]byte, error) {
+	switch n := value.(type) {
+	case int:
+		return []byte(strconv.FormatInt(int64(n), 10)), nil
+	case int8:
+		return []byte(strconv.FormatInt(int64(n), 10)), nil
+	case int16:
+		return []byte(strconv.FormatInt(int64(n), 10)), nil
+	case int32:
+		return []byte(strconv.FormatInt(int64(n), 10)), nil
+	case int64:
+		return []byte(strconv.FormatInt(n, 10)), nil
+	}
+	var buf bytes.Buffer
+	err := gob.NewEncoder(&buf).Encode(value)
+	return buf.Bytes(), err
 }
 
 // Delete remove key.

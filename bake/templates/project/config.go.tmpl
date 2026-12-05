@@ -56,6 +56,15 @@ type CacheConfig struct {
 	Prefix string `json:"prefix"`
 	DurationSeconds *int64 `json:"duration_seconds"`
 	Groups []string `json:"groups"`
+	// URL do Redis (redis://usuario:senha@host:6379/0) e servidores
+	// Memcached ("host:porta"). URLEnv lê a URL de uma variável de ambiente.
+	URL string `json:"url"`
+	URLEnv string `json:"url_env"`
+	Servers []string `json:"servers"`
+	// Fallback, como no Cake: ausente usa o motor nulo e avisa; false
+	// devolve o erro; o nome de outro perfil usa o motor dele com o prefixo
+	// e os grupos deste.
+	Fallback any `json:"fallback"`
 }
 
 type DatabaseConfig struct {

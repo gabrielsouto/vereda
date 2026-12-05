@@ -69,7 +69,7 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 
 | ID | Estado | Trabalho e critério de aceite |
 | --- | --- | --- |
-| IP-28 | Implementar | Completar cache com Redis, Memcached, equivalente Go para APCu (memória local compartilhada entre os workers do runtime aplicável) e engine nula. Fechar também operações múltiplas/atômicas, contadores, grupos, configurações, fallback, misses e expiração nos engines existentes. Provar alcance de compartilhamento, concorrência e falha do backend. |
+| IP-28 | Verificado | Backends `Redis` (go-redis, `SET NX`, `INCRBY`, `SCAN` por prefixo), `Memcached` (gomemcache, `add`, `incr/decr`, limpeza por `lru_crawler metadump`), motor `apcu` como memória única do processo, `memory`, `file` e `null` com `Add`, `Increment`, `Decrement`, `ReadMany`, `WriteMany`, `DeleteMany`, grupos e expiração; contadores em texto decimal; `fallback` do perfil como no Cake. [Aceite executado](#ip-28--engines-de-cache). |
 | IP-29 | Implementar | Completar locks com engines de arquivo, Redis, Memcached e nulo. Comparar espera, posse, expiração, renovação e liberação em processos distintos, inclusive perda da posse. |
 | IP-30 | Implementar | Completar logs de arquivo com rotação/retenção, syslog, console configurável/colorido e coleta em memória. Testar scopes, níveis, formatação, falha de destino e concorrência, além do log de consultas e da correlação que já existem. |
 | IP-31 | Implementar | Completar SMTP com `LOGIN` e `XOAUTH2`, seleção de mecanismo, envio local equivalente a `MailTransport` e verificar perfis, headers, encoding, anexos, HTML/texto, entrega debug e handlers personalizados. Aceitar por envelope e mensagem capturada num transporte de laboratório. |
@@ -280,4 +280,17 @@ O pacote `seed` executa seeds declarados como valores Go (`seed.Seed{Name, Depen
 ```powershell
 python scripts/comparar-artigos.py --seeds-padrao $projeto --console-cake $dev
 .\scripts\validar-cms.ps1 -Migracoes
+```
+
+### IP-28 · Engines de cache
+
+`cache-engines-fixture.php` roda o mesmo roteiro (write, read, add existente e novo, readMany, increment em chave nova, increment, decrement, decrement abaixo de zero, deleteMany, miss, grupo antes e depois de `clearGroup`, `clear`, expiração de 1 s) nos engines Array, Apcu, File, Redis, Memcached e Null do CakePHP 5.4.5. Como a instalação local de PHP não tem as extensões, ele roda na imagem `vereda-cake-engines:8.5` (`reference/cake-standard/engines/Dockerfile`, PHP 8.5 com phpredis, memcached e apcu) contra o Redis e o Memcached de laboratório. `TestEnginesComoCake` executa o mesmo roteiro nos backends Go e compara o JSON passo a passo; todos coincidem, inclusive as particularidades: o FileEngine recusa contadores, o Memcached não cria contador ausente e o `decr` para em zero, e o NullEngine informa sucesso no `add`, devolve 1 no increment e 0 no decrement.
+
+Diferença deliberada: o `clear()` do MemcachedEngine usa `Memcached::getAllKeys()`, que no memcached 1.6.46 devolve uma lista incompleta, informa sucesso e deixa a chave. O Vereda lista as chaves com `lru_crawler metadump all` e remove de fato. O APCu é a memória compartilhada pelos workers do PHP-FPM; em Go o processo único já é esse escopo, então o motor `apcu` do projeto gerado é uma `cache.Memory` do processo, comum a todos os perfis e separada pelo prefixo, enquanto `memory` continua isolado por perfil como o ArrayEngine.
+
+`TestContadorConcorrente` incrementa o mesmo contador de 8 goroutines (com conexões distintas no Redis e no Memcached) e confere o total e que só um `Add` grava. No projeto gerado, um perfil sem `fallback` que não conecta vira o motor nulo com aviso, `"fallback": false` devolve o erro e `"fallback": "outro"` usa o motor do outro perfil com prefixo e grupos próprios, como `Cache::_buildEngine()`; erro de configuração nunca cai no fallback.
+
+```powershell
+docker build -t vereda-cake-engines:8.5 reference/cake-standard/engines
+python scripts/comparar-artigos.py --cache-engines --console-cake $dev
 ```
