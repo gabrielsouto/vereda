@@ -71,7 +71,7 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 | --- | --- | --- |
 | IP-28 | Verificado | Backends `Redis` (go-redis, `SET NX`, `INCRBY`, `SCAN` por prefixo), `Memcached` (gomemcache, `add`, `incr/decr`, limpeza por `lru_crawler metadump`), motor `apcu` como memória única do processo, `memory`, `file` e `null` com `Add`, `Increment`, `Decrement`, `ReadMany`, `WriteMany`, `DeleteMany`, grupos e expiração; contadores em texto decimal; `fallback` do perfil como no Cake. [Aceite executado](#ip-28--engines-de-cache). |
 | IP-29 | Verificado | Backends `lock.File` (lock do sistema operacional via gofrs/flock, token e prazo em `.json` ao lado), `lock.Redis` (`SET NX PX`, liberação e renovação por script Lua que confere o token), `lock.Memcached` (`add`, liberação e renovação por CAS) e `lock.Null`, além de `Memory` e `SQL`. Mesmo roteiro do CakePHP 5.4.5 e disputa real entre um processo CakePHP e o Go no mesmo Redis e Memcached. [Aceite executado](#ip-29--engines-de-lock). |
-| IP-30 | Implementar | Completar logs de arquivo com rotação/retenção, syslog, console configurável/colorido e coleta em memória. Testar scopes, níveis, formatação, falha de destino e concorrência, além do log de consultas e da correlação que já existem. |
+| IP-30 | Verificado | `logging.LineHandler` (linha do DefaultFormatter, data `Y-m-d H:i:s`, nível PSR-3 minúsculo, interpolação de `{chave}`), `RotatingFile` (rotação por tamanho com `size`/`rotate` e padrões de 10 MB e 10 arquivos, segura entre processos), `Console` com cor automática, `Memory` (ArrayLog) e `Syslog` (RFC 3164 local ou rede, prioridade pelo nível). O projeto gerado aceita `engine` file, console, syslog, memory e off, `size`, `rotate`, `format` default/json/text e `color`. [Aceite executado](#ip-30--engines-de-log). |
 | IP-31 | Implementar | Completar SMTP com `LOGIN` e `XOAUTH2`, seleção de mecanismo, envio local equivalente a `MailTransport` e verificar perfis, headers, encoding, anexos, HTML/texto, entrega debug e handlers personalizados. Aceitar por envelope e mensagem capturada num transporte de laboratório. |
 | IP-32 | Conferir | Fechar i18n e Chronos. Comparar resolução de locale, fallback, domínios, contexto, plural, interpolação, datas/horas, semanas, intervalos, calendário, DST, formatação/parse de números, moedas e fusos. Estender extração aos templates com comentários, domínios e atualização de `.po`/`.pot`. |
 | IP-33 | Conferir | Completar Coleções e resultados de consultas, com agrupamento, indexação, combinação, ordenação, agregação, janelas de iteração, reuso/materialização e operações aninhadas. Comparar vazios, chaves duplicadas, estabilidade da ordem e propagação de erros. |
@@ -305,4 +305,14 @@ Diferenças deliberadas no backend de arquivo. O FileLockEngine perde a exclusiv
 
 ```powershell
 python scripts/comparar-artigos.py --locks-engines --console-cake $dev
+```
+
+### IP-30 · Engines de log
+
+`log-engines-fixture.php` executa no CakePHP 5.4.5 o mesmo roteiro de `TestEnginesDeLogComoCake`: os oito níveis no ArrayLog, interpolação de `{user}`, `clear()`, uma linha datada do FileLog, doze linhas num FileLog de 100 bytes com `rotate` 2 (dois girados, as duas linhas finais no arquivo atual e as linhas 7 e 8 no girado mais antigo), cinco linhas com `rotate` 0 (só a última sobra, nenhum girado) e o ConsoleLog com `outputAs` colorido e sem cor. Os dois lados coincidem linha a linha, incluindo os códigos ANSI de cada nível.
+
+Além da referência: `TestRotacaoConcorrente` põe quatro escritores independentes (cada um com seu `RotatingFile`, como processos distintos) no mesmo arquivo de 4 KB e confere que as 800 linhas aparecem uma única vez entre o arquivo atual e os girados. A rotação usa um lock de arquivo ao lado (`.<arquivo>.lock`), confere o tamanho de novo sob o lock, não sobrescreve um girado do mesmo segundo e, no Windows, tenta de novo a abertura durante a janela de compartilhamento do rename. O FileLog do Cake não serializa a rotação e sobrescreve o girado quando duas rotações caem no mesmo segundo. `TestFalhaDeDestino` mostra que um destino com erro não impede os demais e o erro volta ao chamador. `TestSyslog` recebe por UDP uma entrada por linha da mensagem com a prioridade do `$_levelMap` e a facilidade escolhida; o syslog do Cake usa `syslog()` do PHP e não foi capturado para comparação direta.
+
+```powershell
+python scripts/comparar-artigos.py --logs-engines --console-cake $dev --console-php $php
 ```

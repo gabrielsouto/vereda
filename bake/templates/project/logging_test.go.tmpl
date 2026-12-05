@@ -66,6 +66,10 @@ func TestConfiguracaoDeLogInvalida(t *testing.T) {
 		"motor inválido": {Engine: "desconhecido"},
 		"nível inválido": {Levels: []string{"desconhecido"}},
 		"arquivo fora do diretório": {File: "../outro.log"},
+		"tamanho inválido": {Size: "grande"},
+		"formato inválido": {Format: "xml"},
+		"cor inválida": {Engine: "console", Color: "arco-íris"},
+		"facilidade inválida": {Engine: "syslog", Facility: "kern"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := Config{Logs: LogProfiles{"error": profile}, LogDirectory: t.TempDir()}
@@ -105,5 +109,36 @@ func TestAplicacoesIsolamDestinosDeLog(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(test.dir, "debug.log")); !os.IsNotExist(err) {
 			t.Fatalf("destino desativado: %v", err)
 		}
+	}
+}
+
+func TestRotacaoEFormatoDosLogs(t *testing.T) {
+	dir := t.TempDir()
+	keep := 1
+	cfg := Config{LogDirectory: dir, Logs: LogProfiles{
+		"app": {Size: "1K", Rotate: &keep, Scopes: []string{}},
+		"memoria": {Engine: "memory", Scopes: []string{}},
+	}}
+	logger, closeLogs, err := openLogs(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 100 {
+		logger.Warn("linha de teste", "n", i)
+	}
+	if err := closeLogs(); err != nil {
+		t.Fatal(err)
+	}
+	rotated, _ := filepath.Glob(filepath.Join(dir, "app.log.*"))
+	if len(rotated) != 1 {
+		t.Fatalf("girados: %v", rotated)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "app.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _, _ := strings.Cut(string(data), "\n")
+	if len(first) < 20 || !strings.HasPrefix(first[19:], " warning: linha de teste n=") {
+		t.Fatalf("linha no formato do Cake: %q", first)
 	}
 }

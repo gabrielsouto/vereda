@@ -18,12 +18,28 @@ import (
 	"github.com/gabrielsouto/vereda/orm"
 )
 
+// LogConfig segue as opções dos engines de log do CakePHP. engine: file
+// (padrão), console, syslog, memory ou off.
 type LogConfig struct {
 	Engine string `json:"engine"`
 	Directory string `json:"directory"`
 	File string `json:"file"`
 	Levels []string `json:"levels"`
 	Scopes []string `json:"scopes"`
+	// Size e Rotate giram o arquivo como o FileLog: "10MB" e 10 por padrão;
+	// size "0" desliga a rotação e rotate 0 apaga o arquivo cheio.
+	Size string `json:"size"`
+	Rotate *int `json:"rotate"`
+	// Format: default (linha do DefaultFormatter), json ou text (slog).
+	Format string `json:"format"`
+	// Color do console: auto, color ou plain, como outputAs.
+	Color string `json:"color"`
+	// Syslog: rede e endereço do servidor (vazios usam o socket local),
+	// prefixo de cada linha e facilidade (user, local0 a local7).
+	Network string `json:"network"`
+	Address string `json:"address"`
+	Prefix string `json:"prefix"`
+	Facility string `json:"facility"`
 }
 
 type LogProfiles = config.Named[LogConfig]
@@ -73,9 +89,27 @@ func openLog(name, dir string, cfg LogConfig) (logging.Destination, io.Closer, e
 		d.Levels = append(d.Levels, level)
 	}
 	switch cfg.Engine {
-	case "stderr":
-		d.Handler = slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})
+	case "console", "stderr":
+		mode, err := logging.ParseColorMode(cfg.Color)
+		if err != nil {
+			return d, nil, err
+		}
+		d.Handler, err = logFormat(cfg.Format, os.Stderr, logging.Console(os.Stderr, slog.LevelDebug, mode))
+		return d, nil, err
+	case "memory":
+		d.Handler = logging.NewMemory(slog.LevelDebug)
 		return d, nil, nil
+	case "syslog":
+		facility, err := syslogFacility(cfg.Facility)
+		if err != nil {
+			return d, nil, err
+		}
+		handler, err := logging.NewSyslog(logging.SyslogOptions{Network: cfg.Network, Address: cfg.Address, Tag: cfg.Prefix, Facility: facility})
+		if err != nil {
+			return d, nil, err
+		}
+		d.Handler = handler
+		return d, handler, nil
 	case "", "file":
 		if cfg.Directory != "" {
 			dir = cfg.Directory
@@ -90,10 +124,51 @@ func openLog(name, dir string, cfg LogConfig) (logging.Destination, io.Closer, e
 		if strings.ContainsAny(file, `/\:`) || filepath.Base(file) != file || file == "." || file == ".." {
 			return d, nil, fmt.Errorf("nome de arquivo inválido %q", file)
 		}
-		handler, closer, err := logging.File(dir, file, slog.LevelDebug)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return d, nil, err
+		}
+		writer := &logging.RotatingFile{Path: filepath.Join(dir, file), Size: logging.DefaultSize, Rotate: logging.DefaultRotate}
+		if cfg.Size != "" {
+			size, err := logging.ParseSize(cfg.Size)
+			if err != nil {
+				return d, nil, err
+			}
+			writer.Size = size
+		}
+		if cfg.Rotate != nil {
+			if *cfg.Rotate < 0 {
+				return d, nil, fmt.Errorf("rotate não pode ser negativo")
+			}
+			writer.Rotate = *cfg.Rotate
+		}
+		handler, err := logFormat(cfg.Format, writer, logging.NewLineHandler(writer, nil))
 		d.Handler = handler
-		return d, closer, err
+		return d, writer, err
 	default:
 		return d, nil, fmt.Errorf("motor desconhecido %q", cfg.Engine)
 	}
+}
+
+// logFormat escolhe o formato: a linha do Cake, JSON (como o JsonFormatter)
+// ou o texto chave=valor do slog.
+func logFormat(format string, w io.Writer, line slog.Handler) (slog.Handler, error) {
+	switch format {
+	case "", "default":
+		return line, nil
+	case "json":
+		return slog.NewJSONHandler(w, &slog.HandlerOptions{Level: slog.LevelDebug}), nil
+	case "text":
+		return slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelDebug}), nil
+	}
+	return nil, fmt.Errorf("formato desconhecido %q", format)
+}
+
+func syslogFacility(name string) (int, error) {
+	switch {
+	case name == "" || name == "user":
+		return logging.FacilityUser, nil
+	case len(name) == 6 && strings.HasPrefix(name, "local") && name[5] >= '0' && name[5] <= '7':
+		return logging.FacilityLocal0 + int(name[5]-'0'), nil
+	}
+	return 0, fmt.Errorf("facilidade de syslog desconhecida %q", name)
 }

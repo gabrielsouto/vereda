@@ -969,6 +969,25 @@ def comparar_locks_engines(cake_root, imagem, redis, memcached):
     print("Go e CakePHP: locks file, redis, memcached e null conferidos; Go e CakePHP disputaram o mesmo lock.")
 
 
+def comparar_logs_engines(cake_root, php, php_args):
+    """Roda o mesmo roteiro nos engines de log do CakePHP (ArrayLog, FileLog
+    com rotação e descarte, ConsoleLog com e sem cor) e no pacote logging."""
+    import tempfile
+
+    root = Path(__file__).resolve().parents[1]
+    fixture = root / "reference" / "cake-standard" / "log-engines-fixture.php"
+    with tempfile.TemporaryDirectory(prefix="vereda-logs-") as directory:
+        logs = Path(directory) / "cake"
+        logs.mkdir()
+        report = Path(directory) / "cake.json"
+        with report.open("wb") as output:
+            subprocess.run([php, *php_args, str(fixture), str(logs)], check=True, cwd=cake_root, stdout=output, timeout=120)
+        env = {**os.environ, "VEREDA_CAKE_LOG_ENGINES_FIXTURE": str(report)}
+        subprocess.run(["go", "test", "./logging", "-run", "^TestEnginesDeLogComoCake$", "-count=1", "-v"],
+                       env=env, cwd=root, check=True, timeout=180)
+    print("Go e CakePHP: linha, data, interpolação, rotação, descarte, console e memória conferidos.")
+
+
 CAKE_MIGRATION = """<?php
 declare(strict_types=1);
 
@@ -3922,6 +3941,7 @@ parser.add_argument("--cache-imagem", default="vereda-cake-engines:8.5", help="I
 parser.add_argument("--cache-redis", default="127.0.0.1:16379", help="Redis host:porta para --cache-engines")
 parser.add_argument("--cache-memcached", default="127.0.0.1:11211", help="Memcached host:porta para --cache-engines")
 parser.add_argument("--locks-engines", action="store_true", help="Compara os engines de lock com os do CakePHP em Docker, inclusive disputa entre processos (exige --console-cake)")
+parser.add_argument("--logs-engines", action="store_true", help="Compara os engines de log com os do CakePHP (exige --console-cake)")
 parser.add_argument("--filtros-templates", action="store_true", help="Compara os filtros do TwigView com os do pacote view (exige --console-cake)")
 parser.add_argument("--protecao-formulario", help="Diretório gerado pelo Bake para comparar a proteção dos formulários")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
@@ -4018,6 +4038,12 @@ if args.locks_engines:
     if not args.console_cake:
         parser.error("--locks-engines exige --console-cake")
     comparar_locks_engines(args.console_cake, args.cache_imagem, args.cache_redis, args.cache_memcached)
+    raise SystemExit(0)
+
+if args.logs_engines:
+    if not args.console_cake:
+        parser.error("--logs-engines exige --console-cake")
+    comparar_logs_engines(args.console_cake, args.console_php, args.console_php_arg)
     raise SystemExit(0)
 
 if args.filtros_templates:
