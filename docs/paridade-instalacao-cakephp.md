@@ -72,7 +72,7 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 | IP-28 | Verificado | Backends `Redis` (go-redis, `SET NX`, `INCRBY`, `SCAN` por prefixo), `Memcached` (gomemcache, `add`, `incr/decr`, limpeza por `lru_crawler metadump`), motor `apcu` como memória única do processo, `memory`, `file` e `null` com `Add`, `Increment`, `Decrement`, `ReadMany`, `WriteMany`, `DeleteMany`, grupos e expiração; contadores em texto decimal; `fallback` do perfil como no Cake. [Aceite executado](#ip-28--engines-de-cache). |
 | IP-29 | Verificado | Backends `lock.File` (lock do sistema operacional via gofrs/flock, token e prazo em `.json` ao lado), `lock.Redis` (`SET NX PX`, liberação e renovação por script Lua que confere o token), `lock.Memcached` (`add`, liberação e renovação por CAS) e `lock.Null`, além de `Memory` e `SQL`. Mesmo roteiro do CakePHP 5.4.5 e disputa real entre um processo CakePHP e o Go no mesmo Redis e Memcached. [Aceite executado](#ip-29--engines-de-lock). |
 | IP-30 | Verificado | `logging.LineHandler` (linha do DefaultFormatter, data `Y-m-d H:i:s`, nível PSR-3 minúsculo, interpolação de `{chave}`), `RotatingFile` (rotação por tamanho com `size`/`rotate` e padrões de 10 MB e 10 arquivos, segura entre processos), `Console` com cor automática, `Memory` (ArrayLog) e `Syslog` (RFC 3164 local ou rede, prioridade pelo nível). O projeto gerado aceita `engine` file, console, syslog, memory e off, `size`, `rotate`, `format` default/json/text e `color`. [Aceite executado](#ip-30--engines-de-log). |
-| IP-31 | Implementar | Completar SMTP com `LOGIN` e `XOAUTH2`, seleção de mecanismo, envio local equivalente a `MailTransport` e verificar perfis, headers, encoding, anexos, HTML/texto, entrega debug e handlers personalizados. Aceitar por envelope e mensagem capturada num transporte de laboratório. |
+| IP-31 | Verificado | `mailer.SMTP` com `AuthType` PLAIN, LOGIN ou XOAUTH2 e a escolha do Cake (o configurado, senão o primeiro anunciado; sem anúncio, PLAIN e depois LOGIN), `mailer.Sendmail` como equivalente ao `MailTransport`, laboratório `smtptest` com AUTH. O projeto gerado aceita `auth_type` (também `?authType=` na URL) e o motor `mail`. Perfis, cabeçalhos, codificação, anexos, HTML e texto, debug e transportes próprios já tinham aceite nos comparadores `--configuracao-email` e `--mailer`. [Aceite executado](#ip-31--autenticação-smtp-e-transporte-local). |
 | IP-32 | Conferir | Fechar i18n e Chronos. Comparar resolução de locale, fallback, domínios, contexto, plural, interpolação, datas/horas, semanas, intervalos, calendário, DST, formatação/parse de números, moedas e fusos. Estender extração aos templates com comentários, domínios e atualização de `.po`/`.pot`. |
 | IP-33 | Conferir | Completar Coleções e resultados de consultas, com agrupamento, indexação, combinação, ordenação, agregação, janelas de iteração, reuso/materialização e operações aninhadas. Comparar vazios, chaves duplicadas, estabilidade da ordem e propagação de erros. |
 | IP-34 | Conferir | Fechar utilitários de aplicação: caminhos de dados (`Hash`), inflexão, texto/Unicode, comparação, UUID, serialização/XML e funções de segurança disponíveis no núcleo. Registrar equivalentes por símbolo ou família quando a biblioteca padrão Go já resolve a tarefa. |
@@ -315,4 +315,16 @@ Além da referência: `TestRotacaoConcorrente` põe quatro escritores independen
 
 ```powershell
 python scripts/comparar-artigos.py --logs-engines --console-cake $dev --console-php $php
+```
+
+### IP-31 · Autenticação SMTP e transporte local
+
+`TestAuthComoCake` monta, para cada caso, um laboratório `smtptest` que exige autenticação e registra cada tentativa, e envia uma mensagem pelo `mailer.SMTP`; com `VEREDA_CAKE_PHP` e `VEREDA_CAKE_APP`, `smtp-auth-fixture.php` faz o mesmo envio pelo `SmtpTransport` do CakePHP 5.4.5 contra um laboratório novo. Os oito casos coincidem: anúncio `LOGIN PLAIN` usa PLAIN; só LOGIN usa LOGIN; XOAUTH2 envia o token como `auth=Bearer`; sem anúncio, PLAIN é recusado e LOGIN autentica na mesma sessão; `authType` LOGIN e XOAUTH2 configurados prevalecem sobre o anúncio; senha errada e token inválido (com o desafio JSON do XOAUTH2 respondido em branco) não entregam.
+
+O `net/smtp` encerra a sessão quando um AUTH falha, o que impediria o recuo de PLAIN para LOGIN; o Vereda conduz a troca pela conexão de texto do cliente e mantém a sessão. Diferença deliberada: como o `smtp.PlainAuth`, o Vereda só envia credenciais por TLS ou para localhost, em qualquer mecanismo; o Cake envia em texto puro para qualquer host.
+
+`mailer.Sendmail` é o equivalente ao `MailTransport`: o PHP entrega a `mail()`, que chama o `sendmail_path` (`sendmail -t -i`). O Vereda chama o sendmail com `-i -f <remetente>`, as opções extras e os destinatários como argumentos, inclusive Bcc, que não aparece nos cabeçalhos. `TestSendmail` usa o próprio binário de teste como sendmail e confere argumentos, mensagem e o erro com a saída do programa.
+
+```powershell
+python scripts/comparar-artigos.py --smtp-auth --console-cake $dev --console-php $php
 ```

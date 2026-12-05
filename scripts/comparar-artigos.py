@@ -988,6 +988,16 @@ def comparar_logs_engines(cake_root, php, php_args):
     print("Go e CakePHP: linha, data, interpolação, rotação, descarte, console e memória conferidos.")
 
 
+def comparar_smtp_auth(cake_root, php):
+    """Passa o SmtpTransport do CakePHP e o mailer.SMTP pelos mesmos casos de
+    AUTH contra o laboratório SMTP e compara as tentativas registradas."""
+    root = Path(__file__).resolve().parents[1]
+    env = {**os.environ, "VEREDA_CAKE_PHP": php, "VEREDA_CAKE_APP": str(Path(cake_root).resolve())}
+    subprocess.run(["go", "test", "./mailer", "-run", "^TestAuthComoCake$", "-count=1", "-v"],
+                   env=env, cwd=root, check=True, timeout=300)
+    print("Go e CakePHP: escolha de PLAIN, LOGIN e XOAUTH2, recuo de PLAIN para LOGIN e recusas conferidos.")
+
+
 CAKE_MIGRATION = """<?php
 declare(strict_types=1);
 
@@ -3942,6 +3952,7 @@ parser.add_argument("--cache-redis", default="127.0.0.1:16379", help="Redis host
 parser.add_argument("--cache-memcached", default="127.0.0.1:11211", help="Memcached host:porta para --cache-engines")
 parser.add_argument("--locks-engines", action="store_true", help="Compara os engines de lock com os do CakePHP em Docker, inclusive disputa entre processos (exige --console-cake)")
 parser.add_argument("--logs-engines", action="store_true", help="Compara os engines de log com os do CakePHP (exige --console-cake)")
+parser.add_argument("--smtp-auth", action="store_true", help="Compara o AUTH SMTP com o SmtpTransport do CakePHP (exige --console-cake)")
 parser.add_argument("--filtros-templates", action="store_true", help="Compara os filtros do TwigView com os do pacote view (exige --console-cake)")
 parser.add_argument("--protecao-formulario", help="Diretório gerado pelo Bake para comparar a proteção dos formulários")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
@@ -4044,6 +4055,12 @@ if args.logs_engines:
     if not args.console_cake:
         parser.error("--logs-engines exige --console-cake")
     comparar_logs_engines(args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.smtp_auth:
+    if not args.console_cake:
+        parser.error("--smtp-auth exige --console-cake")
+    comparar_smtp_auth(args.console_cake, args.console_php)
     raise SystemExit(0)
 
 if args.filtros_templates:

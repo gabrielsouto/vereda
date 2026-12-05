@@ -1,10 +1,12 @@
 // Package smtptest oferece um servidor SMTP de laboratório que guarda as
 // mensagens recebidas, para testar entregas reais sem um provedor. Ele não
-// oferece STARTTLS nem AUTH e serve só a testes locais.
+// oferece STARTTLS; com Credentials, aceita AUTH PLAIN, LOGIN e XOAUTH2 e
+// registra cada tentativa. Serve só a testes locais.
 package smtptest
 
 import (
 	"bufio"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -18,6 +20,8 @@ type Delivery struct {
 	From string
 	To   []string
 	Data []byte
+	// Auth é "MECANISMO usuário" da sessão autenticada, ou vazio.
+	Auth string
 }
 
 // Server aceita conexões SMTP em 127.0.0.1.
@@ -27,10 +31,21 @@ type Server struct {
 	Reject func(recipient string) bool
 	// OnDelivery é chamado a cada mensagem aceita.
 	OnDelivery func(Delivery)
+	// Credentials liga o AUTH: usuário e senha (no XOAUTH2, o token).
+	Credentials map[string]string
+	// Mechanisms são os mecanismos anunciados no EHLO e aceitos. Vazio com
+	// Credentials: nada é anunciado e todos são aceitos, como servidores que
+	// omitem a linha AUTH.
+	Mechanisms []string
+	// Silent não anuncia Mechanisms no EHLO, mas continua aceitando só eles.
+	Silent bool
+	// RequireAuth recusa MAIL FROM com 530 antes da autenticação.
+	RequireAuth bool
 
 	listener net.Listener
 	mu       sync.Mutex
 	received []Delivery
+	attempts []string
 	conns    map[net.Conn]struct{}
 	wg       sync.WaitGroup
 }
@@ -71,6 +86,105 @@ func (s *Server) Deliveries() []Delivery {
 	return append([]Delivery(nil), s.received...)
 }
 
+// AuthAttempts devolve as tentativas de AUTH, como "PLAIN ana ok" ou
+// "LOGIN ana falhou", na ordem.
+func (s *Server) AuthAttempts() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.attempts...)
+}
+
+func (s *Server) accepts(mechanism string) bool {
+	if len(s.Mechanisms) == 0 {
+		return true
+	}
+	for _, m := range s.Mechanisms {
+		if strings.EqualFold(m, mechanism) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) record(attempt string) {
+	s.mu.Lock()
+	s.attempts = append(s.attempts, attempt)
+	s.mu.Unlock()
+}
+
+func decode(text string) string {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(text))
+	if err != nil {
+		return "\x00"
+	}
+	return string(raw)
+}
+
+// authenticate conduz o AUTH e devolve "MECANISMO usuário" quando aceito.
+func (s *Server) authenticate(c *textproto.Conn, arg string) string {
+	mechanism, initial, _ := strings.Cut(arg, " ")
+	mechanism = strings.ToUpper(mechanism)
+	if s.Credentials == nil || !s.accepts(mechanism) {
+		c.PrintfLine("504 5.5.4 mecanismo %s não suportado", mechanism)
+		s.record(mechanism + " recusado")
+		return ""
+	}
+	read := func(prompt string) (string, bool) {
+		c.PrintfLine("334 %s", prompt)
+		line, err := c.ReadLine()
+		return line, err == nil && line != "*"
+	}
+	var user, secret string
+	switch mechanism {
+	case "PLAIN":
+		if initial == "" {
+			var ok bool
+			if initial, ok = read(""); !ok {
+				return ""
+			}
+		}
+		parts := strings.Split(decode(initial), "\x00")
+		if len(parts) == 3 {
+			user, secret = parts[1], parts[2]
+		}
+	case "LOGIN":
+		u, ok := read(base64.StdEncoding.EncodeToString([]byte("Username:")))
+		if !ok {
+			return ""
+		}
+		p, ok := read(base64.StdEncoding.EncodeToString([]byte("Password:")))
+		if !ok {
+			return ""
+		}
+		user, secret = decode(u), decode(p)
+	case "XOAUTH2":
+		for _, field := range strings.Split(decode(initial), "\x01") {
+			if v, ok := strings.CutPrefix(field, "user="); ok {
+				user = v
+			}
+			if v, ok := strings.CutPrefix(field, "auth=Bearer "); ok {
+				secret = v
+			}
+		}
+	default:
+		c.PrintfLine("504 5.5.4 mecanismo %s não suportado", mechanism)
+		s.record(mechanism + " recusado")
+		return ""
+	}
+	if want, ok := s.Credentials[user]; !ok || want != secret || user == "" {
+		if mechanism == "XOAUTH2" {
+			// Como o Gmail: um desafio com o erro em JSON, depois 535.
+			read(base64.StdEncoding.EncodeToString([]byte(`{"status":"401"}`)))
+		}
+		c.PrintfLine("535 5.7.8 credenciais inválidas")
+		s.record(mechanism + " " + user + " falhou")
+		return ""
+	}
+	c.PrintfLine("235 2.7.0 autenticado")
+	s.record(mechanism + " " + user + " ok")
+	return mechanism + " " + user
+}
+
 func (s *Server) serve() {
 	defer s.wg.Done()
 	for {
@@ -98,6 +212,7 @@ func (s *Server) serve() {
 func (s *Server) session(c *textproto.Conn) {
 	c.PrintfLine("220 vereda-smtptest pronto")
 	var current *Delivery
+	var authenticated string
 	for {
 		line, err := c.ReadLine()
 		if err != nil {
@@ -108,11 +223,24 @@ func (s *Server) session(c *textproto.Conn) {
 		case "EHLO":
 			c.PrintfLine("250-vereda-smtptest")
 			c.PrintfLine("250-8BITMIME")
+			if s.Credentials != nil && len(s.Mechanisms) > 0 && !s.Silent {
+				c.PrintfLine("250-AUTH %s", strings.Join(s.Mechanisms, " "))
+			}
 			c.PrintfLine("250 SMTPUTF8")
+		case "AUTH":
+			if authenticated != "" {
+				c.PrintfLine("503 5.5.1 já autenticado")
+				continue
+			}
+			authenticated = s.authenticate(c, arg)
 		case "HELO":
 			c.PrintfLine("250 vereda-smtptest")
 		case "MAIL":
-			current = &Delivery{From: address(arg)}
+			if s.RequireAuth && authenticated == "" {
+				c.PrintfLine("530 5.7.0 autenticação exigida")
+				continue
+			}
+			current = &Delivery{From: address(arg), Auth: authenticated}
 			c.PrintfLine("250 2.1.0 ok")
 		case "RCPT":
 			if current == nil {

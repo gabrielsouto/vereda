@@ -79,6 +79,18 @@ func TestEmailValidaConfiguracaoEIsolaAmbientes(t *testing.T) {
 	if smtp, ok := transport.(mailer.SMTP); !ok || smtp.Username != "" || smtp.Password != "" {
 		t.Fatal("uma URL sem credenciais deve deixar o novo transporte sem autenticação")
 	}
+	transport, err = openEmailTransport(EmailTransportConfig{URL: "smtp://ana:senha@127.0.0.1:2525?authType=LOGIN"}, false)
+	if smtp, ok := transport.(mailer.SMTP); err != nil || !ok || smtp.AuthType != "LOGIN" || smtp.Username != "ana" {
+		t.Fatalf("authType pela URL: %#v, %v", transport, err)
+	}
+	if _, err := openEmailTransport(EmailTransportConfig{Engine: "smtp", Address: "127.0.0.1:2525", AuthType: "CRAM-MD5"}, false); err == nil {
+		t.Fatal("mecanismo de AUTH desconhecido aceito")
+	}
+	if transport, err := openEmailTransport(EmailTransportConfig{Engine: "mail", Sendmail: "/usr/sbin/sendmail"}, false); err != nil {
+		t.Fatal(err)
+	} else if local, ok := transport.(mailer.Sendmail); !ok || local.Path != "/usr/sbin/sendmail" {
+		t.Fatalf("transporte local: %#v", transport)
+	}
 	t.Setenv("APP_EMAIL_TRANSPORT_URL", "")
 	cfg, err := loadConfig(fstest.MapFS{"app.json": {Data: []byte(`{}`)}})
 	if err != nil {

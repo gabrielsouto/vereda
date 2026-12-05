@@ -50,6 +50,13 @@ type EmailTransportConfig struct {
 	Client string `json:"client"`
 	TLS bool `json:"tls"`
 	TimeoutSeconds int64 `json:"timeout_seconds"`
+	// AuthType força PLAIN, LOGIN ou XOAUTH2 (password vira o token);
+	// vazio escolhe pelo anúncio do servidor, como o Cake.
+	AuthType string `json:"auth_type"`
+	// Sendmail é o executável do motor "mail" (o MailTransport do Cake);
+	// o padrão é "sendmail" no PATH. SendmailArgs são opções extras.
+	Sendmail string `json:"sendmail"`
+	SendmailArgs []string `json:"sendmail_args"`
 }
 
 func applyEmailEnv(cfg *Config, lookup func(string) (string, bool)) {
@@ -172,10 +179,16 @@ func openEmailTransport(cfg EmailTransportConfig, debug bool) (mailer.Transport,
 		if cfg.Username == "" && cfg.Password != "" || strings.ContainsAny(cfg.Client, "\r\n") {
 			return nil, errors.New("credenciais ou nome de cliente SMTP inválidos")
 		}
+		authType, err := mailer.ParseAuthType(cfg.AuthType)
+		if err != nil {
+			return nil, err
+		}
 		return mailer.SMTP{
-			Addr: cfg.Address, Hello: cfg.Client, Username: cfg.Username, Password: cfg.Password,
+			Addr: cfg.Address, Hello: cfg.Client, Username: cfg.Username, Password: cfg.Password, AuthType: authType,
 			RequireTLS: cfg.TLS, Timeout: time.Duration(cfg.TimeoutSeconds)*time.Second,
 		}, nil
+	case "mail", "sendmail":
+		return mailer.Sendmail{Path: cfg.Sendmail, Args: cfg.SendmailArgs}, nil
 	case "debug":
 		return mailer.Debug{W: os.Stderr}, nil
 	case "memory":
@@ -219,6 +232,8 @@ func applySMTPURL(cfg *EmailTransportConfig) error {
 			cfg.TLS, err = strconv.ParseBool(values[0])
 		case "timeout":
 			cfg.TimeoutSeconds, err = strconv.ParseInt(values[0], 10, 64)
+		case "authType", "auth_type":
+			cfg.AuthType = values[0]
 		default:
 			return errors.New("parâmetro SMTP desconhecido")
 		}

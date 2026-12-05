@@ -81,9 +81,13 @@ type SMTP struct {
 	Addr string
 	// Hello é o nome enviado no EHLO, como 'client' no Cake.
 	Hello string
-	// Username e Password ativam AUTH PLAIN. O net/smtp só envia a senha
-	// por TLS ou para localhost.
+	// Username e Password ativam o AUTH. Como no Cake, o mecanismo é
+	// AuthType ou o primeiro de PLAIN, LOGIN e XOAUTH2 anunciado pelo
+	// servidor; sem anúncio, tenta PLAIN e depois LOGIN. No XOAUTH2,
+	// Password é o token de acesso. As credenciais só seguem por TLS ou
+	// para localhost.
 	Username, Password string
+	AuthType           string
 	// RequireTLS recusa servidores sem STARTTLS, como 'tls' => true no
 	// Cake. Sem ele, STARTTLS é usado quando o servidor o oferece.
 	RequireTLS bool
@@ -105,6 +109,9 @@ func (e *RecipientError) Error() string {
 func (e *RecipientError) Unwrap() error { return e.Err }
 
 func (t SMTP) Send(ctx context.Context, m *Message) error {
+	if _, err := ParseAuthType(t.AuthType); err != nil {
+		return err
+	}
 	data, err := m.Bytes()
 	if err != nil {
 		return err
@@ -161,8 +168,8 @@ func (t SMTP) deliver(client *smtp.Client, host string, m *Message, data []byte)
 		return errors.New("mailer: o servidor SMTP não oferece STARTTLS")
 	}
 	if t.Username != "" {
-		if err := client.Auth(smtp.PlainAuth("", t.Username, t.Password, host)); err != nil {
-			return fmt.Errorf("mailer: AUTH: %w", err)
+		if err := t.authenticate(client, host); err != nil {
+			return err
 		}
 	}
 	if err := client.Mail(m.From.Email); err != nil {
