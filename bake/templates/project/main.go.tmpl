@@ -13,7 +13,12 @@ import (
 	"github.com/gabrielsouto/vereda/app"
 	"github.com/gabrielsouto/vereda/command"
 	"github.com/gabrielsouto/vereda/console"
+	"github.com/gabrielsouto/vereda/migrate"
+	"github.com/gabrielsouto/vereda/seed"
 	"github.com/gabrielsouto/vereda/view"
+
+	"[[.Module]]/migrations"
+	"[[.Module]]/seeds"
 )
 
 func main() {
@@ -71,6 +76,9 @@ func serverProgramWithPlugins(available []app.Plugin) (*console.Program, error) 
 	}); err != nil {
 		return nil, err
 	}
+	if err := databaseCommands(program, available); err != nil {
+		return nil, err
+	}
 	err := command.ServerWithSetup(program, addr, func(ctx context.Context) (http.Handler, func() error, error) {
 		cfg, err := loadConfig(os.DirFS("config"))
 		if err != nil {
@@ -88,6 +96,43 @@ func serverProgramWithPlugins(available []app.Plugin) (*console.Program, error) 
 		return application(ctx, cfg)
 	})
 	return program, err
+}
+
+// databaseCommands registra "migrations" e "seeds", como o plugin Migrations
+// do CakePHP. --plugin usa as migrations e os seeds declarados no plugin.
+func databaseCommands(program *console.Program, available []app.Plugin) error {
+	plugin := func(name string) (app.Plugin, error) {
+		for _, p := range available {
+			if p.Name == name {
+				return p, nil
+			}
+		}
+		return app.Plugin{}, fmt.Errorf("plugin %q não está registrado na aplicação", name)
+	}
+	database := command.Database{
+		Open: openConsoleDatabase,
+		Migrations: func(name string, d migrate.Dialect) ([]migrate.Migration, error) {
+			if name == "" {
+				return migrations.All(d)
+			}
+			p, err := plugin(name)
+			if err != nil || p.Migrations == nil {
+				return nil, err
+			}
+			return p.Migrations(d)
+		},
+		Seeds: func(name string) ([]seed.Seed, error) {
+			if name == "" {
+				return seeds.All(), nil
+			}
+			p, err := plugin(name)
+			return p.Seeds, err
+		},
+	}
+	if err := command.Migrations(program, database); err != nil {
+		return err
+	}
+	return command.Seeds(program, database)
 }
 
 func compileTemplates(available []app.Plugin, mode, target string) error {

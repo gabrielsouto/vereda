@@ -39,10 +39,13 @@ type Version struct {
 }
 
 // Runner usa a conexão da aplicação. Defina Migrations na ordem crescente de versão.
+// Plugin separa o histórico das migrations de um plugin, como o
+// {plugin}_phinxlog do CakePHP: "Blog" grava em blog_vereda_schema_versions.
 type Runner struct {
 	DB         *sql.DB
 	Dialect    Dialect
 	Migrations []Migration
+	Plugin     string
 }
 
 type executor interface {
@@ -51,6 +54,32 @@ type executor interface {
 }
 
 const ledger = "vereda_schema_versions"
+
+// Ledger devolve a tabela de histórico deste runner.
+func (r Runner) Ledger() string {
+	if r.Plugin == "" {
+		return ledger
+	}
+	return pluginPrefix(r.Plugin) + "_" + ledger
+}
+
+// pluginPrefix converte o nome do plugin como o Inflector::underscore do Cake,
+// mantendo apenas letras, dígitos e sublinhados.
+func pluginPrefix(name string) string {
+	var out []rune
+	for i, c := range name {
+		switch {
+		case c >= 'A' && c <= 'Z':
+			if i > 0 {
+				out = append(out, '_')
+			}
+			out = append(out, c+('a'-'A'))
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '_':
+			out = append(out, c)
+		}
+	}
+	return string(out)
+}
 
 // Status lista as versões, inclusive uma versão MySQL interrompida.
 func (r Runner) Status(ctx context.Context) ([]Version, error) {
@@ -91,9 +120,9 @@ func (r Runner) Resolve(ctx context.Context, version int64, applied bool) error 
 				return fmt.Errorf("migrate: a versão %d não está interrompida", version)
 			}
 			where := " WHERE version_id = " + strconv.FormatInt(version, 10)
-			statement := "DELETE FROM " + ledger + where
+			statement := "DELETE FROM " + r.Ledger() + where
 			if applied {
-				statement = "UPDATE " + ledger + " SET dirty = 0" + where
+				statement = "UPDATE " + r.Ledger() + " SET dirty = 0" + where
 			}
 			_, err := db.ExecContext(ctx, statement)
 			return err
@@ -141,7 +170,7 @@ func (r Runner) MarkMigrated(ctx context.Context, options MarkOptions) error {
 			if options.Only && m.Version != options.Target || options.Exclude && m.Version == options.Target {
 				continue
 			}
-			if err := updateHistory(ctx, db, m.Version, false); err != nil {
+			if err := r.updateHistory(ctx, db, m.Version, false); err != nil {
 				return err
 			}
 		}
@@ -166,7 +195,7 @@ func (r Runner) Change(ctx context.Context, options ChangeOptions) error {
 		}
 		for _, m := range plan {
 			if options.Fake {
-				if err := updateHistory(ctx, db, m.Version, options.Reverse); err != nil {
+				if err := r.updateHistory(ctx, db, m.Version, options.Reverse); err != nil {
 					return err
 				}
 			} else if err := r.write(ctx, db, m, options.Reverse); err != nil {
@@ -189,13 +218,13 @@ func (r Runner) Preview(ctx context.Context, options ChangeOptions) ([]string, e
 	var existsSQL string
 	switch r.Dialect {
 	case SQLite:
-		existsSQL = "SELECT CASE WHEN EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '" + ledger + "') THEN 1 ELSE 0 END"
+		existsSQL = "SELECT CASE WHEN EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '" + r.Ledger() + "') THEN 1 ELSE 0 END"
 	case MySQL:
-		existsSQL = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = '" + ledger + "'"
+		existsSQL = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = '" + r.Ledger() + "'"
 	case SQLServer:
-		existsSQL = "SELECT CASE WHEN OBJECT_ID('" + ledger + "', 'U') IS NULL THEN 0 ELSE 1 END"
+		existsSQL = "SELECT CASE WHEN OBJECT_ID('" + r.Ledger() + "', 'U') IS NULL THEN 0 ELSE 1 END"
 	case PostgreSQL:
-		existsSQL = "SELECT CASE WHEN to_regclass('" + ledger + "') IS NULL THEN 0 ELSE 1 END"
+		existsSQL = "SELECT CASE WHEN to_regclass('" + r.Ledger() + "') IS NULL THEN 0 ELSE 1 END"
 	default:
 		return nil, fmt.Errorf("migrate: dialeto desconhecido %q", r.Dialect)
 	}
@@ -222,7 +251,7 @@ func (r Runner) Preview(ctx context.Context, options ChangeOptions) ([]string, e
 	var statements []string
 	for _, m := range plan {
 		if options.Fake {
-			statements = append(statements, historySQL(m.Version, options.Reverse))
+			statements = append(statements, r.historySQL(m.Version, options.Reverse))
 		} else if options.Reverse {
 			statements = append(statements, m.Down...)
 		} else {
@@ -265,31 +294,31 @@ func (r Runner) plan(state []Version, options ChangeOptions) ([]Migration, error
 	return plan, nil
 }
 
-func updateHistory(ctx context.Context, db executor, number int64, reverse bool) error {
-	if _, err := db.ExecContext(ctx, historySQL(number, reverse)); err != nil {
+func (r Runner) updateHistory(ctx context.Context, db executor, number int64, reverse bool) error {
+	if _, err := db.ExecContext(ctx, r.historySQL(number, reverse)); err != nil {
 		return fmt.Errorf("migrate: histórico da versão %d: %w", number, err)
 	}
 	return nil
 }
 
-func historySQL(number int64, reverse bool) string {
+func (r Runner) historySQL(number int64, reverse bool) string {
 	version := strconv.FormatInt(number, 10)
 	if reverse {
-		return "DELETE FROM " + ledger + " WHERE version_id = " + version
+		return "DELETE FROM " + r.Ledger() + " WHERE version_id = " + version
 	}
-	return "INSERT INTO " + ledger + " (version_id, dirty) VALUES (" + version + ", 0)"
+	return "INSERT INTO " + r.Ledger() + " (version_id, dirty) VALUES (" + version + ", 0)"
 }
 
 func (r Runner) write(ctx context.Context, db executor, m Migration, reverse bool) error {
 	version := strconv.FormatInt(m.Version, 10)
 	where := " WHERE version_id = " + version
 	statements := m.Up
-	mark := "INSERT INTO " + ledger + " (version_id, dirty) VALUES (" + version + ", 1)"
-	finish := "UPDATE " + ledger + " SET dirty = 0" + where
+	mark := "INSERT INTO " + r.Ledger() + " (version_id, dirty) VALUES (" + version + ", 1)"
+	finish := "UPDATE " + r.Ledger() + " SET dirty = 0" + where
 	if reverse {
 		statements = m.Down
-		mark = "UPDATE " + ledger + " SET dirty = 1" + where
-		finish = "DELETE FROM " + ledger + where
+		mark = "UPDATE " + r.Ledger() + " SET dirty = 1" + where
+		finish = "DELETE FROM " + r.Ledger() + where
 	}
 	commands := append([]string{mark}, statements...)
 	commands = append(commands, finish)
@@ -302,7 +331,7 @@ func (r Runner) write(ctx context.Context, db executor, m Migration, reverse boo
 }
 
 func (r Runner) status(ctx context.Context, db executor) ([]Version, error) {
-	rows, err := db.QueryContext(ctx, "SELECT version_id, dirty FROM "+ledger+" ORDER BY version_id")
+	rows, err := db.QueryContext(ctx, "SELECT version_id, dirty FROM "+r.Ledger()+" ORDER BY version_id")
 	if err != nil {
 		return nil, err
 	}
@@ -352,7 +381,7 @@ func (r Runner) run(ctx context.Context, work func(executor) error) error {
 	if err := r.validate(); err != nil {
 		return err
 	}
-	schema := "CREATE TABLE " + ledger + " (version_id BIGINT NOT NULL PRIMARY KEY, dirty INTEGER NOT NULL)"
+	schema := "CREATE TABLE " + r.Ledger() + " (version_id BIGINT NOT NULL PRIMARY KEY, dirty INTEGER NOT NULL)"
 	switch r.Dialect {
 	case MySQL:
 		return r.mysql(ctx, func(conn *sql.Conn) error {
@@ -373,20 +402,20 @@ func (r Runner) run(ctx context.Context, work func(executor) error) error {
 	defer tx.Rollback()
 	if r.Dialect == PostgreSQL {
 		// O lock cobre a criação do histórico e é liberado ao concluir a transação.
-		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext(current_schema()), hashtext('vereda_schema_versions'))"); err != nil {
+		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext(current_schema()), hashtext('"+r.Ledger()+"'))"); err != nil {
 			return err
 		}
 	}
 	if r.Dialect == SQLServer {
 		var result int
-		err := tx.QueryRowContext(ctx, "DECLARE @status int; EXEC @status = sp_getapplock @Resource='vereda_schema_versions', @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000; SELECT @status").Scan(&result)
+		err := tx.QueryRowContext(ctx, "DECLARE @status int; EXEC @status = sp_getapplock @Resource='"+r.Ledger()+"', @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=10000; SELECT @status").Scan(&result)
 		if err != nil {
 			return err
 		}
 		if result < 0 {
 			return fmt.Errorf("migrate: bloqueio SQL Server indisponível (%d)", result)
 		}
-		schema = "IF OBJECT_ID('" + ledger + "', 'U') IS NULL " + schema
+		schema = "IF OBJECT_ID('" + r.Ledger() + "', 'U') IS NULL " + schema
 	} else {
 		schema = "CREATE TABLE IF NOT EXISTS " + schema[len("CREATE TABLE "):]
 	}
@@ -394,7 +423,7 @@ func (r Runner) run(ctx context.Context, work func(executor) error) error {
 		return err
 	}
 	if r.Dialect == SQLite {
-		if _, err := tx.ExecContext(ctx, "UPDATE "+ledger+" SET dirty = dirty WHERE 1 = 0"); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE "+r.Ledger()+" SET dirty = dirty WHERE 1 = 0"); err != nil {
 			return err
 		}
 	}

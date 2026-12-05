@@ -64,6 +64,8 @@ func (t Templates) Project(o ProjectOptions) ([]File, error) {
 		{"project/email_test.go.tmpl", "email_test.go"},
 		{"project/database.go.tmpl", "database.go"},
 		{"project/database_test.go.tmpl", "database_test.go"},
+		{"project/migrations.go.tmpl", "migrations/migrations.go"},
+		{"project/seeds.go.tmpl", "seeds/seeds.go"},
 		{"project/locale.go.tmpl", "locale.go"},
 		{"project/locale_test.go.tmpl", "locale_test.go"},
 		{"project/english.po.tmpl", "resources/locales/en_US/default.po"},

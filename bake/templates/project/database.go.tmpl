@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -32,26 +33,7 @@ func withDatabases(connections orm.Connections, next http.Handler) http.Handler 
 }
 
 func openDatabases(ctx context.Context, cfg Config, logger *slog.Logger, modelCache *cache.Cache) (orm.Connections, func() error, error) {
-	profiles := maps.Clone(cfg.Datasources)
-	if profiles == nil {
-		profiles = make(map[string]DatabaseConfig)
-	}
-	if cfg.Database.DSN != "" {
-		if profile, ok := profiles["default"]; ok {
-			profile.DSN = cfg.Database.DSN
-			if cfg.Database.Driver != "" {
-				profile.Driver = cfg.Database.Driver
-			}
-			profiles["default"] = profile
-		} else {
-			profiles["default"] = cfg.Database
-		}
-	} else if cfg.Database.Driver != "" {
-		if profile, ok := profiles["default"]; ok {
-			profile.Driver = cfg.Database.Driver
-			profiles["default"] = profile
-		}
-	}
+	profiles := datasourceProfiles(cfg)
 	connections := make(orm.Connections, len(profiles))
 	names := slices.Sorted(maps.Keys(profiles))
 	closeAll := func() error {
@@ -75,6 +57,49 @@ func openDatabases(ctx context.Context, cfg Config, logger *slog.Logger, modelCa
 		connections[name] = connection
 	}
 	return connections, closeAll, nil
+}
+
+// openConsoleDatabase abre só a conexão pedida em --connection, para os
+// comandos migrations e seeds.
+func openConsoleDatabase(ctx context.Context, name string) (*sql.DB, migrate.Dialect, error) {
+	cfg, err := loadConfig(os.DirFS("config"))
+	if err != nil {
+		return nil, "", err
+	}
+	profile, ok := datasourceProfiles(cfg)[name]
+	if !ok {
+		return nil, "", fmt.Errorf("conexão %q não configurada em datasources", name)
+	}
+	connection, err := openDatabase(ctx, profile, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return nil, "", fmt.Errorf("conexão %q: %w", name, err)
+	}
+	return connection.DB, migrate.Dialect(connection.Driver), nil
+}
+
+// datasourceProfiles junta datasources e o perfil default de database.
+func datasourceProfiles(cfg Config) map[string]DatabaseConfig {
+	profiles := maps.Clone(cfg.Datasources)
+	if profiles == nil {
+		profiles = make(map[string]DatabaseConfig)
+	}
+	if cfg.Database.DSN != "" {
+		if profile, ok := profiles["default"]; ok {
+			profile.DSN = cfg.Database.DSN
+			if cfg.Database.Driver != "" {
+				profile.Driver = cfg.Database.Driver
+			}
+			profiles["default"] = profile
+		} else {
+			profiles["default"] = cfg.Database
+		}
+	} else if cfg.Database.Driver != "" {
+		if profile, ok := profiles["default"]; ok {
+			profile.Driver = cfg.Database.Driver
+			profiles["default"] = profile
+		}
+	}
+	return profiles
 }
 
 func configuredSchema(cfg DatabaseConfig, name string, debug bool, connection orm.Connection, profile *cache.Cache) *schema.Cached {

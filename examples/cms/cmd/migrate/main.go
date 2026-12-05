@@ -3,6 +3,7 @@
 //	go run ./cmd/migrate status --sqlite notas.sqlite
 //	go run ./cmd/migrate up                    # aplica as versões pendentes
 //	go run ./cmd/migrate down                  # reverte a última versão
+//	go run ./cmd/migrate reset --dry-run       # tabelas que o reset removeria
 //	go run ./cmd/migrate inspect volumes       # esquema lido do banco, em JSON
 //	go run ./cmd/migrate resolve 4 --applied   # encerra uma versão interrompida (MySQL)
 //
@@ -56,6 +57,14 @@ func newProgram() (*console.Program, error) {
 	commands := []console.Command{
 		{Name: "up", Summary: "Aplica as versões pendentes.", Options: changeOptions, Run: withRunner(change(false))},
 		{Name: "down", Summary: "Reverte a última versão aplicada.", Options: changeOptions, Run: withRunner(change(true))},
+		// Os mesmos comandos com os nomes do plugin Migrations do CakePHP.
+		{Name: "migrate", Summary: "Aplica as versões pendentes (como migrations migrate).", Options: changeOptions, Run: withRunner(change(false))},
+		{Name: "rollback", Summary: "Reverte a última versão aplicada (como migrations rollback).", Options: changeOptions, Run: withRunner(change(true))},
+		{Name: "reset", Summary: "Remove todas as tabelas e reaplica as migrations.",
+			Options: []console.Option{sqliteOption,
+				{Name: "dry-run", Short: "x", Help: "Lista as tabelas que seriam removidas sem alterar a base", Boolean: true},
+				{Name: "quiet", Short: "q", Help: "Não pergunta antes de apagar os dados", Boolean: true}},
+			Run: withRunner(reset)},
 		{Name: "status", Summary: "Lista as versões e o estado de cada uma.", Options: []console.Option{sqliteOption},
 			Run: withRunner(status)},
 		{Name: "dump", Summary: "Exporta o esquema atual em JSON.", Options: []console.Option{sqliteOption},
@@ -200,6 +209,47 @@ func status(ctx context.Context, runner migrate.Runner, _ *sql.DB, invocation *c
 		}
 	}
 	return nil
+}
+
+// reset segue "migrations reset": lista as tabelas, pede confirmação (y/n,
+// padrão n) e só então remove tudo e reaplica as migrations.
+func reset(ctx context.Context, runner migrate.Runner, _ *sql.DB, invocation *console.Invocation) error {
+	dryRun := invocation.Bool("dry-run")
+	out := invocation.Out()
+	if dryRun {
+		fmt.Fprintln(out, "DRY-RUN: nenhuma alteração será feita")
+	}
+	tables, err := runner.Reset(ctx, true)
+	if err != nil {
+		return err
+	}
+	if len(tables) == 0 {
+		fmt.Fprintln(out, "Nenhuma tabela para remover.")
+	} else {
+		fmt.Fprintln(out, "As tabelas a seguir serão removidas:")
+		for _, table := range tables {
+			fmt.Fprintln(out, "  - "+table)
+		}
+	}
+	if dryRun {
+		fmt.Fprintf(out, "DRY-RUN: removeria %d tabela(s) e reaplicaria todas as migrations.\n", len(tables))
+		return nil
+	}
+	if len(tables) > 0 && !invocation.Bool("quiet") {
+		answer, err := invocation.Ask("Todos os dados serão apagados. Deseja continuar? (y/n) [n] ")
+		if err != nil {
+			return err
+		}
+		if answer != "y" {
+			fmt.Fprintln(out, "Reset cancelado.")
+			return nil
+		}
+	}
+	if _, err := runner.Reset(ctx, false); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "%d tabela(s) removida(s); migrations reaplicadas.\n", len(tables))
+	return err
 }
 
 func resolve(ctx context.Context, runner migrate.Runner, _ *sql.DB, invocation *console.Invocation) error {

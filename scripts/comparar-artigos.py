@@ -907,6 +907,182 @@ def comparar_filtros_templates(cake_root, php, php_args):
     print("Go e CakePHP: filtros e funções do TwigView conferidos caso a caso.")
 
 
+CAKE_MIGRATION = """<?php
+declare(strict_types=1);
+
+use Migrations\\BaseMigration;
+
+class CreateArticles extends BaseMigration
+{
+    public function up(): void
+    {
+        $this->execute('CREATE TABLE articles (id INTEGER PRIMARY KEY, title VARCHAR(100) NOT NULL)');
+    }
+
+    public function down(): void
+    {
+        $this->execute('DROP TABLE articles');
+    }
+}
+"""
+
+CAKE_SEED = """<?php
+declare(strict_types=1);
+
+use Migrations\\BaseSeed;
+
+class ArticlesSeed extends BaseSeed
+{
+    public function run(): void
+    {
+        $this->execute("INSERT INTO articles (title) VALUES ('Olá')");
+    }
+}
+"""
+
+GO_MIGRATION = """package migrations
+
+import "github.com/gabrielsouto/vereda/migrate"
+
+func init() {
+	Register(func(migrate.Dialect) migrate.Migration {
+		return migrate.Migration{Version: 20260101000001, Name: "CreateArticles",
+			Up:   []string{"CREATE TABLE articles (id INTEGER PRIMARY KEY, title VARCHAR(100) NOT NULL)"},
+			Down: []string{"DROP TABLE articles"}}
+	})
+}
+"""
+
+GO_SEED = """package seeds
+
+import (
+	"context"
+
+	"github.com/gabrielsouto/vereda/seed"
+)
+
+func init() {
+	Register(seed.Seed{Name: "ArticlesSeed", Run: func(ctx context.Context, db seed.Executor) error {
+		_, err := db.ExecContext(ctx, "INSERT INTO articles (title) VALUES ('Olá')")
+		return err
+	}})
+}
+"""
+
+
+def comparar_seeds_padrao(projeto, cake_root, php, php_args):
+    """Compara migrations e seeds do projeto gerado com o plugin Migrations do Cake em SQLite."""
+    import re
+    import sqlite3
+    import tempfile
+
+    project = Path(projeto).resolve()
+    cake_root = Path(cake_root).resolve()
+    created = []
+
+    def fixture(path, content):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("x", encoding="utf-8", newline="\n") as handle:
+            created.append(path)
+            handle.write(content)
+
+    with tempfile.TemporaryDirectory(prefix="vereda-seeds-", ignore_cleanup_errors=True) as directory:
+        temp = Path(directory)
+        bases = {"Go": temp / "go.sqlite", "CakePHP": temp / "cake.sqlite"}
+        binary = temp / "app.exe"
+        try:
+            fixture(cake_root / "config" / "Migrations" / "20260101000001_CreateArticles.php", CAKE_MIGRATION)
+            fixture(cake_root / "config" / "Seeds" / "ArticlesSeed.php", CAKE_SEED)
+            fixture(project / "migrations" / "20260101000001_create_articles.go", GO_MIGRATION)
+            fixture(project / "seeds" / "articles_seed.go", GO_SEED)
+            subprocess.run(["go", "build", "-o", str(binary), "."], cwd=project, check=True, timeout=300)
+
+            def executar(nome, *args, entrada=None):
+                if nome == "Go":
+                    env = {**os.environ, "APP_DB_DRIVER": "sqlite", "APP_DB_DSN": str(bases["Go"])}
+                    comando, cwd = [str(binary), *args], project
+                else:
+                    env = {**os.environ, "DATABASE_URL": "sqlite:///" + bases["CakePHP"].as_posix()}
+                    comando, cwd = [php, *php_args, "bin/cake.php", *args], cake_root
+                r = subprocess.run(comando, cwd=cwd, env=env, input=entrada, capture_output=True,
+                                   text=True, encoding="utf-8", timeout=120)
+                if r.returncode != 0:
+                    raise RuntimeError(f"{nome} {args}: {r.returncode}\n{r.stdout}\n{r.stderr}")
+                return re.sub(r"\x1b\[[0-9;]*m", "", r.stdout)
+
+            def json_de(saida):
+                return json.loads(saida[saida.index("["):saida.rindex("]") + 1])
+
+            def artigos(nome):
+                db = sqlite3.connect(bases[nome])
+                try:
+                    return db.execute("SELECT COUNT(*) FROM articles").fetchone()[0]
+                finally:
+                    db.close()
+
+            def iguais(rotulo, obter):
+                valores = {nome: obter(nome) for nome in bases}
+                if valores["Go"] != valores["CakePHP"]:
+                    raise SystemExit(f"{rotulo}: Go {valores['Go']!r}, CakePHP {valores['CakePHP']!r}")
+                print(f"{rotulo}: {valores['Go']!r}")
+                return valores["Go"]
+
+            def migracoes(nome):
+                return [(m["status"], m["id"], m["name"]) for m in json_de(executar(nome, "migrations", "status", "-f", "json"))]
+
+            def seeds(nome):
+                return [(s["seedName"], s["plugin"], s["status"], s["idempotent"])
+                        for s in json_de(executar(nome, "seeds", "status", "-f", "json"))]
+
+            iguais("migrations status inicial", migracoes)
+            for nome in bases:
+                executar(nome, "migrations", "migrate")
+            iguais("migrations status após migrate", migracoes)
+            iguais("seeds status inicial", seeds)
+            for nome in bases:
+                executar(nome, "seeds", "run", entrada="n\n")
+            iguais("artigos após recusar seeds run", artigos)
+            for nome in bases:
+                executar(nome, "seeds", "run", entrada="y\n")
+            iguais("artigos após seeds run", artigos)
+            iguais("seeds status após run", seeds)
+            for nome in bases:
+                executar(nome, "seeds", "run", entrada="y\n")
+                executar(nome, "seeds", "run", "Articles")
+            iguais("artigos após repetir sem --force", artigos)
+            for nome in bases:
+                executar(nome, "seeds", "run", "Articles", "--force")
+            iguais("artigos após --force", artigos)
+            for nome in bases:
+                executar(nome, "seeds", "reset", "--seed", "Articles", entrada="n\n")
+            iguais("seeds status após recusar reset", seeds)
+            for nome in bases:
+                executar(nome, "seeds", "reset", "--seed", "Articles", entrada="y\n")
+            iguais("seeds status após reset", seeds)
+            for nome in bases:
+                saida = executar(nome, "seeds", "run", "Articles", "--dry-run")
+                if "INSERT INTO articles" not in saida:
+                    raise SystemExit(f"{nome}: dry-run não mostrou o INSERT.\n{saida}")
+            iguais("artigos após dry-run", artigos)
+            iguais("seeds status após dry-run", seeds)
+            for nome in bases:
+                executar(nome, "seeds", "run", "Articles", "--fake")
+            iguais("artigos após --fake", artigos)
+            iguais("seeds status após --fake", seeds)
+            for nome in bases:
+                executar(nome, "migrations", "reset", entrada="y\n")
+            iguais("artigos após migrations reset", artigos)
+            iguais("migrations status após reset", migracoes)
+            iguais("seeds status após migrations reset", seeds)
+            for nome in bases:
+                executar(nome, "migrations", "rollback")
+            iguais("migrations status após rollback", migracoes)
+        finally:
+            for path in created:
+                path.unlink(missing_ok=True)
+    print("Go e CakePHP: migrations migrate/status/rollback/reset e seeds run/status/reset conferidos.")
+
+
 def comparar_postgres(projeto, cake_root, php, php_args):
     """Executa cada lado em um schema fictício exclusivo do PostgreSQL de teste."""
     import tempfile
@@ -3471,13 +3647,13 @@ def comparar_migracoes(go_binary, cake_root, php, php_args, banco, base_teste):
         else:
             sql_laboratorio(banco, f"CREATE DATABASE {base} CHARACTER SET utf8mb4;\nGRANT ALL ON {base}.* TO 'vereda_app'@'%';\n")
 
-    def executar(nome, *args, sucesso=True):
+    def executar(nome, *args, sucesso=True, entrada=None):
         if nome == "Go":
             comando, cwd = [str(Path(go_binary).resolve()), *args], None
         else:
             comando, cwd = [php, *php_args, "bin/cake.php", "migrations", *args], cake_root
         resultado = subprocess.run(comando, cwd=cwd, env=ambiente(bases[nome]), capture_output=True,
-                                   text=True, encoding="utf-8", timeout=120)
+                                   text=True, encoding="utf-8", timeout=120, input=entrada)
         if (resultado.returncode == 0) != sucesso:
             raise SystemExit(f"{nome} {args!r}: saída {resultado.returncode}\n{resultado.stdout}\n{resultado.stderr}")
         return resultado.stdout + resultado.stderr
@@ -3586,6 +3762,24 @@ def comparar_migracoes(go_binary, cake_root, php, php_args, banco, base_teste):
         if esquema("Go", "volumes") != completo["volumes"]:
             raise SystemExit(f"{banco}: reaplicar a versão 4 não recompôs o esquema.")
         print(f"{banco}: depois da intervenção, o Go voltou à versão 3 e reaplicou a 4 com o mesmo esquema.")
+
+        # migrations reset: lista, recusa sem confirmação, remove tudo (inclusive
+        # uma tabela avulsa ligada por chave estrangeira) e reaplica as versões.
+        executar("CakePHP", "migrate")
+        for base in bases.values():
+            ddl = "CREATE TABLE avulsa (id INT PRIMARY KEY, shelf_id INT REFERENCES shelves(id));\n"
+            sql_laboratorio(banco, ddl + ("GO\n" if banco == "sqlserver" else ""), base)
+        for nome in bases:
+            saida = executar(nome, "reset", "--dry-run")
+            if "avulsa" not in saida or "volumes" not in saida:
+                raise SystemExit(f"{nome}: reset --dry-run não listou as tabelas.\n{saida}")
+            executar(nome, "reset", entrada="n\n")
+            if esquema(nome, "avulsa") is None:
+                raise SystemExit(f"{nome}: reset recusado removeu tabelas.")
+            executar(nome, "reset", entrada="y\n")
+            if esquema(nome, "avulsa") is not None:
+                raise SystemExit(f"{nome}: reset manteve a tabela avulsa.")
+        conferir("após reset", aplicadas)
     finally:
         for base in bases.values():
             if banco == "sqlserver":
@@ -3660,6 +3854,7 @@ parser.add_argument("--postgres-padrao", help="Diretório gerado pelo Bake para 
 parser.add_argument("--servidor-padrao", help="Diretório do projeto gerado para comparar o servidor de desenvolvimento")
 parser.add_argument("--escopo-plugins", action="store_true", help="Compara registro e rota de um plugin")
 parser.add_argument("--compilacao-templates", help="Diretório do Bake para comparar compilação de templates")
+parser.add_argument("--seeds-padrao", help="Diretório do Bake para comparar migrations e seeds (exige --console-cake)")
 parser.add_argument("--filtros-templates", action="store_true", help="Compara os filtros do TwigView com os do pacote view (exige --console-cake)")
 parser.add_argument("--protecao-formulario", help="Diretório gerado pelo Bake para comparar a proteção dos formulários")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
@@ -3738,6 +3933,12 @@ if args.compilacao_templates:
     if not args.console_cake:
         parser.error("--compilacao-templates exige --console-cake")
     comparar_compilacao_templates(args.compilacao_templates, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.seeds_padrao:
+    if not args.console_cake:
+        parser.error("--seeds-padrao exige --console-cake")
+    comparar_seeds_padrao(args.seeds_padrao, args.console_cake, args.console_php, args.console_php_arg)
     raise SystemExit(0)
 
 if args.filtros_templates:

@@ -15,6 +15,8 @@ import (
 	"github.com/gabrielsouto/vereda/console"
 	"github.com/gabrielsouto/vereda/container"
 	"github.com/gabrielsouto/vereda/event"
+	"github.com/gabrielsouto/vereda/migrate"
+	"github.com/gabrielsouto/vereda/seed"
 	"github.com/gabrielsouto/vereda/web"
 )
 
@@ -44,6 +46,10 @@ type Plugin struct {
 	// AssetDirectory é a origem local opcional para publicar por link.
 	AssetDirectory string
 	Templates      fs.FS
+	// Migrations e Seeds são as migrations e os seeds do plugin, usados por
+	// "migrations migrate --plugin" e "seeds run --plugin".
+	Migrations func(migrate.Dialect) ([]migrate.Migration, error)
+	Seeds      []seed.Seed
 }
 
 // Builder é uma composição para uma única tentativa de inicialização.

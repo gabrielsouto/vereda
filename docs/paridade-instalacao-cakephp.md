@@ -62,8 +62,8 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 | IP-23 | Conferir | Fechar `Timestamp`, `CounterCache`, `Tree` e `Translate`, incluindo estratégias de tradução, configuração, finders, hooks, escopos, reconstrução, atualização em lote e limites transacionais. Aproveitar os testes atuais do CMS e acrescentar as variantes que faltam. |
 | IP-24 | Conferir | Completar validação e Forms, incluindo catálogo de regras por tipo e locale, mensagens e contexto, conjuntos e condições em create/update, dados ausentes/zero/nulos, callbacks, formulários sem tabela, arrays aninhados e regras relacionais de unicidade e referência. |
 | IP-25 | Em andamento | Há API de rename de coluna e tabela, alteração de tipo e nulabilidade, snapshot e diff. Validar as variantes restantes por dialeto, incluindo recriação de tabelas SQLite em mudanças de tipo ou nulabilidade, novas constraints e geradores CLI. [Aceite executado](#ip-17-e-ip-25--postgresql-e-evolução-de-esquema). |
-| IP-26 | Em andamento | O runner e os comandos `up` e `down` do CMS aceitam alvo, quantidade, preview e atualização apenas do histórico. O CMS também registra `mark_migrated` e `dump` (snapshot JSON). Restam `reset` e `upgrade`, seleção por conexão/plugin e demais opções. [Aceite executado](#ip-26--seleção-e-histórico-de-migrations). |
-| IP-27 | Implementar | Completar seeds gerados e versionados, com `seeds run/status/reset`, seleção, ordenação/dependências e controle de execução. Verificar reaplicação, falha parcial e isolamento de conexão. |
+| IP-26 | Verificado | O projeto gerado tem `migrations migrate`, `rollback`, `status` (texto e JSON), `mark_migrated`, `dump` e `reset`, com `--connection`, `--plugin`, alvo, quantidade, `--dry-run` e `--fake`. O histórico de cada plugin fica separado, como `{plugin}_phinxlog`. `upgrade` não se aplica: o Vereda nunca teve o armazenamento legado do Phinx que ele converte. [Aceite executado](#ip-26-e-ip-27--migrations-e-seeds-no-projeto-gerado). |
+| IP-27 | Verificado | `seeds run/status/reset` com seleção por nome (com ou sem o sufixo Seed), dependências ordenadas e executadas antes, recusa de ciclos, idempotentes, `--force`, `--fake`, `--dry-run`, confirmação interativa, transação por seed e registro em `vereda_seeds` por plugin e conexão. [Aceite executado](#ip-26-e-ip-27--migrations-e-seeds-no-projeto-gerado). |
 
 ### Cache, logs, correio, localização e APIs auxiliares
 
@@ -267,4 +267,17 @@ Como no `fetch()` do Cake, uma página que não define `title` recebe o bloco va
 ```powershell
 python scripts/comparar-artigos.py --compilacao-templates $projeto --console-cake $dev
 python scripts/comparar-artigos.py --filtros-templates --console-cake $dev
+```
+
+### IP-26 e IP-27 · Migrations e seeds no projeto gerado
+
+O pacote `seed` executa seeds declarados como valores Go (`seed.Seed{Name, Dependencies, Idempotent, ShouldExecute, Run}`), cada um na própria transação, e registra a execução em `vereda_seeds` com as mesmas colunas de `cake_seeds` (`plugin`, `seed_name`, `executed_at`). `migrate.Runner` ganhou `Reset` e `Tables`, que removem todas as tabelas da conexão com as chaves estrangeiras desligadas (no SQL Server as constraints são removidas antes, no PostgreSQL usa `CASCADE`) e reaplicam as versões, e `Plugin`, que separa o histórico de cada plugin.
+
+`command.Migrations` e `command.Seeds` registram os comandos com os nomes e opções do plugin Migrations. O `bake project` gera os pacotes `migrations` e `seeds` (equivalentes a `config/Migrations` e `config/Seeds`), em que cada arquivo se registra no `init`, e liga os comandos às conexões de `datasources`. `app.Plugin.Migrations` e `app.Plugin.Seeds` atendem `--plugin`. O CMS ganhou `reset` e os nomes `migrate` e `rollback` no seu comando de migrations.
+
+`python scripts/comparar-artigos.py --seeds-padrao $projeto --console-cake $dev` colocou a mesma migration e o mesmo seed nos dois lados e comparou, em SQLite, o JSON de `migrations status` e `seeds status` e a contagem de linhas depois de cada passo: migrate, recusa e confirmação de `seeds run`, repetição sem e com `--force`, `seeds reset` recusado e confirmado, `--dry-run` (sem gravar, mostrando o INSERT), `--fake`, `migrations reset` e `rollback`. `.\scripts\validar-cms.ps1 -Migracoes` acrescentou `reset` à comparação do CMS e passou em SQL Server 2025 e MySQL 8.4.13 contra CakePHP 5.4.5: o dry-run listou as tabelas, a recusa preservou tudo e a confirmação removeu inclusive uma tabela avulsa ligada por chave estrangeira. Os testes SQLite do CMS cobrem ordem de dependências, ciclo, falha com rollback, histórico por plugin e religamento das chaves estrangeiras. O reset em PostgreSQL ainda não foi exercitado contra a referência.
+
+```powershell
+python scripts/comparar-artigos.py --seeds-padrao $projeto --console-cake $dev
+.\scripts\validar-cms.ps1 -Migracoes
 ```
