@@ -935,6 +935,40 @@ def comparar_cache_engines(cake_root, imagem, redis, memcached):
     print("Go e CakePHP: engines memory, apcu, file, redis, memcached e null conferidos passo a passo.")
 
 
+def comparar_locks_engines(cake_root, imagem, redis, memcached):
+    """Roda o roteiro de locks nos engines File, Redis, Memcached e Null do
+    CakePHP (no contêiner com phpredis e memcached) e nos backends do pacote
+    lock do Go; depois um processo CakePHP e o Go disputam o mesmo lock."""
+    import shutil
+    import tempfile
+
+    root = Path(__file__).resolve().parents[1]
+    redis_host, redis_port = redis.rsplit(":", 1)
+    mem_host, mem_port = memcached.rsplit(":", 1)
+    docker_host = lambda host: "host.docker.internal" if host in ("127.0.0.1", "localhost") else host
+    with tempfile.TemporaryDirectory(prefix="vereda-locks-") as directory:
+        # Cópia sem espaços no caminho: o teste Go divide o comando por espaços.
+        fixtures = Path(directory) / "fixture"
+        fixtures.mkdir()
+        shutil.copy(root / "reference" / "cake-standard" / "lock-engines-fixture.php", fixtures)
+        app = Path(cake_root).resolve()
+        docker = ["docker", "run", "--rm", "-w", "/app", "-v", f"{app}:/app", "-v", f"{fixtures}:/fixture",
+                  imagem, "php", "/fixture/lock-engines-fixture.php"]
+        report = Path(directory) / "cake.json"
+        with report.open("wb") as output:
+            subprocess.run([*docker, "scenario", docker_host(redis_host), redis_port, docker_host(mem_host), mem_port,
+                            "/tmp/locks"], check=True, stdout=output, timeout=180)
+        env = {**os.environ, "VEREDA_CAKE_LOCK_FIXTURE": str(report),
+               "VEREDA_REDIS_URL": f"redis://{redis}/0", "VEREDA_MEMCACHED": memcached,
+               "VEREDA_CAKE_LOCK_DOCKER": " ".join(docker),
+               "VEREDA_CAKE_LOCK_HOSTS": f"redis={docker_host(redis_host)}:{redis_port},memcached={docker_host(mem_host)}:{mem_port}"}
+        if any(" " in str(p) for p in (app, fixtures)):
+            raise SystemExit("o caminho da instalação CakePHP não pode ter espaços")
+        subprocess.run(["go", "test", "./lock", "-run", "^(TestBackendsComoCake|TestLockEntreGoECake)$", "-count=1", "-v"],
+                       env=env, cwd=root, check=True, timeout=300)
+    print("Go e CakePHP: locks file, redis, memcached e null conferidos; Go e CakePHP disputaram o mesmo lock.")
+
+
 CAKE_MIGRATION = """<?php
 declare(strict_types=1);
 
@@ -3887,6 +3921,7 @@ parser.add_argument("--cache-engines", action="store_true", help="Compara os eng
 parser.add_argument("--cache-imagem", default="vereda-cake-engines:8.5", help="Imagem PHP com phpredis, memcached e apcu (reference/cake-standard/engines)")
 parser.add_argument("--cache-redis", default="127.0.0.1:16379", help="Redis host:porta para --cache-engines")
 parser.add_argument("--cache-memcached", default="127.0.0.1:11211", help="Memcached host:porta para --cache-engines")
+parser.add_argument("--locks-engines", action="store_true", help="Compara os engines de lock com os do CakePHP em Docker, inclusive disputa entre processos (exige --console-cake)")
 parser.add_argument("--filtros-templates", action="store_true", help="Compara os filtros do TwigView com os do pacote view (exige --console-cake)")
 parser.add_argument("--protecao-formulario", help="Diretório gerado pelo Bake para comparar a proteção dos formulários")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
@@ -3977,6 +4012,12 @@ if args.cache_engines:
     if not args.console_cake:
         parser.error("--cache-engines exige --console-cake")
     comparar_cache_engines(args.console_cake, args.cache_imagem, args.cache_redis, args.cache_memcached)
+    raise SystemExit(0)
+
+if args.locks_engines:
+    if not args.console_cake:
+        parser.error("--locks-engines exige --console-cake")
+    comparar_locks_engines(args.console_cake, args.cache_imagem, args.cache_redis, args.cache_memcached)
     raise SystemExit(0)
 
 if args.filtros_templates:

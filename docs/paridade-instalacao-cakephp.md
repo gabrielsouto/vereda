@@ -70,7 +70,7 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 | ID | Estado | Trabalho e critério de aceite |
 | --- | --- | --- |
 | IP-28 | Verificado | Backends `Redis` (go-redis, `SET NX`, `INCRBY`, `SCAN` por prefixo), `Memcached` (gomemcache, `add`, `incr/decr`, limpeza por `lru_crawler metadump`), motor `apcu` como memória única do processo, `memory`, `file` e `null` com `Add`, `Increment`, `Decrement`, `ReadMany`, `WriteMany`, `DeleteMany`, grupos e expiração; contadores em texto decimal; `fallback` do perfil como no Cake. [Aceite executado](#ip-28--engines-de-cache). |
-| IP-29 | Implementar | Completar locks com engines de arquivo, Redis, Memcached e nulo. Comparar espera, posse, expiração, renovação e liberação em processos distintos, inclusive perda da posse. |
+| IP-29 | Verificado | Backends `lock.File` (lock do sistema operacional via gofrs/flock, token e prazo em `.json` ao lado), `lock.Redis` (`SET NX PX`, liberação e renovação por script Lua que confere o token), `lock.Memcached` (`add`, liberação e renovação por CAS) e `lock.Null`, além de `Memory` e `SQL`. Mesmo roteiro do CakePHP 5.4.5 e disputa real entre um processo CakePHP e o Go no mesmo Redis e Memcached. [Aceite executado](#ip-29--engines-de-lock). |
 | IP-30 | Implementar | Completar logs de arquivo com rotação/retenção, syslog, console configurável/colorido e coleta em memória. Testar scopes, níveis, formatação, falha de destino e concorrência, além do log de consultas e da correlação que já existem. |
 | IP-31 | Implementar | Completar SMTP com `LOGIN` e `XOAUTH2`, seleção de mecanismo, envio local equivalente a `MailTransport` e verificar perfis, headers, encoding, anexos, HTML/texto, entrega debug e handlers personalizados. Aceitar por envelope e mensagem capturada num transporte de laboratório. |
 | IP-32 | Conferir | Fechar i18n e Chronos. Comparar resolução de locale, fallback, domínios, contexto, plural, interpolação, datas/horas, semanas, intervalos, calendário, DST, formatação/parse de números, moedas e fusos. Estender extração aos templates com comentários, domínios e atualização de `.po`/`.pot`. |
@@ -293,4 +293,16 @@ Diferença deliberada: o `clear()` do MemcachedEngine usa `Memcached::getAllKeys
 ```powershell
 docker build -t vereda-cake-engines:8.5 reference/cake-standard/engines
 python scripts/comparar-artigos.py --cache-engines --console-cake $dev
+```
+
+### IP-29 · Engines de lock
+
+`lock-engines-fixture.php` usa dois engines de cada tipo do CakePHP 5.4.5 (File, Redis, Memcached, Null) como dois processos e percorre: aquisição, recusa ao segundo titular, `isLocked`, liberação com token alheio, renovação, liberação, segunda liberação, espera curta e espera depois da liberação, `forceRelease` com o titular ainda ativo (renovação e liberação dele depois disso) e um lock de 1 s vencido, com o segundo titular assumindo e o primeiro descobrindo a perda. `TestBackendsComoCake` faz o mesmo com dois `Locker` por backend e compara passo a passo: Redis, Memcached e Null coincidem em tudo, inclusive o Null que sempre adquire e libera.
+
+`TestLockEntreGoECake` põe um processo CakePHP real (no contêiner `vereda-cake-engines:8.5`) e o Go no mesmo lock, com o prefixo `lock_` do Cake: enquanto o Cake segura, o Go vê o lock, não entra, não libera com token alheio e renova com o token do Cake; quando o Cake solta, a espera do Go adquire; com o Go segurando, o `isLocked` e o `acquire` do Cake respondem travado; depois da liberação do Go, o Cake adquire. Passou no Redis e no Memcached.
+
+Diferenças deliberadas no backend de arquivo. O FileLockEngine perde a exclusividade depois da primeira liberação no processo: na aquisição seguinte um segundo titular entra e `isLocked` passa a responder false (reproduzido também num script mínimo). O Vereda mantém a exclusividade e, quando o prazo vence e outro processo assume, o titular antigo recebe false ao renovar e ao liberar em vez de apagar o lock novo. No Windows o arquivo aberto pelo titular não pode ser removido, então `ForceRelease` de um lock de outro processo devolve erro (sem mexer no titular) e um lock vencido só passa adiante quando o processo titular solta ou termina; no Linux e no macOS o comportamento de assumir o lock vencido é o do Cake. Os testes marcam essas diferenças por plataforma.
+
+```powershell
+python scripts/comparar-artigos.py --locks-engines --console-cake $dev
 ```
