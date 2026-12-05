@@ -46,7 +46,7 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 | IP-12 | Conferir | Completar o cliente HTTP e as operações de rede úteis à aplicação. Exercitar métodos, payloads/formulários/multipart, autenticação, cookies, redirects, proxy, certificados, timeout e cancelamento, codificação do corpo, leitura/streams e respostas inválidas. Usar servidor de teste local. |
 | IP-13 | Conferir | Fechar o sistema de views. Comparar resolução de arquivos por app/plugin/tema, prioridade e cache de layouts e elements, blocks, cells, helpers personalizados, serialização JSON/XML, Ajax, respostas de erro e views de e-mail. |
 | IP-14 | Conferir | Fechar funções dos helpers `Breadcrumbs`, `Flash`, `Form`, `Html`, `Number`, `Paginator`, `Text`, `Time` e `Url`. Cobrir controles e widgets, selects agrupados, inputs associados, atributos, templates, contexto de erro, ativos, links POST, navegação, escape e localização. Comparar DOM e comportamento dos formulários. |
-| IP-15 | Implementar | Dar um equivalente à superfície de `twig-view` instalada. Demonstrar layouts/include, filtros, funções/helpers, extensões, templates por plugin, escape, cache e pré-compilação com o equivalente a `twig-view compile`. Usar templates Go onde o mesmo comportamento puder ser demonstrado. |
+| IP-15 | Verificado | `templates compile` (`all`, `file`, `plugin`) equivale a `twig-view compile`; o pacote `view` oferece os filtros e funções do Twig e do TwigView com os mesmos nomes, blocos padrão como `fetch()`, layouts, elements, temas, templates de plugin e helpers da aplicação como extensões. Templates são compilados uma vez na inicialização (o cache do Twig). [Aceite executado](#ip-15--equivalente-ao-twig-view). |
 | IP-16 | Conferir | Completar tratamento de erros de HTTP, console e bootstrap. Comparar mapeamento de erros por status e tipo, páginas, serialização, handlers alternativos, ambiente de debug, logs, recuperação de panic e saídas de CLI. |
 
 ### Banco, migrations, ORM e modelos
@@ -253,3 +253,18 @@ python scripts/comparar-artigos.py --i18n-init --servidor-go "$env:TEMP/vereda-c
 ```
 
 Para `--geracao-rotas`, use o CMS CakePHP de referência com as variáveis fictícias do bootstrap, como descrito no [README](../README.md). O comando apenas monta as rotas. Para `--i18n-init`, `$dev` é a instalação limpa do [procedimento da referência](../reference/cake-standard/README.md).
+
+### IP-15 · Equivalente ao Twig View
+
+O projeto gerado expõe `templates compile all|file|plugin [alvo]`, com os mesmos tipos e alvos de `bin/cake.php twig-view compile`. `--compilacao-templates <projeto> --console-cake $dev` conferiu nos dois lados a compilação de uma página nova, a recusa de página ausente e de sintaxe inválida (código 1), a recusa de `plugin` sem nome e de plugin desconhecido e a compilação completa com `all`. No TwigView o alvo é o nome sem extensão (`Pages/home`), como no Vereda.
+
+O pacote `view` registra `view.Filters` em toda view: os filtros do Twig (`upper`, `lower`, `capitalize`, `title`, `trim`, `length`, `default`, `join`, `first`, `last`, `reverse`, `replace`, `nl2br`, `striptags`, `json_encode`, `number_format`, `abs`, `round`, `raw`), as funções `sprintf` e `__` (com `{0}` como no Cake, traduzida pelo locale da requisição) e os filtros do TwigView para Inflector, Text e Number (`pluralize`, `singularize`, `camelize`, `underscore`, `humanize`, `dasherize`, `tableize`, `classify`, `variable`, `slug`, `truncate`, `tail`, `toList`, `toReadableSize`, `toPercentage`). Em Go o filtro vira pipeline: `{{ items|join(", ") }}` corresponde a `{{.items | join ", "}}`. O pacote `text` ganhou `Underscore`, `Dasherize`, `Humanize`, `Tableize`, `Classify` e `Variable`, com a mesma regra de siglas do Inflector.
+
+`python scripts/comparar-artigos.py --filtros-templates --console-cake $dev` renderiza 39 casos no TwigView do CakePHP 5.4.5 (`reference/cake-standard/twig-filters-fixture.php`) e confere cada saída em `view.TestFiltrosComoTwigView`. Diferença deliberada: o TwigView da instalação não escapa automaticamente, e o `html/template` escapa por contexto toda saída. O teste exige o escape em `escape` e `json_encode` e usa `raw` para HTML confiável. O `truncate` efetivo no TwigView é o da extensão Jasny (`...`), e o Vereda segue esse resultado.
+
+Como no `fetch()` do Cake, uma página que não define `title` recebe o bloco vazio, e o corpo de uma página sem `content` vira o conteúdo do layout. Plugins usam `app.Plugin.Templates`, compilados à parte, e a aplicação estende a view com `view.Config.Helpers`.
+
+```powershell
+python scripts/comparar-artigos.py --compilacao-templates $projeto --console-cake $dev
+python scripts/comparar-artigos.py --filtros-templates --console-cake $dev
+```

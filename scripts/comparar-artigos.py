@@ -840,10 +840,12 @@ def comparar_compilacao_templates(project, cake_root, php, php_args):
     """Compara o aceite de uma página válida e a recusa de arquivos inválidos."""
     cake_root = Path(cake_root).resolve()
     stem = f"paridade_{uuid4().hex}"
-    relative = f"Pages/{stem}.twig"
-    target = cake_root / "templates" / relative
-    bad_template = f"Pages/{stem}_bad.twig"
-    cake_bad = cake_root / "templates" / bad_template
+    # O TwigView resolve o nome sem extensão, como `Pages/home`, igual ao Vereda.
+    relative = f"Pages/{stem}"
+    target = cake_root / "templates" / f"{relative}.twig"
+    go_target = Path(project) / "templates" / f"{relative}.html"
+    bad_template = f"Pages/{stem}_bad"
+    cake_bad = cake_root / "templates" / f"{bad_template}.twig"
     go_bad = Path(project) / "templates" / "Pages" / f"{stem}_bad.html"
     cake = [php, *php_args, "bin/cake.php", "twig-view", "compile", "file"]
     go = ["go", "run", ".", "templates", "compile", "file"]
@@ -863,17 +865,46 @@ def comparar_compilacao_templates(project, cake_root, php, php_args):
     try:
         write_fixture(target, "<p>{{ name|upper }}</p>")
         run([*cake, relative], cake_root, True)
-        run([*go, "Pages/home"], project, True)
-        run([*cake, f"Pages/{stem}_missing.twig"], cake_root, False)
+        write_fixture(go_target, "<p>{{.name}}</p>")
+        run([*go, relative], project, True)
+        run([*cake, f"Pages/{stem}_missing"], cake_root, False)
         run([*go, f"Pages/{stem}_missing"], project, False)
         write_fixture(cake_bad, "{% if true %}<p>Inválido</p>")
         write_fixture(go_bad, "{{if true}}<p>Inválido</p>")
         run([*cake, bad_template], cake_root, False)
-        run([*go, f"Pages/{stem}_bad"], project, False)
+        run([*go, bad_template], project, False)
+        # Variantes por plugin: nome ausente e plugin desconhecido falham nos dois.
+        cake_plugin = cake[:-1] + ["plugin"]
+        go_plugin = go[:-1] + ["plugin"]
+        run(cake_plugin, cake_root, False)
+        run(go_plugin, project, False)
+        run([*cake_plugin, f"Ausente{stem[:6]}"], cake_root, False)
+        run([*go_plugin, f"Ausente{stem[:6]}"], project, False)
+        # `all` compila a aplicação inteira depois de removido o arquivo inválido.
+        for path in (cake_bad, go_bad):
+            path.unlink(missing_ok=True)
+        run(cake[:-1] + ["all"], cake_root, True)
+        run(go[:-1] + ["all"], project, True)
     finally:
         for path in created:
             path.unlink(missing_ok=True)
-    print("Go e CakePHP: compilação por página e recusa de arquivo ausente ou com sintaxe inválida conferidas.")
+    print("Go e CakePHP: compilação por página, por plugin e completa, e recusa de arquivo ausente, sintaxe inválida e plugin desconhecido conferidas.")
+
+
+def comparar_filtros_templates(cake_root, php, php_args):
+    """Renderiza os mesmos casos no TwigView do CakePHP e no pacote view do Go."""
+    import tempfile
+
+    root = Path(__file__).resolve().parents[1]
+    fixture = root / "reference" / "cake-standard" / "twig-filters-fixture.php"
+    with tempfile.TemporaryDirectory(prefix="vereda-twig-") as directory:
+        report = Path(directory) / "cake.json"
+        with report.open("wb") as output:
+            subprocess.run([php, *php_args, str(fixture)], check=True, cwd=cake_root, stdout=output, timeout=60)
+        env = {**os.environ, "VEREDA_CAKE_TWIG_FIXTURE": str(report)}
+        subprocess.run(["go", "test", "./view", "-run", "^TestFiltrosComoTwigView$", "-count=1", "-v"],
+                       env=env, cwd=root, check=True, timeout=120)
+    print("Go e CakePHP: filtros e funções do TwigView conferidos caso a caso.")
 
 
 def comparar_postgres(projeto, cake_root, php, php_args):
@@ -3629,6 +3660,7 @@ parser.add_argument("--postgres-padrao", help="Diretório gerado pelo Bake para 
 parser.add_argument("--servidor-padrao", help="Diretório do projeto gerado para comparar o servidor de desenvolvimento")
 parser.add_argument("--escopo-plugins", action="store_true", help="Compara registro e rota de um plugin")
 parser.add_argument("--compilacao-templates", help="Diretório do Bake para comparar compilação de templates")
+parser.add_argument("--filtros-templates", action="store_true", help="Compara os filtros do TwigView com os do pacote view (exige --console-cake)")
 parser.add_argument("--protecao-formulario", help="Diretório gerado pelo Bake para comparar a proteção dos formulários")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
 parser.add_argument("--sessao-padrao", help="Diretório gerado pelo Bake para comparar o store de sessões configurado")
@@ -3706,6 +3738,12 @@ if args.compilacao_templates:
     if not args.console_cake:
         parser.error("--compilacao-templates exige --console-cake")
     comparar_compilacao_templates(args.compilacao_templates, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.filtros_templates:
+    if not args.console_cake:
+        parser.error("--filtros-templates exige --console-cake")
+    comparar_filtros_templates(args.console_cake, args.console_php, args.console_php_arg)
     raise SystemExit(0)
 
 if args.escopo_plugins:

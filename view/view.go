@@ -63,6 +63,9 @@ func NewConfigured(fsys fs.FS, config Config) (*View, error) {
 		}
 	}
 	funcs := make(template.FuncMap)
+	for name, call := range Filters {
+		funcs[name] = call
+	}
 	for name, call := range config.Helpers {
 		funcs[name] = call
 	}
@@ -190,9 +193,30 @@ func compilePages(files map[string]string, funcs template.FuncMap, layouts map[s
 		if _, err := t.New(name).Parse(files[file]); err != nil {
 			return nil, fmt.Errorf("view: %s: %w", file, err)
 		}
+		if err := defaultBlocks(t, name); err != nil {
+			return nil, fmt.Errorf("view: %s: %w", file, err)
+		}
 		pages[name] = t
 	}
 	return pages, nil
+}
+
+// defaultBlocks dá à página os blocos que ela não definiu, como no CakePHP:
+// $this->fetch('title') devolve vazio quando a view não o atribui, e o corpo
+// da view é o conteúdo do layout. Assim uma página com apenas
+// "<p>{{.name}}</p>" é válida e aparece dentro do layout.
+func defaultBlocks(t *template.Template, name string) error {
+	if t.Lookup("content") == nil {
+		if _, err := t.New("content").Parse(`{{template "` + name + `" .}}`); err != nil {
+			return err
+		}
+	}
+	if t.Lookup("title") == nil {
+		if _, err := t.New("title").Parse(""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Has informa se existe o template, por exemplo "Articles/index".

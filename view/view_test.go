@@ -82,3 +82,33 @@ func TestThemeCellAndBlocks(t *testing.T) {
 		t.Fatalf("tema desconhecido: %v", err)
 	}
 }
+
+// Como no CakePHP, o corpo da view é o conteúdo do layout e um bloco não
+// atribuído (fetch('title')) sai vazio.
+func TestBlocosPadraoComoNoCake(t *testing.T) {
+	source := fstest.MapFS{
+		"layout/default.html": {Data: []byte(`<title>{{template "title" .}}</title><main>{{template "content" .}}</main>`)},
+		"Pages/simples.html":  {Data: []byte(`<p>{{.}}</p>`)},
+		"Pages/titulo.html":   {Data: []byte(`{{define "title"}}T{{end}}{{define "content"}}<b>{{.}}</b>{{end}}`)},
+	}
+	compiled, err := New(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := compiled.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	for page, want := range map[string]string{
+		"Pages/simples": `<title></title><main><p>Olá</p></main>`,
+		"Pages/titulo":  `<title>T</title><main><b>Olá</b></main>`,
+	} {
+		var out bytes.Buffer
+		if err := compiled.Render(&out, r, page, "Olá"); err != nil {
+			t.Fatal(err)
+		}
+		if out.String() != want {
+			t.Fatalf("%s: %q", page, out.String())
+		}
+	}
+}

@@ -56,6 +56,13 @@ func helpers(r *http.Request) template.FuncMap {
 			return settings.Translator.Locale.String()
 		},
 		"translate": settings.Translator.Text,
+		// __ é o __() do Cake: traduz no domínio default e troca {0}, {1}...
+		"__": func(key string, args ...any) string {
+			if localized {
+				key = settings.Translator.Text("default", key)
+			}
+			return placeholders(key, args)
+		},
 	}
 }
 
