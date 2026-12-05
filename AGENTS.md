@@ -4,6 +4,14 @@ Vereda é um framework web em Go inspirado no CakePHP. O CMS de exemplo
 (`examples/cms`) segue o tutorial de CMS do CakePHP 5 e é comparado, caso a
 caso, com uma aplicação de referência em CakePHP 5.4.5 (`reference/cakephp`).
 
+## Princípio do projeto
+
+Ser fiel ao CakePHP na experiência de desenvolvimento, nas convenções e nos
+recursos, mas ser idiomático em Go na implementação e na arquitetura interna.
+Copie do Cake o comportamento visível (nomes, rotas, comandos, opções,
+mensagens, convenções); implemente com interfaces, structs, erros explícitos
+e `context.Context`, nunca como tradução literal de PHP.
+
 ## Como trabalhar aqui
 
 - Converse com Gabriel em português do Brasil. Explique as decisões em Go

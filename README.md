@@ -2,6 +2,12 @@
 
 Primeira fatia de um framework web em Go inspirado nas convenções do CakePHP. O CMS de exemplo responde a `GET /articles` com uma página de artigos e seus autores e a `GET /articles/{slug}` com um artigo e seu autor. As duas leituras respondem HTML com layout para o navegador e JSON para clientes de API. `POST /articles` cria um artigo com validação e regras no estilo do Cake. A relação obrigatória `articles.user_id → users.id` é declarada em `ArticlesTable`. A action escolhe quando carregá-la.
 
+## Princípio
+
+> Ser fiel ao CakePHP na experiência de desenvolvimento, nas convenções e nos recursos, mas ser idiomático em Go na implementação e na arquitetura interna.
+
+Quem vem do CakePHP deve reconhecer os nomes, as convenções de pastas e tabelas, os comandos do console e do Bake e os recursos da instalação padrão. Por dentro, o Vereda usa o que Go oferece de melhor: interfaces pequenas, structs tipadas, erros explícitos, `context.Context`, `net/http` e a biblioteca padrão, sem traduzir PHP linha a linha.
+
 **Vereda** é o nome do framework. O módulo Go usa `github.com/gabrielsouto/vereda` e o código original é distribuído sob a [licença MIT](LICENSE).
 
 O [CMS](#rodar-a-primeira-rota) acompanha o tutorial do CakePHP. A [livraria](examples/livraria/README.md) oferece os cadastros das nove tabelas e compara suas relações com CakePHP 5.4.5. O [benchmark](benchmark/README.md) registra as medições de listagem, consulta e gravação.
