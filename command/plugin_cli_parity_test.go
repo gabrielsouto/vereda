@@ -39,10 +39,10 @@ func TestPluginCLIParity(t *testing.T) {
 	report:=map[string]any{}
 	report["unknown"]=code("plugin","load","Absent")
 	report["optional"]=code("plugin","load","Absent","--optional")
-	report["load"]=code("plugin","load","Fixture","--only-debug","--only-cli","--no-bootstrap","--no-console","--no-middleware","--no-routes","--no-services","--no-events")
+	report["load"]=code("plugin","load","Fixture","--only-debug","--only-cli","--no-bootstrap","--no-console","--no-middleware","--no-routes","--no-services")
 	cfg:=read()
 	s:=cfg["Fixture"]
-	report["flags"]=map[string]bool{"onlyDebug":s.Environment=="development","onlyCli":s.EntryPoint=="cli","bootstrap":!s.NoBootstrap,"console":!s.NoConsole,"middleware":!s.NoMiddleware,"routes":!s.NoRoutes,"services":!s.NoServices,"events":!s.NoEvents}
+	report["flags"]=map[string]bool{"onlyDebug":s.Environment=="development","onlyCli":s.EntryPoint=="cli","bootstrap":!s.NoBootstrap,"console":!s.NoConsole,"middleware":!s.NoMiddleware,"routes":!s.NoRoutes,"services":!s.NoServices}
 	report["optionalFlag"]=cfg["Absent"].Optional
 	n,out,diag:=run("","plugin","list","--details")
 	var info []struct{Name string;Available,Loaded bool;Settings app.PluginSettings}
@@ -56,6 +56,7 @@ func TestPluginCLIParity(t *testing.T) {
 		}
 	}
 	if code("fixture","command")==0{t.Fatal("console hook disabled")}
+	if code("plugin","load","Fixture","--no-events")!=0||!read()["Fixture"].NoEvents{t.Fatal("no-events extension")}
 	report["reload"]=code("plugin","load","Fixture")
 	cfg=read()
 	report["reset"]=cfg["Fixture"]== (app.PluginSettings{Enabled:true})
@@ -68,7 +69,7 @@ func TestPluginCLIParity(t *testing.T) {
 	report["unloadMissing"]=code("plugin","unload","Fixture")
 	report["removeOptional"]=code("plugin","unload","Absent")
 	report["empty"]=len(read())==0
-	expected:=[]byte(`{"unknown":1,"optional":0,"load":0,"flags":{"onlyDebug":true,"onlyCli":true,"bootstrap":false,"console":false,"middleware":false,"routes":false,"services":false,"events":false},"optionalFlag":true,"reload":0,"reset":true,"unload":0,"unloadMissing":1,"removeOptional":0,"empty":true}`)
+	expected:=[]byte(`{"unknown":1,"optional":0,"load":0,"flags":{"onlyDebug":true,"onlyCli":true,"bootstrap":false,"console":false,"middleware":false,"routes":false,"services":false},"optionalFlag":true,"reload":0,"reset":true,"unload":0,"unloadMissing":1,"removeOptional":0,"empty":true}`)
 	if cake:=os.Getenv("VEREDA_CAKE_REFERENCE");cake!=""{
 		script,err:=filepath.Abs("../reference/cake-standard/plugin-cli-fixture.php");if err!=nil{t.Fatal(err)}
 		cmd:=exec.CommandContext(t.Context(),"php",script,t.TempDir());cmd.Dir=cake
