@@ -9,6 +9,11 @@ use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOutput;
 use Cake\Core\Configure;
 use Cake\Core\Plugin;
+use Cake\Core\PluginCollection;
+use Cake\Core\BasePlugin;
+use Cake\Core\PluginConfig;
+use Cake\Command\PluginListCommand;
+use Cake\Command\PluginLoadedCommand;
 
 $root=$argv[1];
 mkdir($root.'/Fixture',0755,true);
@@ -30,6 +35,35 @@ $report['load']=$load->run(['Fixture','--only-debug','--only-cli','--no-bootstra
 $config=require $path;
 $report['flags']=$config['Fixture'];
 $report['optionalFlag']=$config['Absent']['optional'];
+// The Cake installation is disposable in CI. Restore its config byte for
+// byte after the real list command reads the same selection.
+$realConfig=CONFIG.'plugins.php';
+$original=is_file($realConfig)?file_get_contents($realConfig):null;
+try {
+    file_put_contents($realConfig,file_get_contents($path));
+    PluginConfig::clearCache();
+    $collection=new PluginCollection();
+    $collection->add(new BasePlugin(['name'=>'Fixture','path'=>$root.'/Fixture/']));
+    Plugin::setCollection($collection);
+    $capture=function(string $class): string {
+        $out=fopen('php://memory','w+');
+        $console=new ConsoleIo(new ConsoleOutput($out),new ConsoleOutput('php://stderr'));
+        if ((new $class())->run([],$console)!==0) {
+            throw new RuntimeException($class.' failed');
+        }
+        rewind($out);
+        return stream_get_contents($out);
+    };
+    $list=$capture(PluginListCommand::class);
+    $report['listed']=[
+        preg_match('/\\|\\s*Absent\\s*\\|\\s*\\|/',$list)===1,
+        preg_match('/\\|\\s*Fixture\\s*\\|\\s*X\\s*\\|/',$list)===1,
+    ];
+    $report['loaded']=preg_split('/\\s+/',trim($capture(PluginLoadedCommand::class)));
+} finally {
+    if($original===null){unlink($realConfig);}else{file_put_contents($realConfig,$original);}
+    PluginConfig::clearCache();
+}
 $report['reload']=$load->run(['Fixture'],$io);
 $config=require $path;
 $report['reset']=empty($config['Fixture']);

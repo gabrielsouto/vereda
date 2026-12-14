@@ -12,9 +12,9 @@ $failures = [
  new Cake\Http\Exception\NotFoundException(),
  new Cake\Http\Exception\MethodNotAllowedException('method fixture'),
  new Cake\Http\Exception\ConflictException(),
- new Cake\Http\Exception\UnprocessableEntityException('invalid fixture'),
+ new Cake\Http\Exception\HttpException('invalid fixture',422),
  new RuntimeException('private-fixture'),
- new Cake\Http\Exception\ServiceUnavailableException('private-fixture'),
+ new Cake\Http\Exception\ServiceUnavailableException('Service unavailable'),
 ];
 $report=[];
 foreach($failures as $failure){

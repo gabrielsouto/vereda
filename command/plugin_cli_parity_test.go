@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/gabrielsouto/vereda/app"
@@ -47,6 +48,9 @@ func TestPluginCLIParity(t *testing.T) {
 	n,out,diag:=run("","plugin","list","--details")
 	var info []struct{Name string;Available,Loaded bool;Settings app.PluginSettings}
 	if n!=0||json.Unmarshal([]byte(out),&info)!=nil||len(info)!=2||info[0].Name!="Absent"||info[0].Available||!info[0].Settings.Optional||!info[1].Available||!info[1].Loaded{t.Fatal(n,out,diag)}
+	report["listed"]=[]bool{!info[0].Available&&!info[0].Loaded,info[1].Available&&info[1].Loaded}
+	n,out,diag=run("","plugin","loaded","--entry-point","cli");if n!=0{t.Fatal(diag)}
+	report["loaded"]=strings.Fields(out)
 	for _,mode:=range []struct{debug,cli bool;count int}{{true,false,0},{false,true,0},{true,true,1}}{
 		got,err:=app.SelectPlugins(available,cfg,mode.debug,mode.cli);if err!=nil||len(got)!=mode.count{t.Fatal(got,err)}
 		if mode.count==1{
@@ -69,7 +73,7 @@ func TestPluginCLIParity(t *testing.T) {
 	report["unloadMissing"]=code("plugin","unload","Fixture")
 	report["removeOptional"]=code("plugin","unload","Absent")
 	report["empty"]=len(read())==0
-	expected:=[]byte(`{"unknown":1,"optional":0,"load":0,"flags":{"onlyDebug":true,"onlyCli":true,"bootstrap":false,"console":false,"middleware":false,"routes":false,"services":false},"optionalFlag":true,"reload":0,"reset":true,"unload":0,"unloadMissing":1,"removeOptional":0,"empty":true}`)
+	expected:=[]byte(`{"unknown":1,"optional":0,"load":0,"flags":{"onlyDebug":true,"onlyCli":true,"bootstrap":false,"console":false,"middleware":false,"routes":false,"services":false},"optionalFlag":true,"listed":[true,true],"loaded":["Fixture"],"reload":0,"reset":true,"unload":0,"unloadMissing":1,"removeOptional":0,"empty":true}`)
 	if cake:=os.Getenv("VEREDA_CAKE_REFERENCE");cake!=""{
 		script,err:=filepath.Abs("../reference/cake-standard/plugin-cli-fixture.php");if err!=nil{t.Fatal(err)}
 		cmd:=exec.CommandContext(t.Context(),"php",script,t.TempDir());cmd.Dir=cake
