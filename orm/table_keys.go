@@ -38,7 +38,7 @@ func (q Query[T]) OneByKey(ctx context.Context, key Key) (T, error) {
 	}
 	terms := make([]string, len(columns))
 	for i, col := range columns {
-		terms[i] = "{this}." + col + " = ?"
+		terms[i] = "{this}." + q.table.style().name(col) + " = ?"
 	}
 	q = q.Where(Condition{SQL: strings.Join(terms, " AND "), Args: key})
 	items, err := q.All(ctx)

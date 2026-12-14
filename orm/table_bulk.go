@@ -35,12 +35,13 @@ func (t Table[T]) InsertMany(ctx context.Context, columns []string, rows ...[]an
 	execute := func(db Queryer) error {
 		for start := 0; start < len(rows); start += batchSize {
 			end := min(start+batchSize, len(rows))
-			b := selectSQL{}
+			b := t.style().compiler()
 			values := make([]string, 0, end-start)
 			for _, row := range rows[start:end] {
 				values = append(values, "("+b.expressions(Values(row...))+")")
 			}
-			statement := "INSERT INTO " + t.Name + " (" + strings.Join(columns, ", ") + ") VALUES " + strings.Join(values, ", ")
+			statement := "INSERT INTO " + t.style().name(t.Name) + " (" + t.style().columns(columns) + ") VALUES " + strings.Join(values, ", ")
+			if b.err!=nil{return b.err}
 			n, err := execRows(ctx, db, statement, b.args)
 			if err != nil {
 				return err
@@ -77,12 +78,12 @@ func (t Table[T]) UpdateAll(ctx context.Context, where Predicate, columns ...Col
 	if err := validateColumnNames(names); err != nil {
 		return 0, err
 	}
-	b := selectSQL{}
+	b := t.style().compiler()
 	sets := make([]string, 0, len(columns))
 	for _, column := range columns {
-		sets = append(sets, column.Name+" = "+b.expr(Value(column.Value)))
+		sets = append(sets, t.style().name(column.Name)+" = "+b.expr(Value(column.Value)))
 	}
-	statement := "UPDATE " + t.Name + " SET " + strings.Join(sets, ", ") + " WHERE " + b.expr(where.Expr)
+	statement := "UPDATE " + t.style().name(t.Name) + " SET " + strings.Join(sets, ", ") + " WHERE " + b.expr(where.Expr)
 	if b.err != nil {
 		return 0, b.err
 	}
@@ -94,8 +95,8 @@ func (t Table[T]) DeleteAll(ctx context.Context, where Predicate) (int64, error)
 	if err := t.validateMutation(); err != nil {
 		return 0, err
 	}
-	b := selectSQL{}
-	statement := "DELETE FROM " + t.Name + " WHERE " + b.expr(where.Expr)
+	b := t.style().compiler()
+	statement := "DELETE FROM " + t.style().name(t.Name) + " WHERE " + b.expr(where.Expr)
 	if b.err != nil {
 		return 0, b.err
 	}
@@ -103,6 +104,7 @@ func (t Table[T]) DeleteAll(ctx context.Context, where Predicate) (int64, error)
 }
 
 func (t Table[T]) validateMutation() error {
+	if err:=t.validateQuotedTable();err!=nil{return err}
 	if t.DB == nil || !identifier.MatchString(t.Name) {
 		return fmt.Errorf("orm: operação em lote exige conexão e tabela válidas")
 	}

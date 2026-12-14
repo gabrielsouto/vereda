@@ -42,12 +42,13 @@ func (e *PostCommitError) Unwrap() error { return e.Cause }
 
 func (q Query[T]) beforeFind(ctx context.Context) (Query[T], error) {
 	if q.table.Events == nil {
-		return q, nil
+		return q, q.validateQuotedQuery()
 	}
 	stopped, err := q.table.Events.Queries.Dispatch(ctx, BeforeFind, &q)
 	if err == nil && stopped {
 		err = ErrEventStopped
 	}
+	if err==nil {err=q.validateQuotedQuery()}
 	return q, err
 }
 

@@ -88,8 +88,8 @@ func (t Table[T]) LockByKey(ctx context.Context, column string, key Key) error {
 	if err != nil {
 		return err
 	}
-	b := selectSQL{}
-	statement := "UPDATE " + t.Name + " SET " + column + " = " + column + " WHERE " + b.expr(where.Expr)
+	b := t.style().compiler()
+	statement := "UPDATE " + t.style().name(t.Name) + " SET " + t.style().name(column) + " = " + t.style().name(column) + " WHERE " + b.expr(where.Expr)
 	if b.err != nil {
 		return b.err
 	}
