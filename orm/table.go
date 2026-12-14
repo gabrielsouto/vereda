@@ -283,7 +283,6 @@ func (t Table[T]) InsertID(ctx context.Context, columns ...Column) (int64, error
 
 func (t Table[T]) insertStatement(output string, columns []Column) (string, []any, error) {
 	if err:=t.validateQuotedTable();err!=nil{return "",nil,err}
-	if t.quoted && t.DB==nil{return "",nil,fmt.Errorf("orm: Table sem conexão")}
 	if t.Timestamp != nil {
 		var err error
 		columns, err = t.Timestamp.Apply(TimestampCreate, columns...)

@@ -48,6 +48,7 @@ func TestDatabaseMatrix(t *testing.T) {
 			ReferencedColumns: []string{"id"}, OnDelete: schema.Cascade, OnUpdate: schema.Cascade}}}
 	d := migrate.Dialect(driver)
 	testNativeTypes(t, conn.DB, d, suffix)
+	testQuotedTable(t,conn,suffix)
 	v1, err := schema.Migration(1, "matrix", d, schema.CreateTable(parent), schema.CreateTable(child))
 	if err != nil {
 		t.Fatal(err)
@@ -200,4 +201,29 @@ func testNativeTypes(t *testing.T, db *sql.DB, d migrate.Dialect, suffix string)
 		var nullTime sql.NullTime
 		if err:=db.QueryRowContext(ctx,"SELECT CONVERT(varchar(36),external_id),event_time FROM "+table.Name+" WHERE id=2").Scan(&nullID,&nullTime);err!=nil||nullID.Valid||nullTime.Valid {t.Fatal(nullID,nullTime,err)}
 	}
+}
+
+func testQuotedTable(t *testing.T,conn orm.Connection,suffix string) {
+	t.Helper()
+	ctx:=t.Context()
+	name:="Group_"+suffix
+	quote:=func(s string)string{if conn.Driver=="mysql"{return "`"+s+"`"};return "["+s+"]"}
+	identity:="INT IDENTITY(1,1) PRIMARY KEY"
+	if conn.Driver=="mysql"{identity="INT AUTO_INCREMENT PRIMARY KEY"}
+	if _,err:=conn.DB.ExecContext(ctx,"CREATE TABLE "+quote(name)+" (id "+identity+", "+quote("Select")+" VARCHAR(40) NOT NULL)");err!=nil{t.Fatal(err)}
+	t.Cleanup(func(){
+		ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+		if _,err:=conn.DB.ExecContext(ctx,"DROP TABLE IF EXISTS "+quote(name));err!=nil{t.Error(err)}
+	})
+	type row struct{ID int64; Label string}
+	table:=(orm.Table[row]{DB:conn.Queries,Projection:orm.Projection[row]{Name:name,Columns:[]string{"id","Select"},Targets:func(v *row)[]any{return []any{&v.ID,&v.Label}}}}).QuoteIdentifiers(conn.Dialect)
+	id,err:=table.InsertID(ctx,orm.Column{Name:"Select",Value:"original"})
+	if err!=nil||id!=1{t.Fatal(id,err)}
+	if n,err:=table.InsertMany(ctx,[]string{"Select"},[]any{"second"},[]any{"third"});err!=nil||n!=2{t.Fatal(n,err)}
+	if err:=table.UpdateByID(ctx,id,orm.Column{Name:"Select",Value:"changed"});err!=nil{t.Fatal(err)}
+	v,err:=table.Find().OneBy(ctx,"Select","changed")
+	if err!=nil||v.ID!=id{t.Fatal(v,err)}
+	page,err:=table.Find().WherePredicate(orm.Gte(orm.Col(name+".id"),orm.Value(1))).OrderByID().Paginate(ctx,orm.PageRequest{Page:2,Limit:1,Sort:"Select",Direction:"desc"})
+	if err!=nil||page.Paging.TotalCount!=3||len(page.Items)!=1||page.Items[0].Label!="second"{t.Fatal(page,err)}
+	if n,err:=table.DeleteByKey(ctx,orm.Key{id});err!=nil||n!=1{t.Fatal(n,err)}
 }

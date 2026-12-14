@@ -59,6 +59,7 @@ func (t Table[T]) style() identifierStyle {
 
 func (t Table[T]) validateQuotedTable() error {
 	if !t.quoted{return nil}
+	if t.DB==nil{return fmt.Errorf("orm: Table sem conexão")}
 	if err:=t.style().validate(t.Name);err!=nil{return err}
 	return t.style().validate(t.Columns...)
 }
@@ -90,6 +91,5 @@ func (q Query[T]) validateQuotedQuery() error {
 		if err:=style.validate(rel.Name,rel.qualifier(),rel.ForeignKey);err!=nil{return err}
 		if err:=style.validate(rel.Columns...);err!=nil{return err}
 	}
-	if q.table.quoted && q.table.DB==nil {return fmt.Errorf("orm: Table sem conexão")}
 	return nil
 }
