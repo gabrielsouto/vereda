@@ -1,0 +1,97 @@
+package schema
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/gabrielsouto/vereda/migrate"
+)
+
+// RebuildSQLiteTable recria uma tabela integralmente representada por Table,
+// preservando o conjunto de colunas, a chave primária e a identidade.
+// A sequência deve ser executada em uma transação (como faz migrate.Runner).
+// Por segurança, recusa referências de entrada, triggers e índices avulsos.
+// A conversão dos valores segue as regras de afinidade do SQLite.
+func RebuildSQLiteTable(before, after Table) Operation {
+	return operation{
+		validate: func() error {
+			if err := before.validate(); err != nil {
+				return err
+			}
+			if err := after.validate(); err != nil {
+				return err
+			}
+			if before.Name != after.Name || !slices.Equal(before.PrimaryKey, after.PrimaryKey) ||
+				len(before.Columns) != len(after.Columns) {
+				return fmt.Errorf("schema: recriação SQLite exige tabela, colunas e chave primária preservadas")
+			}
+			for i, c := range before.Columns {
+				next := after.Columns[i]
+				if c.Name != next.Name || c.Identity != next.Identity || (c.Identity && c != next) {
+					return fmt.Errorf("schema: recriação SQLite não altera nome, ordem ou identidade de %s", c.Name)
+				}
+				// BIGINT PRIMARY KEY não é um alias de rowid no SQLite.
+				if c.Identity && c.Type != Integer {
+					return fmt.Errorf("schema: SQLite exige INTEGER na identidade de %s", c.Name)
+				}
+			}
+			return nil
+		},
+		forward: func(d migrate.Dialect) ([]string, error) { return rebuildSQLite(d, before, after) },
+		reverse: func(d migrate.Dialect) ([]string, error) { return rebuildSQLite(d, after, before) },
+	}
+}
+
+func rebuildSQLite(d migrate.Dialect, before, after Table) ([]string, error) {
+	if d != migrate.SQLite {
+		return nil, fmt.Errorf("schema: recriação disponível somente no SQLite")
+	}
+	if _, err := createTable(before).up(d); err != nil {
+		return nil, err
+	}
+	ddl, err := createTable(after).up(d)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256([]byte(before.Name))
+	tempName := fmt.Sprintf("_vereda_rebuild_%x", sum[:8])
+	guardName := tempName + "_guard"
+	table, temp := quote(d, before.Name), quote(d, tempName)
+	guard := quote(d, guardName)
+	// Os nomes usados nos literais passaram por checkName, que só aceita
+	// letras minúsculas, números e sublinhados.
+	literal := "'" + before.Name + "'"
+	var knownIndexes []string
+	for _, ix := range before.Indexes {
+		knownIndexes = append(knownIndexes, "'"+ix.Name+"'")
+	}
+	unknownIndex := "origin <> 'pk'"
+	if len(knownIndexes) > 0 {
+		unknownIndex += " AND name NOT IN (" + strings.Join(knownIndexes, ", ") + ")"
+	}
+	guardSQL := "INSERT INTO temp." + guard + " SELECT CASE WHEN " +
+		"EXISTS (SELECT 1 FROM main.sqlite_schema AS s JOIN pragma_foreign_key_list(s.name, 'main') AS f " +
+		"WHERE s.type = 'table' AND lower(f.[table]) = " + literal + ") OR " +
+		"EXISTS (SELECT 1 FROM main.sqlite_schema WHERE type = 'trigger' AND lower(tbl_name) = " + literal + ") OR " +
+		"EXISTS (SELECT 1 FROM pragma_index_list(" + literal + ", 'main') WHERE " + unknownIndex + ") " +
+		"THEN 0 ELSE 1 END"
+	var names []string
+	for _, c := range before.Columns {
+		names = append(names, c.Name)
+	}
+	columns := quoteAll(d, names)
+	// Preserve o nome das constraints e só troque o nome no CREATE TABLE.
+	create := strings.Replace(ddl[0], "CREATE TABLE "+table, "CREATE TABLE main."+temp, 1)
+	statements := []string{
+		"CREATE TEMP TABLE " + guard + " (safe INTEGER CONSTRAINT vereda_rebuild_safe CHECK (safe = 1))",
+		guardSQL,
+		"DROP TABLE temp." + guard,
+		create,
+		"INSERT INTO main." + temp + " (" + columns + ") SELECT " + columns + " FROM main." + table,
+		"DROP TABLE main." + table,
+		"ALTER TABLE main." + temp + " RENAME TO " + table,
+	}
+	return append(statements, ddl[1:]...), nil
+}
