@@ -50,7 +50,7 @@ func (cli CLI) migrationCommands() []console.Command {
 	withVersion:=append(slices.Clone(base),version)
 	commands:=[]console.Command{
 		{Name:"bake migration",Summary:"Gera migration de criação de tabela com id e colunas.",Arguments:name,
-			Options:append(slices.Clone(withVersion),console.Option{Name:"table",Help:"Tabela a criar"},console.Option{Name:"columns",Help:"Colunas name:type[:length] separadas por vírgulas; ? indica NULL"}),
+			Options:append(slices.Clone(withVersion),console.Option{Name:"table",Help:"Tabela a criar"},console.Option{Name:"columns",Help:"Colunas name:type[:length|precision] separadas por vírgulas; ? indica NULL"},console.Option{Name:"dialect",Choices:[]string{"sqlite","mysql","sqlserver","postgres"},Help:"Gera migration específica do dialeto; sem opção, exige portabilidade nos quatro bancos"}),
 			Run:func(_ context.Context,i *console.Invocation)error{return cli.generateMigration(i)}},
 		{Name:"bake seed",Summary:"Gera seed com SQL fornecido explicitamente.",Arguments:name,
 			Options:append(slices.Clone(base),console.Option{Name:"sql",Help:"Comando SQL de dados (não executado pelo Bake)"}),
@@ -125,6 +125,14 @@ func parseCreateColumns(raw string) ([]schema.Column,error) {
 			if len(fields)!=4{return nil,fmt.Errorf("bake: decimal exige precisão e escala em %q",spec)}
 			c.Precision,err=strconv.Atoi(fields[2])
 			if err==nil {c.Scale,err=strconv.Atoi(fields[3])}
+		case schema.DateTime,schema.DateTimeTZ:
+			if len(fields)>3{return nil,fmt.Errorf("bake: precisão temporal inválida em %q",spec)}
+			if len(fields)==3 {
+				var digits int
+				digits,err=strconv.Atoi(fields[2])
+				if err==nil && (digits<0||digits>7){err=fmt.Errorf("precisão temporal deve ser 0..7")}
+				if digits==0{c.TimePrecision=schema.WholeSeconds}else{c.TimePrecision=schema.TemporalPrecision(digits)}
+			}
 		default:
 			if len(fields)!=2{return nil,fmt.Errorf("bake: tipo %q não recebe tamanho",kind)}
 		}
@@ -143,12 +151,18 @@ func (cli CLI) generateMigration(i *console.Invocation) error {
 	columns,err:=parseCreateColumns(i.Option("columns"))
 	if err!=nil{return err}
 	table:=schema.Table{Name:i.Option("table"),Columns:columns,PrimaryKey:[]string{"id"}}
-	// Todos os tipos aqui devem ser portáveis nos quatro bancos.
-	for _,d:=range []migrate.Dialect{migrate.SQLite,migrate.MySQL,migrate.SQLServer,migrate.PostgreSQL}{
+	// A portable migration remains the default. Nonportable types require
+	// an explicit dialect and a matching runtime guard in the generated file.
+	dialects:=[]migrate.Dialect{migrate.SQLite,migrate.MySQL,migrate.SQLServer,migrate.PostgreSQL}
+	selected:=i.Option("dialect")
+	if selected!=""{dialects=[]migrate.Dialect{migrate.Dialect(selected)}}
+	for _,d:=range dialects{
 		if _,err:=schema.Migration(version,Camelize(name),d,schema.CreateTable(table));err!=nil{return err}
 	}
+	sqlDialect:=""
+	if selected!=""{sqlDialect=strconv.Quote(selected)}
 	file,err:=cfg.TemplatesFor(root).file("migration/create.go.tmpl",fmt.Sprintf("migrations/m%d_%s.go",version,name),migrationData{
-		Version:version,Name:Camelize(name),Table:strconv.Quote(table.Name),Columns:fmt.Sprintf("%#v",columns),
+		Version:version,Name:Camelize(name),Table:strconv.Quote(table.Name),Columns:fmt.Sprintf("%#v",columns),SQLDialect:sqlDialect,
 	})
 	if err!=nil{return err}
 	return write(i,root,cfg,[]File{file})

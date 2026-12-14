@@ -2,12 +2,14 @@
 package migrations
 
 import (
+ [[if .SQLDialect]]"fmt"[[end]]
  "github.com/gabrielsouto/vereda/migrate"
  "github.com/gabrielsouto/vereda/schema"
 )
 
 func init(){
  RegisterChecked(func(d migrate.Dialect)(migrate.Migration,error){
+  [[if .SQLDialect]]if d!=migrate.Dialect([[.SQLDialect]]){return migrate.Migration{},fmt.Errorf("migration [[.Name]] exige dialeto %s, não %s",[[.SQLDialect]],d)}[[end]]
   return schema.Migration([[.Version]],"[[.Name]]",d,schema.CreateTable(schema.Table{
    Name:[[.Table]],Columns:[[.Columns]],PrimaryKey:[]string{"id"},
   }))

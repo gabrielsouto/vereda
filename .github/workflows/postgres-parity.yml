@@ -74,3 +74,18 @@ jobs:
           go -C "$RUNNER_TEMP/vereda-pg" run . bake all reviews
           cp reference/cake-standard/postgres_bake_crud_test.go.txt "$RUNNER_TEMP/vereda-pg/postgres_bake_crud_test.go"
           go -C "$RUNNER_TEMP/vereda-pg" test -v -count=1 -run '^TestPostgresBakeCRUD$' .
+
+      - name: Generate and execute PostgreSQL-specific migration
+        env:
+          CONTAINER: ${{ job.services.postgres.id }}
+          APP_DB_DRIVER: postgres
+          APP_DB_DSN: postgres://vereda:vereda-fixture@127.0.0.1:5432/vereda?sslmode=disable&search_path=precision_bake_fixture
+        run: |
+          docker exec "$CONTAINER" psql -U vereda -d vereda -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA precision_bake_fixture'
+          go -C "$RUNNER_TEMP/vereda-pg" run . bake migration native_types --table native_types --columns 'civil:datetime:3,zoned:datetimetz?:0,document:jsonb?' --dialect postgres --version 900
+          go -C "$RUNNER_TEMP/vereda-pg" run . migrations migrate
+          actual="$(docker exec "$CONTAINER" psql -U vereda -d vereda -At -v ON_ERROR_STOP=1 -c "SELECT string_agg(datetime_precision::text, ',' ORDER BY column_name) FROM information_schema.columns WHERE table_schema='precision_bake_fixture' AND table_name='native_types' AND column_name IN ('civil','zoned')")"
+          test "$actual" = '3,0'
+          go -C "$RUNNER_TEMP/vereda-pg" run . migrations rollback
+          actual="$(docker exec "$CONTAINER" psql -U vereda -d vereda -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='precision_bake_fixture' AND table_name='native_types'")"
+          test "$actual" = '0'

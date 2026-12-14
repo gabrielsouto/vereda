@@ -101,7 +101,7 @@ try {
     $groups->saveOrFail($first);
     $groups->updateAll(['Select'=>'changed'],['id'=>$second->id]);
     $quotedTable = array_map(fn($entity)=>[(int)$entity->id,$entity->get('Select')],
-        $groups->find()->orderBy(['Group.id'=>'ASC'])->toList());
+        $groups->find()->orderBy(['Group.id'=>'ASC'])->all()->toList());
     $groups->deleteOrFail($second);
     $remaining=$groups->find()->count();
     $connection->getDriver()->disableAutoQuoting();
