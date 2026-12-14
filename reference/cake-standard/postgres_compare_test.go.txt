@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,7 +72,7 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 			{Name: "reference", Type: schema.UUID, Null: true}, {Name: "released_at", Type: schema.DateTimeTZ, Null: true},
 		}, Indexes: []schema.Index{{Name: "books_author_title", Columns: []string{"author_id", "title"}, Unique: true}},
 			ForeignKeys: []schema.ForeignKey{{Name: "books_author", Columns: []string{"author_id"}, References: "authors",
-				ReferencedColumns: []string{"id"}, OnDelete: schema.Cascade}},
+				ReferencedColumns: []string{"id"}, OnDelete: schema.Cascade, OnUpdate: schema.Cascade}},
 		}))
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +98,7 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 	table, err := conn.Schema.Inspect(ctx, "books")
 	if err != nil || !table.Columns[0].Identity || !slices.Equal(table.PrimaryKey, []string{"id"}) ||
 		len(table.Indexes) != 1 || !slices.Equal(table.Indexes[0].Columns, []string{"author_id", "title"}) ||
-		len(table.ForeignKeys) != 1 || table.ForeignKeys[0].OnDelete != schema.Cascade {
+		len(table.ForeignKeys) != 1 || table.ForeignKeys[0].OnDelete != schema.Cascade || table.ForeignKeys[0].OnUpdate != schema.Cascade {
 		t.Fatalf("esquema: %+v, %v", table, err)
 	}
 	baked, err := bake.Introspect(ctx, conn.DB, conn.Driver, "books")
@@ -159,7 +160,56 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &found) != nil {
 		t.Fatalf("HTTP %d: %s", response.Code, response.Body.String())
 	}
+	// Escreva pelos tipos do ORM e leia de volta pelo driver real, antes
+	// de comparar a representação com o mesmo fixture no CakePHP.
+	uuid, err := orm.ParseUUID("A0B1C2D3-4567-489A-8BCD-0123456789AB")
+	if err != nil {
+		t.Fatal(err)
+	}
+	details := orm.JSONValue(`{"n":9007199254740993,"empty":null}`)
+	moment := time.Date(2024, 2, 29, 23, 30, 0, 123456000, time.FixedZone("fixture", -3*3600))
+	if _, err := conn.Queries.ExecContext(ctx,
+		"UPDATE books SET payload=@payload, details=@details, reference=@ref, released_at=@released WHERE id=@id",
+		sql.Named("payload", []byte{0, 0x61, 0xff}), sql.Named("details", details),
+		sql.Named("ref", uuid), sql.Named("released", moment), sql.Named("id", id)); err != nil {
+		t.Fatal(err)
+	}
+	var savedUUID orm.UUID
+	var savedJSON orm.JSONValue
+	var payload []byte
+	var savedMoment time.Time
+	var savedPrice orm.Decimal
+	if err := conn.DB.QueryRowContext(ctx, "SELECT reference, details, payload, released_at, price FROM books WHERE id=$1", id).
+		Scan(&savedUUID, &savedJSON, &payload, &savedMoment, &savedPrice); err != nil {
+		t.Fatal(err)
+	}
+	if savedUUID != uuid || !savedMoment.Equal(moment) || savedPrice != "12.34" {
+		t.Fatalf("tipos do ORM: %v %v %v", savedUUID, savedMoment, savedPrice)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(savedJSON, &doc); err != nil || string(doc["n"]) != "9007199254740993" || string(doc["empty"]) != "null" {
+		t.Fatalf("JSONB: %s (%v)", savedJSON, err)
+	}
+	if _, err := conn.DB.ExecContext(ctx, "UPDATE authors SET id=42 WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	var updatedAuthor int
+	if err := conn.DB.QueryRowContext(ctx, "SELECT author_id FROM books WHERE id=$1", id).Scan(&updatedAuthor); err != nil || updatedAuthor != 42 {
+		t.Fatalf("ON UPDATE: %d (%v)", updatedAuthor, err)
+	}
+	if _, err := conn.DB.ExecContext(ctx, "UPDATE authors SET id=1 WHERE id=42"); err != nil {
+		t.Fatal(err)
+	}
 	type comparison struct {
+		Typed struct {
+			UUID string `json:"uuid"`
+			Number string `json:"number"`
+			Null string `json:"null"`
+			Binary string `json:"binary"`
+			UTC string `json:"utc"`
+			Decimal string `json:"decimal"`
+			Author int `json:"author"`
+		} `json:"typed"`
 		Columns []string `json:"columns"`
 		Book    book     `json:"book"`
 		Count   int      `json:"count"`
@@ -170,6 +220,13 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 		} `json:"evolved"`
 	}
 	got := comparison{Book: found, Count: page.Paging.TotalCount}
+	got.Typed.UUID = string(savedUUID)
+	got.Typed.Number = string(doc["n"])
+	got.Typed.Null = string(doc["empty"])
+	got.Typed.Binary = hex.EncodeToString(payload)
+	got.Typed.UTC = savedMoment.UTC().Format("2006-01-02T15:04:05.000000Z")
+	got.Typed.Decimal = string(savedPrice)
+	got.Typed.Author = updatedAuthor
 	for _, col := range table.Columns {
 		got.Columns = append(got.Columns, col.Name)
 	}

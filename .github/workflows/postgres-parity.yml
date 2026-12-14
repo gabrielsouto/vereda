@@ -1,0 +1,60 @@
+name: PostgreSQL parity
+on:
+  pull_request:
+    paths:
+      - 'schema/**'
+      - 'migrate/**'
+      - 'orm/**'
+      - 'bake/**'
+      - 'reference/cake-standard/**'
+      - 'scripts/comparar-artigos.py'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/postgres-parity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: vereda
+          POSTGRES_PASSWORD: vereda-fixture
+          POSTGRES_DB: vereda
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vereda -d vereda"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      VEREDA_POSTGRES_TEST_DSN: postgres://vereda:vereda-fixture@127.0.0.1:5432/vereda?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: examples/cms/go.mod
+          cache-dependency-path: go.sum
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: intl, mbstring, pdo_pgsql, pdo_sqlite, dom, xml, curl
+          tools: composer:v2
+          coverage: none
+      - name: Install locked CakePHP reference
+        run: |
+          composer create-project --no-install --no-scripts --no-interaction cakephp/app "$RUNNER_TEMP/cake-standard" 5.4.0
+          cp reference/cake-standard/composer.json reference/cake-standard/composer.lock "$RUNNER_TEMP/cake-standard/"
+          composer --working-dir="$RUNNER_TEMP/cake-standard" install --no-interaction --prefer-dist
+      - name: Generate Go application
+        run: |
+          go run ./cmd/vereda bake project "$RUNNER_TEMP/vereda-pg" --module example.com/vereda-pg --replace "$GITHUB_WORKSPACE"
+          go -C "$RUNNER_TEMP/vereda-pg" mod tidy
+      - name: Compare PostgreSQL against CakePHP
+        run: |
+          python3 scripts/comparar-artigos.py --postgres-padrao "$RUNNER_TEMP/vereda-pg" --console-cake "$RUNNER_TEMP/cake-standard"
