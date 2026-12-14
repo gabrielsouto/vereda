@@ -72,3 +72,57 @@ func IsNull(column Expr) Predicate {
 func Not(condition Predicate) Predicate {
 	return Predicate{Expr{write: func(b *selectSQL) string { return "NOT (" + b.expr(condition.Expr) + ")" }}}
 }
+
+func Between(column, from, to Expr) Predicate {
+	return Predicate{Expr{write: func(b *selectSQL) string {
+		return b.expr(column) + " BETWEEN " + b.expr(from) + " AND " + b.expr(to)
+	}}}
+}
+
+func NotIn(column Expr, values ...Expr) Predicate { return Not(In(column, values...)) }
+
+// InSubquery testa a presença em um SELECT de uma coluna. O SQL preserva
+// a lógica de três valores para NULL, inclusive sob Not.
+func InSubquery(column Expr, query SelectStatement) Predicate {
+	return Predicate{Expr{write: func(b *selectSQL) string {
+		if query == nil || query.arity() != 1 {
+			b.fail("IN com subconsulta exige uma coluna")
+			return ""
+		}
+		return b.expr(column) + " IN (" + b.subquery(query) + ")"
+	}}}
+}
+
+// TupleEq e TupleIn usam AND/OR em vez da sintaxe (a,b) IN ((x,y),...),
+// que não existe no SQL Server. A expansão conserva a lógica SQL de NULL.
+func TupleEq(left, right []Expr) Predicate {
+	a, c := slices.Clone(left), slices.Clone(right)
+	return Predicate{Expr{write: func(b *selectSQL) string {
+		if len(a) == 0 || len(a) != len(c) {
+			b.fail("tupla exige a mesma quantidade de campos e valores")
+			return ""
+		}
+		predicates := make([]Predicate, len(a))
+		for i := range a {
+			predicates[i] = Eq(a[i], c[i])
+		}
+		return b.expr(And(predicates...).Expr)
+	}}}
+}
+
+func TupleIn(columns []Expr, tuples ...[]Expr) Predicate {
+	predicates := make([]Predicate, len(tuples))
+	for i, tuple := range tuples {
+		predicates[i] = TupleEq(columns, tuple)
+	}
+	return Predicate{Expr{write: func(b *selectSQL) string {
+		if len(columns) == 0 {
+			b.fail("tupla sem campos")
+			return ""
+		}
+		if len(predicates) == 0 {
+			return "1 = 0"
+		}
+		return b.expr(Or(predicates...).Expr)
+	}}}
+}

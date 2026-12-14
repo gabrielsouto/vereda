@@ -89,6 +89,7 @@ type SelectQuery[T any] struct {
 	order    []sortTerm
 	distinct bool
 	unions   []selectUnion
+	ctes     []selectCTE
 }
 
 // Select inicia uma consulta. targets informa os destinos de Scan na mesma
@@ -140,8 +141,14 @@ func (q SelectQuery[T]) Build() (string, []any, error) {
 func (q SelectQuery[T]) arity() int     { return len(q.fields) }
 func (q SelectQuery[T]) ordered() bool  { return len(q.order) > 0 }
 func (q SelectQuery[T]) compound() bool { return len(q.unions) > 0 }
+func (q SelectQuery[T]) hasCTEs() bool  { return len(q.ctes) > 0 }
 
 func (q SelectQuery[T]) compile(b *selectSQL) string {
+	prefix := q.compileCTEs(b)
+	return prefix + q.compileBody(b)
+}
+
+func (q SelectQuery[T]) compileBody(b *selectSQL) string {
 	if len(q.fields) == 0 {
 		b.fail("SELECT sem campos")
 		return ""

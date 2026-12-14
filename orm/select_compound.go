@@ -14,6 +14,7 @@ type SelectStatement interface {
 	arity() int
 	ordered() bool
 	compound() bool
+	hasCTEs() bool
 }
 
 // SelectFrom seleciona de uma consulta derivada com alias, na conexão externa.
@@ -47,6 +48,10 @@ func Exists(query SelectStatement) Predicate {
 func (b *selectSQL) subquery(query SelectStatement) string {
 	if query == nil || query.ordered() {
 		b.fail("subconsulta exige um SELECT sem ORDER BY")
+		return ""
+	}
+	if query.hasCTEs() {
+		b.fail("declare CTEs no SELECT externo para portabilidade")
 		return ""
 	}
 	return query.compile(b)
@@ -94,11 +99,13 @@ func (q SelectQuery[T]) Paginate(ctx context.Context, dialect Dialect, req PageR
 		}
 	}
 	q.order = nil
-	statement, args, err = q.Build()
-	if err != nil {
-		return page, err
+	b := selectSQL{}
+	prefix := q.compileCTEs(&b)
+	statement = prefix + "SELECT COUNT(*) FROM (" + q.compileBody(&b) + ") AS vereda_count"
+	if b.err != nil {
+		return page, b.err
 	}
-	rows, err := q.db.QueryContext(ctx, "SELECT COUNT(*) FROM ("+statement+") AS vereda_count", args...)
+	rows, err := q.db.QueryContext(ctx, statement, b.args...)
 	if err != nil {
 		return page, err
 	}
