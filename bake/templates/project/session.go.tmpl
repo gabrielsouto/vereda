@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gabrielsouto/vereda/app"
 	"github.com/gabrielsouto/vereda/cache"
 	"github.com/gabrielsouto/vereda/diagnostics"
 	"github.com/gabrielsouto/vereda/logging"
@@ -66,6 +67,12 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	}
 	applicationRoutes, views, err := startRoutes(ctx, cfg)
 	if err != nil {
+		var startup *app.StartupPanic
+		if errors.As(err,&startup){
+			logger.ErrorContext(ctx,"falha no bootstrap","panic",startup.Value,"stack",string(startup.Stack))
+		}else{
+			logger.ErrorContext(ctx,"falha no bootstrap","error",err)
+		}
 		return nil, nil, errors.Join(err, closeLogs())
 	}
 	var app http.Handler = (web.ErrorHandler{Views:views, Logger:logger}).Middleware(applicationRoutes)

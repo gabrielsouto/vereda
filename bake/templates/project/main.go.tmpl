@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -53,6 +54,14 @@ func serverProgramWithPlugins(available []app.Plugin) (*console.Program, error) 
 		addr = "127.0.0.1:8080"
 	}
 	program := console.New("[[.Name]]")
+	program.OnPanic(func(ctx context.Context,value any,stack []byte){
+		cfg,err:=loadConfig(os.DirFS("config"))
+		if err!=nil{slog.ErrorContext(ctx,"falha de console","panic",value,"stack",string(stack));return}
+		logger,closeLogs,err:=openLogs(cfg)
+		if err!=nil{slog.ErrorContext(ctx,"falha de console","panic",value,"stack",string(stack));return}
+		defer closeLogs()
+		logger.ErrorContext(ctx,"falha de console","panic",value,"stack",string(stack))
+	})
 	if err := command.Version(program); err != nil {
 		return nil, err
 	}

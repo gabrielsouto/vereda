@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -99,17 +100,31 @@ func (b *Builder) Start(ctx context.Context) (*Application, error) {
 	return b.StartWithRoutes(ctx, nil)
 }
 
+// StartupPanic contains private diagnostics for the application's logger.
+// Error intentionally omits the panic value and stack.
+type StartupPanic struct {
+	Value any
+	Stack []byte
+}
+func(e *StartupPanic) Error()string{return "app: falha interna durante a inicialização"}
+
 // StartWithRoutes registra as rotas da aplicação no mesmo router dos plugins.
-func (b *Builder) StartWithRoutes(ctx context.Context, routes func(*web.Router)) (*Application, error) {
+func (b *Builder) StartWithRoutes(ctx context.Context, routes func(*web.Router)) (application *Application, err error) {
 	if !b.started.CompareAndSwap(false, true) {
 		return nil, ErrAlreadyStarted
 	}
+	defer func(){
+		if value:=recover();value!=nil{
+			application=nil
+			err=&StartupPanic{Value:value,Stack:debug.Stack()}
+		}
+	}()
 	plugins, err := orderPlugins(b.plugins)
 	if err != nil {
 		return nil, err
 	}
 	registry := &container.Registry{}
-	application := &Application{Events: &event.Bus[*Application]{}, mux: http.NewServeMux()}
+	application = &Application{Events: &event.Bus[*Application]{}, mux: http.NewServeMux()}
 	for _, plugin := range plugins {
 		application.plugins = append(application.plugins, plugin.Name)
 	}
