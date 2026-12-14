@@ -67,6 +67,24 @@ func TestCakeCollectionParity(t *testing.T) {
 	left, right := collection.FromSlice([]int{1, 2, 3}), collection.FromSlice([]int{10, 20})
 	zipped, err := collection.Collect(collection.Zip(left, right)); set("zip", zipped, err)
 	value, err = collection.Collect(collection.ZipWith(left, right, func(a, b int) (int, error) { return a+b, nil })); set("zipWith", value, err)
+	value, err = collection.Collect(collection.TakeLast(numbers,3)); set("tail",value,err)
+	value, err = collection.Collect(collection.StopWhen(numbers,func(v int)bool{return v==4})); set("stop",value,err)
+	r,ok,err := collection.FirstMatch(rows,func(v row)bool{return v.Team=="red"}); optional("firstMatch",r,ok,err)
+	r,ok,err = collection.MinBy(rows,func(v row)int{return v.Score}); optional("min",r,ok,err)
+	r,ok,err = collection.MaxBy(rows,func(v row)int{return v.Score}); optional("max",r,ok,err)
+	first,ok,err = collection.First(empty); optional("emptyFirst",first,ok,err)
+	last,ok,err = collection.Last(empty); optional("emptyLast",last,ok,err)
+	n,err := collection.Count(numbers); set("count",n,err)
+	matrix,err := collection.Transpose(collection.FromSlice([][]int{{1,2,3},{4,5,6}}));set("transpose",matrix,err)
+	tree,err:=collection.Nest(collection.FromSlice([]treeRow{{1,0},{2,1},{3,1},{4,2}}),treeKey,treeParent)
+	if err!=nil{t.Fatal(err)}
+	for name,order:=range map[string]collection.Traversal{"nestedPre":collection.PreOrder,"nestedPost":collection.PostOrder,"nestedLeaves":collection.Leaves}{
+		ids,err:=collection.Collect(collection.Map(collection.ListNested(tree,order),func(v treeRow)(int,error){return v.ID,nil}))
+		set(name,ids,err)
+	}
+	replay,err:=collection.Materialize(numbers);if err!=nil{t.Fatal(err)}
+	leftReplay,err:=collection.Collect(replay);if err!=nil{t.Fatal(err)}
+	rightReplay,err:=collection.Collect(replay);set("buffered",[][]int{leftReplay,rightReplay},err)
 	data, err := os.ReadFile(fixture)
 	if err != nil { t.Fatal(err) }
 	actual, err := json.Marshal(got)
