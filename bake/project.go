@@ -72,6 +72,7 @@ func (t Templates) Project(o ProjectOptions) ([]File, error) {
 		{"project/portuguese.po.tmpl", "resources/locales/pt_BR/default.po"},
 		{"project/session.go.tmpl", "session.go"},
 		{"project/session_test.go.tmpl", "session_test.go"},
+		{"project/startup_error_test.go.tmpl", "startup_error_test.go"},
 		{"project/debugkit_test.go.tmpl", "debugkit_test.go"},
 		{"project/routes.go.tmpl", "routes.go"},
 		{"project/routes_test.go.tmpl", "routes_test.go"},

@@ -56,9 +56,9 @@ func serverProgramWithPlugins(available []app.Plugin) (*console.Program, error) 
 	program := console.New("[[.Name]]")
 	program.OnPanic(func(ctx context.Context,value any,stack []byte){
 		cfg,err:=loadConfig(os.DirFS("config"))
-		if err!=nil{slog.ErrorContext(ctx,"falha de console","panic",value,"stack",string(stack));return}
+		if err!=nil{slog.ErrorContext(ctx,"falha de console; destino de diagnóstico indisponível");return}
 		logger,closeLogs,err:=openLogs(cfg)
-		if err!=nil{slog.ErrorContext(ctx,"falha de console","panic",value,"stack",string(stack));return}
+		if err!=nil{slog.ErrorContext(ctx,"falha de console; destino de diagnóstico indisponível");return}
 		defer closeLogs()
 		logger.ErrorContext(ctx,"falha de console","panic",value,"stack",string(stack))
 	})
