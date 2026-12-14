@@ -105,7 +105,15 @@ func (h *History) section(name string) (Panel,bool) {
 	case "routes": return Panel{"Rotas nomeadas",h.inventory.Routes},true
 	case "plugins": return Panel{"Plugins ativos",h.inventory.Plugins},true
 	case "files": return Panel{"Arquivos embarcados",h.inventory.Files},true
-	case "configuration": return Panel{"Configuração sem credenciais",h.inventory.Configuration},true
+	case "configuration":
+		rows:=slices.Clone(h.inventory.Configuration)
+		storage:="Memória"
+		if h.storage!=nil {storage="Arquivo privado"}
+		rows=append(rows,InfoRow{"Histórico",storage},
+			InfoRow{"Limite de requisições",fmt.Sprint(h.maxRequests)},
+			InfoRow{"Limite de consultas",fmt.Sprint(h.maxQueries)},
+			InfoRow{"Falhas de persistência",fmt.Sprint(h.storageFailures)})
+		return Panel{"Configuração sem credenciais",rows},true
 	case "packages":
 		var rows []InfoRow
 		if info,ok:=debug.ReadBuildInfo();ok{

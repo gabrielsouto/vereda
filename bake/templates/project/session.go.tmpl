@@ -37,7 +37,11 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	var history *diagnostics.History
 	if cfg.Debug && cfg.DebugKit.Enabled {
 		var err error
-		history, err = diagnostics.NewHistory(cfg.DebugKit.MaxRequests,cfg.DebugKit.MaxQueries)
+		if cfg.DebugKit.StorageDirectory != "" {
+			history, err = diagnostics.NewFileHistory(cfg.DebugKit.MaxRequests,cfg.DebugKit.MaxQueries,cfg.DebugKit.StorageDirectory)
+		} else {
+			history, err = diagnostics.NewHistory(cfg.DebugKit.MaxRequests,cfg.DebugKit.MaxQueries)
+		}
 		if err != nil { return nil,nil,err }
 	}
 	seconds := cfg.Session.CleanupSeconds

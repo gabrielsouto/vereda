@@ -38,6 +38,7 @@ type DebugKitConfig struct {
 	Enabled bool `json:"enabled"`
 	MaxRequests int `json:"max_requests"`
 	MaxQueries int `json:"max_queries"`
+	StorageDirectory string `json:"storage_directory"`
 }
 
 type SessionConfig struct {
@@ -130,6 +131,7 @@ func loadConfig(files fs.FS) (Config, error) {
 				c.DebugKit.Enabled = value
 			}
 			for key, target := range map[string]*string{
+				"APP_DEBUG_KIT_STORAGE_DIR": &c.DebugKit.StorageDirectory,
 				"APP_SESSION_ENGINE": &c.Session.Engine, "APP_SESSION_NAME": &c.Session.Name,
 				"APP_SESSION_DIR": &c.Session.Directory, "APP_SESSION_CACHE": &c.Session.Cache,
 				"APP_SESSION_DATASOURCE": &c.Session.Datasource,

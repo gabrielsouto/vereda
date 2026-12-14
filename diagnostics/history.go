@@ -42,6 +42,8 @@ type History struct {
 	records []RequestMetric
 	maxRequests, maxQueries int
 	inventory Inventory
+	storage *fileHistory
+	storageFailures uint64
 }
 
 func NewHistory(maxRequests, maxQueries int) (*History,error) {
@@ -96,6 +98,9 @@ func (h *History) store(m RequestMetric) {
 		copy(h.records,h.records[1:])
 		h.records[len(h.records)-1]=m
 	} else {h.records=append(h.records,m)}
+	if h.storage != nil {
+		if err := h.storage.save(h.records); err != nil { h.storageFailures++ }
+	}
 }
 
 func localRequest(r *http.Request) bool {
@@ -143,7 +148,7 @@ func (h *History) Middleware(next http.Handler) http.Handler {
 		}
 		if !local {next.ServeHTTP(w,r);return}
 		method:=r.Method
-		switch method {case "GET","HEAD","POST","PUT","PATCH","DELETE","OPTIONS","CONNECT","TRACE":default:method="OTHER"}
+		if !validMethod(method) { method="OTHER" }
 		t:=&requestTrace{history:h,metric:RequestMetric{ID:rand.Text(),Method:method,Started:time.Now()}}
 		ctx:=logging.WithRequestID(r.Context(),t.metric.ID)
 		ctx=context.WithValue(ctx,metricKey{},t)
