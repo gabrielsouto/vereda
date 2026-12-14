@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/gabrielsouto/vereda/console"
+	"github.com/gabrielsouto/vereda/migrate"
+	"github.com/gabrielsouto/vereda/schema"
 )
 
 // CLI liga o gerador a um programa de console. O framework não conhece os
@@ -26,6 +28,8 @@ type CLI struct {
 	// AllOptions são opções extras dos comandos de tabela, lidas por
 	// Introspect e Tables (por exemplo --connection).
 	AllOptions []console.Option
+	// Snapshot lê o esquema da conexão escolhida sem modificar o banco.
+	Snapshot func(context.Context, *console.Invocation, []string) (migrate.Dialect, []schema.Table, error)
 	// Ungrouped registra "project", "command" e "all" sem o grupo "bake",
 	// para um executável dedicado ao gerador.
 	Ungrouped bool
@@ -71,6 +75,7 @@ func Register(program *console.Program, cli CLI) error {
 		},
 	}
 	commands = append(commands, extensionCommands()...)
+	commands = append(commands, cli.migrationCommands()...)
 	if cli.Introspect != nil {
 		commands = append(commands, cli.tableCommands()...)
 	}

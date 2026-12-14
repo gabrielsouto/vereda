@@ -19,6 +19,7 @@ import (
 	"github.com/gabrielsouto/vereda/console"
 	"github.com/gabrielsouto/vereda/migrate"
 	"github.com/gabrielsouto/vereda/seed"
+	"github.com/gabrielsouto/vereda/schema"
 	"github.com/gabrielsouto/vereda/view"
 
 	"[[.Module]]/migrations"
@@ -222,6 +223,22 @@ func bakeCommands(program *console.Program) error {
 			}
 			defer db.Close()
 			return bake.Tables(ctx, db, dialect)
+		},
+		Snapshot: func(ctx context.Context, invocation *console.Invocation, names []string) (migrate.Dialect, []schema.Table, error) {
+			db, dialect, err := open(ctx, invocation)
+			d := migrate.Dialect(dialect)
+			if err != nil {
+				return d, nil, err
+			}
+			defer db.Close()
+			if len(names) == 0 {
+				names, err = bake.Tables(ctx, db, dialect)
+				if err != nil || len(names) == 0 {
+					return d, nil, err
+				}
+			}
+			tables, err := schema.Snapshot(ctx, db, d, names...)
+			return d, tables, err
 		},
 		AllOptions: []console.Option{{Name: "connection", Help: "Perfil de datasources lido pelo gerador", Default: "default"}},
 	})

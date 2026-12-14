@@ -24,16 +24,28 @@ import (
 // Declaration produz a migration no dialeto da conexão escolhida.
 type Declaration func(migrate.Dialect) migrate.Migration
 
-var declared []Declaration
+// CheckedDeclaration permite propagar erros do planejamento do schema.
+type CheckedDeclaration func(migrate.Dialect) (migrate.Migration, error)
+
+var declared []CheckedDeclaration
 
 // Register acrescenta uma migration. Chame-o no init do arquivo da versão.
-func Register(d Declaration) { declared = append(declared, d) }
+func Register(d Declaration) {
+	RegisterChecked(func(dialect migrate.Dialect) (migrate.Migration, error) { return d(dialect), nil })
+}
+
+// RegisterChecked acrescenta uma declaração que pode falhar ao montar o DDL.
+func RegisterChecked(d CheckedDeclaration) { declared = append(declared, d) }
 
 // All devolve as migrations em ordem de versão e recusa versões repetidas.
 func All(d migrate.Dialect) ([]migrate.Migration, error) {
 	list := make([]migrate.Migration, 0, len(declared))
 	for _, declare := range declared {
-		list = append(list, declare(d))
+		m, err := declare(d)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, m)
 	}
 	slices.SortFunc(list, func(a, b migrate.Migration) int { return cmp.Compare(a.Version, b.Version) })
 	for i := 1; i < len(list); i++ {
