@@ -36,5 +36,7 @@ jobs:
             examples/cms/go.sum
       - name: Unit tests
         run: go test ./schema ./orm ./collection ./diagnostics ./logging ./telemetry ./cache ./mailer ./view ./web
+      - name: Repeat SMTP authentication regression
+        run: go test ./mailer -run '^TestAuthComoCake$' -count=25
       - name: SQLite integration tests
         run: go -C examples/cms test ./migrations
