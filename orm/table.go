@@ -48,6 +48,8 @@ type Table[T any] struct {
 	// Quando omitida, a chave é id.
 	KeyColumns []string
 	Events     *TableEvents[T]
+	// Finders are explicitly registered by the application, not reflection-based.
+	Finders map[string]Finder[T]
 	Projection[T]
 }
 
