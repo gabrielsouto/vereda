@@ -400,6 +400,68 @@
       "kind": "comparacao",
       "status": "verificado",
       "limitation": "Métodos e payloads comparados diretamente; proxy/TLS/streams/cancelamento via contratos nativos Go, sem reprodução dos adaptadores PHP."
+    },
+    {
+      "item": "IP-04",
+      "capability": "maintenance-i18n-core-markers",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Command",
+      "paths": [
+        "command/i18n_core_parity_test.go"
+      ],
+      "command": "VEREDA_CAKE_REFERENCE=<instalacao> go test -count=1 ./command -run TestI18nCoreAndMarkersParity",
+      "commit": "08271766faa731fcfb3f95e417a79c165a7f4ce6",
+      "run": 49198575704,
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Complementa aceites de manutenção anteriores; módulo Go descartável para selecionar núcleo, catálogos internos não são literais idênticos."
+    },
+    {
+      "item": "IP-05",
+      "capability": "plugin-cli-hooks",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Command",
+      "paths": [
+        "command/plugin_cli_parity_test.go",
+        "reference/cake-standard/plugin-cli-fixture.php",
+        "bake/templates/project/plugins_test.go.tmpl"
+      ],
+      "command": "VEREDA_CAKE_REFERENCE=<instalacao> go test -count=1 ./command -run TestPluginCLIParity",
+      "commit": "08271766faa731fcfb3f95e417a79c165a7f4ce6",
+      "run": 49198575704,
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Registro explícito e módulos Go; --no-events é extensão Go; versão ligada via list --details, não composer-path."
+    },
+    {
+      "item": "IP-16",
+      "capability": "http-error-contract",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Error",
+      "paths": [
+        "web/error_contract_test.go",
+        "reference/cake-standard/errors-fixture.php",
+        "console/panic_test.go"
+      ],
+      "command": "VEREDA_CAKE_REFERENCE=<instalacao> go test -count=1 ./web -run TestErrorRendererAndCakeContract",
+      "commit": "08271766faa731fcfb3f95e417a79c165a7f4ce6",
+      "run": 49198575704,
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Status comparados; Go preserva sigilo de 5xx mesmo em debug, sem reprodução literal da página de diagnóstico PHP."
+    },
+    {
+      "item": "IP-16",
+      "capability": "bootstrap-panic-privacy",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Error",
+      "paths": [
+        "app/startup_panic_test.go",
+        "bake/templates/project/startup_error_test.go.tmpl",
+        "scripts/validar-modulo.py"
+      ],
+      "command": "python3 scripts/validar-modulo.py --revision ebd9b2fd10cc6d8107f578011db2bc135986a348",
+      "commit": "ebd9b2fd10cc6d8107f578011db2bc135986a348",
+      "run": 49198766767,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Etapa de instalação sem replace aprovada, inclui teste gerado; comportamento de debug deliberadamente privado, não comparação direta do bootstrap PHP."
     }
   ]
 }
