@@ -462,6 +462,68 @@
       "kind": "teste-go",
       "status": "parcial",
       "limitation": "Etapa de instalação sem replace aprovada, inclui teste gerado; comportamento de debug deliberadamente privado, não comparação direta do bootstrap PHP."
+    },
+    {
+      "item": "IP-18",
+      "capability": "native-types-mysql-sqlserver",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database",
+      "paths": [
+        "schema/native_types_test.go",
+        "reference/cake-standard/database_matrix_test.go.txt"
+      ],
+      "command": "VEREDA_MATRIX_DRIVER=<mysql|sqlserver> VEREDA_MATRIX_DSN=<fixture> go test -v -count=1 -run '^TestDatabaseMatrix$' . (projeto gerado pela matrix)",
+      "commit": "bfb1a4aa33e876d1cb8b32e804a1f59e069a0fec",
+      "run": 49199836635,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Banco real: DDL, catálogo, diff vazio, JSON exato, UUID por projeção textual, datetimeoffset e NULL. Outros tipos/precisões e comparação Cake pendentes."
+    },
+    {
+      "item": "IP-25",
+      "capability": "sqlite-rowid-manual-keys",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database/Schema",
+      "paths": [
+        "schema/native_types_test.go",
+        "examples/cms/migrations/sqlite_identity_test.go"
+      ],
+      "command": "go -C examples/cms test ./migrations -run '^TestSQLite(IdentityCatalog|GeneratedManualKey)$'",
+      "commit": "2090893c3330c342d6e6e0852ab770add843f9e0",
+      "run": 49200188474,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Etapas unitárias e SQLite aprovadas: classificação de PK, chaves manuais e IDs 64 bits. Não cobre todas as alterações de schema."
+    },
+    {
+      "item": "IP-17",
+      "capability": "postgres-select-quoted-identifiers",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database",
+      "paths": [
+        "reference/cake-standard/postgres-fixture.php",
+        "reference/cake-standard/postgres_compare_test.go.txt",
+        "orm/select_quoting_test.go"
+      ],
+      "command": "python3 scripts/comparar-artigos.py --postgres-padrao <projeto-gerado> --console-cake <cake-fixado>",
+      "commit": "209e1f55bb962bb7fa225123c8e4914ea8ff4ee9",
+      "run": 49200059781,
+      "kind": "comparacao-parcial",
+      "status": "parcial",
+      "limitation": "SELECT com maiúsculas/reservados comparado. Table e associações não usam quoting automático."
+    },
+    {
+      "item": "IP-19",
+      "capability": "quoted-cte-pagination-matrix",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database/Query",
+      "paths": [
+        "orm/select_quoting_test.go",
+        "examples/cms/migrations/quoted_select_test.go",
+        "reference/cake-standard/database_matrix_test.go.txt"
+      ],
+      "command": "VEREDA_MATRIX_DRIVER=<mysql|sqlserver> VEREDA_MATRIX_DSN=<fixture> go test -v -count=1 -run '^TestDatabaseMatrix$' . (projeto gerado pela matrix)",
+      "commit": "2090893c3330c342d6e6e0852ab770add843f9e0",
+      "run": 49200188570,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Quoting em CTE, aliases e contagem paginada em bancos reais; API de escrita e demais variantes pendentes."
     }
   ]
 }
