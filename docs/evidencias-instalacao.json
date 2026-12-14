@@ -524,6 +524,89 @@
       "kind": "teste-go",
       "status": "parcial",
       "limitation": "Quoting em CTE, aliases e contagem paginada em bancos reais; API de escrita e demais variantes pendentes."
+    },
+    {
+      "item": "IP-17",
+      "capability": "postgres-installation-driver-crud-types-quoting",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database",
+      "commit": "9e3df5918464cf388efb365d31b1f9228ab734fa",
+      "run": 49202486572,
+      "paths": [
+        "reference/cake-standard/postgres-fixture.php",
+        "reference/cake-standard/postgres_compare_test.go.txt",
+        "reference/cake-standard/postgres_bake_crud_test.go.txt",
+        ".github/workflows/postgres-parity.yml"
+      ],
+      "command": "python3 scripts/comparar-artigos.py --postgres-padrao <projeto-gerado> --console-cake <cake-fixado>; workflow PostgreSQL parity",
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Aceite do driver PostgreSQL e operações do roteiro; contratos gerais de tipos/constraints e variantes de ORM permanecem nos IP-18 a IP-25. SQL raw explícito não é reescrito."
+    },
+    {
+      "item": "IP-18",
+      "capability": "temporal-precision-native-catalogs",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database",
+      "paths": [
+        "schema/temporal_test.go",
+        "reference/cake-standard/database_matrix_test.go.txt",
+        "reference/cake-standard/postgres_compare_test.go.txt"
+      ],
+      "command": "go test ./schema; Database matrix; PostgreSQL parity",
+      "commit": "09bfe1fe2b9af8b98641751e7b1438f70a08325c",
+      "run": 49201795872,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Precisão temporal DDL/catálogo/diff em MySQL e SQL Server; PostgreSQL também passou no workflow 49201795861. SQLite não impõe precisão."
+    },
+    {
+      "item": "IP-19",
+      "capability": "intersect-except-multisets",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database",
+      "commit": "9e3df5918464cf388efb365d31b1f9228ab734fa",
+      "run": 49202486572,
+      "paths": [
+        "orm/select_sets_test.go",
+        "examples/cms/migrations/select_sets_test.go",
+        "reference/cake-standard/postgres-fixture.php",
+        "reference/cake-standard/postgres_compare_test.go.txt",
+        "reference/cake-standard/database_matrix_test.go.txt"
+      ],
+      "command": "go test ./orm; go -C examples/cms test ./migrations -run TestSetOperationsSQLite; PostgreSQL parity; Database matrix",
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Multiconjuntos comparados sem ordem porque o Cake retornou ordem diferente; ORDER BY do resultado composto é testado separadamente no Go. ALL exige PostgreSQL ou MySQL compatível."
+    },
+    {
+      "item": "IP-21",
+      "capability": "quoted-association-select-subquery",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database",
+      "commit": "9e3df5918464cf388efb365d31b1f9228ab734fa",
+      "run": 49202486572,
+      "paths": [
+        "examples/cms/migrations/quoted_table_test.go",
+        "reference/cake-standard/postgres-fixture.php",
+        "reference/cake-standard/postgres_compare_test.go.txt"
+      ],
+      "command": "PostgreSQL parity; go -C examples/cms test ./migrations -run TestQuotedTableCRUDAndAssociations",
+      "kind": "comparacao-parcial",
+      "status": "parcial",
+      "limitation": "HasMany select/subquery com quoting comparado, outras associações e junctions com quoting testadas em SQLite (49201470154). Variantes restantes do IP-21 abertas."
+    },
+    {
+      "item": "IP-37",
+      "capability": "dialect-specific-migration-generation",
+      "upstream": "https://github.com/cakephp/migrations/tree/5.2.6",
+      "paths": [
+        "bake/migrations_test.go",
+        "bake/templates/migration/create.go.tmpl",
+        ".github/workflows/postgres-parity.yml"
+      ],
+      "command": "go test ./bake -run TestDialectSpecificMigration; PostgreSQL parity (Generate and execute PostgreSQL-specific migration)",
+      "commit": "9e3df5918464cf388efb365d31b1f9228ab734fa",
+      "run": 49202486572,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Geração Go, aplicação real, catálogo e rollback. --dialect é extensão do Vereda, comparação de demais opções Bake/Migrations pendente."
     }
   ]
 }
