@@ -13,10 +13,16 @@ type Event[T any] struct {
 	Name    string
 	Data    T
 	stopped bool
+	result any
 }
 
 // Stop impede que os listeners seguintes recebam o evento atual.
 func (e *Event[T]) Stop() { e.stopped = true }
+
+// SetResult lets a listener supply an explicit result without stopping dispatch.
+func (e *Event[T]) SetResult(value any) { e.result=value }
+func (e *Event[T]) Result() any {return e.result}
+func (e *Event[T]) Stopped() bool {return e.stopped}
 
 type Listener[T any] func(context.Context, *Event[T]) error
 
@@ -71,14 +77,31 @@ func (b *Bus[T]) remove(name string, id uint64) {
 // Dispatch entrega o evento aos listeners registrados no início do despacho.
 // Um erro ou Stop interrompe a entrega. O booleano informa se Stop foi chamado.
 func (b *Bus[T]) Dispatch(ctx context.Context, name string, data T) (stopped bool, err error) {
+	event,err:=b.DispatchEvent(ctx,name,data)
+	return event.Stopped(),err
+}
+
+// DispatchEvent returns the final event, including data and result mutations.
+func (b *Bus[T]) DispatchEvent(ctx context.Context,name string,data T)(*Event[T],error){
 	b.mu.RLock()
 	listeners := slices.Clone(b.byName[name])
 	b.mu.RUnlock()
 	e := Event[T]{Name: name, Data: data}
 	for _, listener := range listeners {
 		if err := listener.handle(ctx, &e); err != nil || e.stopped {
-			return e.stopped, err
+			return &e, err
 		}
 	}
-	return false, nil
+	return &e, nil
+}
+
+// ListenerInfo exposes priority and registration ID without the callback.
+type ListenerInfo struct{ ID uint64; Priority int }
+
+func(b *Bus[T]) Listeners(name string)[]ListenerInfo{
+ b.mu.RLock()
+ defer b.mu.RUnlock()
+ result:=make([]ListenerInfo,0,len(b.byName[name]))
+ for _,entry:=range b.byName[name]{result=append(result,ListenerInfo{entry.id,entry.priority})}
+ return result
 }

@@ -76,7 +76,7 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 | IP-32 | Conferir | Fechar i18n e Chronos. Comparar resolução de locale, fallback, domínios, contexto, plural, interpolação, datas/horas, semanas, intervalos, calendário, DST, formatação/parse de números, moedas e fusos. Estender extração aos templates com comentários, domínios e atualização de `.po`/`.pot`. |
 | IP-33 | Em andamento | Coleções tipadas e comparação direta inicial implementadas. Completar Coleções e resultados de consultas, com agrupamento, indexação, combinação, ordenação, agregação, janelas de iteração, reuso/materialização e operações aninhadas. Comparar vazios, chaves duplicadas, estabilidade da ordem e propagação de erros. |
 | IP-34 | Conferir | Fechar utilitários de aplicação: caminhos de dados (`Hash`), inflexão, texto/Unicode, comparação, UUID, serialização/XML e funções de segurança disponíveis no núcleo. Registrar equivalentes por símbolo ou família quando a biblioteca padrão Go já resolve a tarefa. |
-| IP-35 | Conferir | Fechar configuração, container e eventos. Comparar serviços compartilhados/transientes, factories, escopos, tags e extensões documentadas, substituição em testes, registro e introspecção, ordem de callbacks, resultado e interrupção. Validar pontos de extensão do framework e dos plugins. |
+| IP-35 | Em andamento | Fechar configuração, container e eventos. Comparar serviços compartilhados/transientes, factories, escopos, tags e extensões documentadas, substituição em testes, registro e introspecção, ordem de callbacks, resultado e interrupção. Validar pontos de extensão do framework e dos plugins. |
 
 ### Desenvolvimento, Bake e Debug Kit
 
@@ -438,3 +438,7 @@ A ampliação dos painéis compilou e passou no projeto gerado ([49193345793](ht
 ### IP-12 e IP-40 · Cliente HTTP e navegador de teste
 
 `httpclient.Options.Jar` habilita cookies pelo contrato net/http. `JSONRequest`, `FormRequest` e `MultipartRequest` montam corpos reproduzíveis, com limite explícito de bytes no multipart. `ReadBody` e `DecodeJSON` fecham o corpo e limitam os bytes lidos, conferindo tipo de conteúdo e JSON válido. Basic Auth usa `Request.SetBasicAuth`; redirects, proxy, TLS e streaming continuam delegados ao transporte e às APIs Go. `testsuite.Browser` ganha helpers JSON/Form/Multipart e asserções de header/redirect, usando o mesmo servidor e cookie jar de teste. Testes locais acrescentados para payloads, autenticação, sessão, limite e resposta inválida. Comparação direta com Cake HTTP Client e TestSuite e variantes de proxy/certificado/streaming ainda pendentes. CI inclui os dois pacotes.
+
+### IP-35 · Container e eventos
+
+`container.Transient` constrói por resolução, além dos escopos Shared/PerRequest. Tags em serviços principais, `Tagged[T]` em ordem de nome, introspecção `Services()` sem instanciar, e substituição preservando tags; aliases não duplicam a lista de tags. `event.DispatchEvent` devolve o evento final com resultado explícito, dados e estado de interrupção; `Listeners` informa prioridade/ID e mantém a semântica de snapshot durante despacho. Testes de escopo, tags, tipo, substituição, ordem, resultado e remoção durante despacho incluídos no CI. Ainda faltam extensões avançadas de factories e confronto com CakePHP.
