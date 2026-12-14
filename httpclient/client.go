@@ -15,6 +15,7 @@ type Options struct {
 	Timeout       time.Duration
 	Transport     http.RoundTripper
 	Headers       http.Header
+	Jar           http.CookieJar
 	CheckRedirect func(*http.Request, []*http.Request) error
 	Retry         Retry
 }
@@ -40,7 +41,7 @@ func New(options Options) *Client {
 	}
 	return &Client{
 		client: http.Client{
-			Timeout: options.Timeout, Transport: options.Transport, CheckRedirect: options.CheckRedirect,
+			Timeout: options.Timeout, Transport: options.Transport, CheckRedirect: options.CheckRedirect, Jar: options.Jar,
 		},
 		headers: headers, retry: options.Retry,
 	}

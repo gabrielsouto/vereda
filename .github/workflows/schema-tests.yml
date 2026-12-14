@@ -13,6 +13,8 @@ on:
       - 'mailer/**'
       - 'view/**'
       - 'web/**'
+      - 'httpclient/**'
+      - 'testsuite/**'
       - 'examples/cms/migrations/**'
       - 'go.mod'
       - 'go.sum'
@@ -35,7 +37,7 @@ jobs:
             go.sum
             examples/cms/go.sum
       - name: Unit tests
-        run: go test ./schema ./orm ./collection ./diagnostics ./logging ./telemetry ./cache ./mailer ./view ./web
+        run: go test ./schema ./orm ./collection ./diagnostics ./logging ./telemetry ./cache ./mailer ./view ./web ./httpclient ./testsuite
       - name: Diagnostics concurrency
         run: go test -race ./diagnostics ./telemetry
       - name: Repeat SMTP authentication regression

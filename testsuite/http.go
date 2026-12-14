@@ -2,6 +2,7 @@ package testsuite
 
 import (
 	"context"
+	"github.com/gabrielsouto/vereda/httpclient"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -109,4 +110,36 @@ func (r Response) DecodeJSON(t testing.TB, target any) {
 	if err := json.Unmarshal(r.Body, target); err != nil {
 		t.Fatalf("JSON inválido %q: %v", r.Body, err)
 	}
+}
+
+ // JSON and Form build requests against the same isolated test server and cookie jar.
+func (b *Browser) JSON(ctx context.Context,method,path string,value any)(Response,error){
+	target,err:=b.target(path)
+	if err!=nil{return Response{},err}
+	req,err:=httpclient.JSONRequest(ctx,method,target.String(),value)
+	if err!=nil{return Response{},err}
+	return b.Do(ctx,method,path,req.Header,req.Body)
+}
+func (b *Browser) Form(ctx context.Context,method,path string,values url.Values)(Response,error){
+	target,err:=b.target(path)
+	if err!=nil{return Response{},err}
+	req,err:=httpclient.FormRequest(ctx,method,target.String(),values)
+	if err!=nil{return Response{},err}
+	return b.Do(ctx,method,path,req.Header,req.Body)
+}
+func (b *Browser) Multipart(ctx context.Context,method,path string,values url.Values,files []httpclient.FilePart,maxBytes int64)(Response,error){
+	target,err:=b.target(path)
+	if err!=nil{return Response{},err}
+	req,err:=httpclient.MultipartRequest(ctx,method,target.String(),values,files,maxBytes)
+	if err!=nil{return Response{},err}
+	return b.Do(ctx,method,path,req.Header,req.Body)
+}
+func (r Response) AssertHeader(t testing.TB,name,want string){
+	t.Helper()
+	if got:=r.Header.Get(name);got!=want{t.Fatalf("header %s = %q, esperava %q",name,got,want)}
+}
+func (r Response) AssertRedirect(t testing.TB,status int,location string){
+	t.Helper()
+	r.AssertStatus(t,status)
+	r.AssertHeader(t,"Location",location)
 }
