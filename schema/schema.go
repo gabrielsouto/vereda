@@ -298,7 +298,11 @@ func columnType(d migrate.Dialect, c Column) string {
 // columnSQL monta a definição da coluna. inlineKey indica a chave primária
 // inteira do SQLite, que precisa ficar na própria coluna para gerar o rowid.
 func columnSQL(d migrate.Dialect, c Column, inlineKey bool) string {
-	sql := quote(d, c.Name) + " " + columnType(d, c)
+	return columnDefinition(d,c,inlineKey,columnType(d,c))
+}
+
+func columnDefinition(d migrate.Dialect,c Column,inlineKey bool,typ string) string {
+	sql := quote(d, c.Name) + " " + typ
 	switch {
 	case inlineKey:
 		return sql + " PRIMARY KEY"

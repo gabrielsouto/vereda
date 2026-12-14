@@ -141,6 +141,13 @@ func TestDatabaseMatrix(t *testing.T) {
 	if err := conn.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+child.Name).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("ON DELETE: %d (%v)", count, err)
 	}
+	// Verify actual quoting and pagination on both database adapters.
+	// Reserved identifiers are intentionally used in a CTE and projection.
+	inner := orm.Select[int](nil,child.Name,nil,orm.Col("score"))
+	quoted := orm.Select[int](conn.Queries,"Order",func(n *int)[]any{return []any{n}},orm.Col("Order.Select").As("From")).
+		WithCTE("Order",inner,"Select").OrderBy(orm.Col("Order.Select"),false).QuoteIdentifiers(conn.Dialect)
+	gotPage,err:=quoted.Paginate(ctx,conn.Dialect,orm.PageRequest{Page:2,Limit:1})
+	if err!=nil||gotPage.Paging.TotalCount!=2||!reflect.DeepEqual(gotPage.Items,[]int{20}){t.Fatal(gotPage,err)}
 	if err := runner.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}

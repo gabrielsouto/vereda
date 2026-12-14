@@ -57,7 +57,13 @@ func createTable(t Table) operation {
 				if err := validateColumnDialect(d, c); err != nil {
 					return nil, err
 				}
-				parts = append(parts, columnSQL(d, c, inline && c.Name == t.PrimaryKey[0]))
+				typ := columnType(d,c)
+				// SQLite also aliases a table-level INTEGER PRIMARY KEY to
+				// rowid. INT has the same affinity but requires an explicit ID.
+				if d == migrate.SQLite && !c.Identity && c.Type == Integer && slices.Equal(t.PrimaryKey,[]string{c.Name}) {
+					typ = "INT"
+				}
+				parts = append(parts, columnDefinition(d,c,inline && c.Name == t.PrimaryKey[0],typ))
 			}
 			if len(t.PrimaryKey) > 0 && !inline {
 				parts = append(parts, "CONSTRAINT "+quote(d, "pk_"+t.Name)+" PRIMARY KEY ("+quoteAll(d, t.PrimaryKey)+")")

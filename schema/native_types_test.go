@@ -45,3 +45,9 @@ func TestSQLiteRejectsBigIntegerIdentity(t *testing.T) {
 		if _,err:=schema.Migration(1,"identity",d,schema.CreateTable(table));err!=nil {t.Fatal(d,err)}
 	}
 }
+
+func TestSQLiteExplicitIntegerKeyDDL(t *testing.T) {
+	table:=schema.Table{Name:"items",Columns:[]schema.Column{{Name:"id",Type:schema.Integer}},PrimaryKey:[]string{"id"}}
+	m,err:=schema.Migration(1,"manual",migrate.SQLite,schema.CreateTable(table))
+	if err!=nil||!strings.Contains(m.Up[0],`"id" INT NOT NULL`){t.Fatal(m,err)}
+}
