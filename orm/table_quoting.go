@@ -20,7 +20,7 @@ type identifierStyle struct {
 }
 
 func (s identifierStyle) compiler() selectSQL {
-	b:=selectSQL{}
+	b:=selectSQL{setAll:s.dialect.setAll}
 	if s.enabled {
 		b.quote=s.dialect.quoteIdentifier
 		if b.quote==nil {b.fail("dialeto inválido para quoting de identificadores")}

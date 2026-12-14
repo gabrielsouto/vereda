@@ -62,6 +62,7 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 	t.Cleanup(func() { cleanup() })
 	conn := connections["default"]
 	testPostgresTemporalPrecision(t,conn.DB)
+	variants:=testPostgresTypeVariants(t,conn.DB)
 	m, err := schema.Migration(1, "books", migrate.PostgreSQL,
 		schema.CreateTable(schema.Table{Name: "authors", PrimaryKey: []string{"id"}, Columns: []schema.Column{
 			schema.ID(), {Name: "name", Type: schema.String, Length: 80},
@@ -322,6 +323,7 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 		sets[name]=rows
 	}
 	type comparison struct {
+		Variants map[string]any `json:"variants"`
 		Sets map[string][]string `json:"sets"`
 		QuotedAssoc map[string][][]any `json:"quotedAssoc"`
 		QuotedTable struct{Rows [][]any `json:"rows"`; Remaining int `json:"remaining"`} `json:"quotedTable"`
@@ -346,7 +348,7 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 			Columns []string `json:"columns"`
 		} `json:"evolved"`
 	}
-	got := comparison{Book: found, Count: page.Paging.TotalCount, Advanced: advancedRows, Tuples: tupleRows, Quoted:quoted, QuotedTable:quotedTable, QuotedAssoc:quotedAssoc,Sets:sets}
+	got := comparison{Book: found, Count: page.Paging.TotalCount, Advanced: advancedRows, Tuples: tupleRows, Quoted:quoted, QuotedTable:quotedTable, QuotedAssoc:quotedAssoc,Sets:sets, Variants:variants}
 	got.Typed.UUID = string(savedUUID)
 	got.Typed.Number = string(doc["n"])
 	got.Typed.Null = string(doc["empty"])
@@ -484,4 +486,43 @@ func testPostgresTemporalPrecision(t *testing.T,db *sql.DB) {
 		if err!=nil||!reflect.DeepEqual(got.Columns,phase.want){t.Fatal(got,err)}
 	}
 	if _,err:=db.ExecContext(ctx,"DROP TABLE precision_fixture");err!=nil{t.Fatal(err)}
+}
+
+func testPostgresTypeVariants(t *testing.T,db *sql.DB) map[string]any {
+	t.Helper()
+	ctx:=t.Context()
+	table:=schema.Table{Name:"type_variants",PrimaryKey:[]string{"id"},Columns:[]schema.Column{
+		schema.ID(),
+		{Name:"big",Type:schema.BigInteger},
+		{Name:"day",Type:schema.Date},
+		{Name:"civil",Type:schema.DateTime,TimePrecision:3},
+		{Name:"doc",Type:schema.JSON,Null:true},
+		{Name:"docb",Type:schema.JSONB,Null:true},
+		{Name:"ref",Type:schema.UUID,Null:true},
+		{Name:"data",Type:schema.Blob,Null:true},
+	}}
+	m,err:=schema.Migration(1,"type variants",migrate.PostgreSQL,schema.CreateTable(table))
+	if err!=nil{t.Fatal(err)}
+	for _,s:=range m.Up{if _,err:=db.ExecContext(ctx,s);err!=nil{t.Fatal(err)}}
+	got,err:=schema.Inspect(ctx,db,migrate.PostgreSQL,table.Name)
+	if err!=nil||!reflect.DeepEqual(got.Columns,table.Columns){t.Fatal(got,err)}
+	const big int64=9223372036854775806
+	day:=orm.Date("2024-02-29")
+	civil:=time.Date(2024,2,29,13,14,15,123000000,time.UTC)
+	doc:=orm.JSONValue(`{"n":9007199254740993}`)
+	if _,err:=db.ExecContext(ctx,"INSERT INTO type_variants(big,day,civil,doc,docb,ref,data) VALUES ($1,$2,$3,$4,$5,NULL,NULL)",big,day,civil,doc,orm.JSONValue("null"));err!=nil{t.Fatal(err)}
+	if _,err:=db.ExecContext(ctx,"INSERT INTO type_variants(big,day,civil,doc,docb,ref,data) VALUES ($1,$2,$3,NULL,NULL,NULL,NULL)",big,day,civil);err!=nil{t.Fatal(err)}
+	var savedBig int64
+	var savedDay orm.Date
+	var savedCivil time.Time
+	var savedDoc,savedDocb orm.JSONValue
+	var ref *orm.UUID
+	var data []byte
+	if err:=db.QueryRowContext(ctx,"SELECT big,day,civil,doc,docb,ref,data FROM type_variants WHERE id=1").Scan(&savedBig,&savedDay,&savedCivil,&savedDoc,&savedDocb,&ref,&data);err!=nil{t.Fatal(err)}
+	if savedBig!=big||savedDay!=day||!savedCivil.Equal(civil)||ref!=nil||data!=nil||string(savedDocb)!="null"{t.Fatal(savedBig,savedDay,savedCivil,savedDocb,ref,data)}
+	var parsed map[string]json.RawMessage
+	if err:=json.Unmarshal(savedDoc,&parsed);err!=nil||string(parsed["n"])!="9007199254740993"{t.Fatal(savedDoc,err)}
+	if err:=db.QueryRowContext(ctx,"SELECT doc,docb FROM type_variants WHERE id=2").Scan(&savedDoc,&savedDocb);err!=nil||savedDoc!=nil||savedDocb!=nil{t.Fatal(savedDoc,savedDocb,err)}
+	if _,err:=db.ExecContext(ctx,"DROP TABLE type_variants");err!=nil{t.Fatal(err)}
+	return map[string]any{"big":fmt.Sprint(savedBig),"day":string(savedDay),"civil":savedCivil.Format("2006-01-02T15:04:05.000"),"json":string(parsed["n"]),"jsonNull":"null","sqlNull":true}
 }
