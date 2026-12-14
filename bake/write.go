@@ -41,7 +41,9 @@ func (e Existing) valid() bool { return slices.Contains([]Existing{Skip, Update,
 type ProjectConfig struct {
 	Module    string   `json:"module"`    // padrão: o module do go.mod
 	Commands  string   `json:"commands"`  // pasta dos comandos de console
-	Templates string   `json:"templates"` // pasta com templates que substituem os embutidos
+	Templates string   `json:"templates"`
+	Themes map[string]string `json:"themes,omitempty"`
+	Theme string `json:"theme,omitempty"` // pasta com templates que substituem os embutidos
 	Existing  Existing `json:"existing"`  // política padrão para arquivos existentes
 }
 
@@ -70,6 +72,10 @@ func LoadConfig(root string) (ProjectConfig, error) {
 		if !c.Existing.valid() {
 			return fmt.Errorf("existing deve ser skip, update ou force, não %q", c.Existing)
 		}
+		for name,dir:=range c.Themes {
+			if !extensionName.MatchString(name)||!filepath.IsLocal(filepath.FromSlash(dir)){return fmt.Errorf("tema Bake inválido: %q",name)}
+		}
+		if c.Theme!=""&&c.Themes[c.Theme]==""{return fmt.Errorf("tema Bake desconhecido %q",c.Theme)}
 		for _, dir := range []string{c.Commands, c.Templates} {
 			if !filepath.IsLocal(filepath.FromSlash(dir)) {
 				return fmt.Errorf("pasta fora do projeto: %q", dir)
@@ -84,10 +90,10 @@ func LoadConfig(root string) (ProjectConfig, error) {
 // sobre os embutidos.
 func (c ProjectConfig) TemplatesFor(root string) Templates {
 	dir := filepath.Join(root, filepath.FromSlash(c.Templates))
-	if info, err := os.Stat(dir); err == nil && info.IsDir() {
-		return Templates{Local: os.DirFS(dir)}
-	}
-	return Templates{}
+	t:=Templates{}
+	if info, err := os.Stat(dir); err == nil && info.IsDir() {t.Local=os.DirFS(dir)}
+	if theme:=c.Themes[c.Theme];c.Theme!=""&&theme!="" {t.Theme=os.DirFS(filepath.Join(root,filepath.FromSlash(theme)))}
+	return t
 }
 
 // ModulePath lê o caminho do módulo de um go.mod.

@@ -45,7 +45,7 @@ func quotedStrings(values []string) []string {
 
 func (cli CLI) migrationCommands() []console.Command {
 	name:=[]console.Argument{{Name:"name",Required:true,Help:"Nome em snake_case"}}
-	base:=[]console.Option{dirOption,forceOption,updateOption}
+	base:=[]console.Option{dirOption,forceOption,updateOption,themeOption}
 	version:=console.Option{Name:"version",Help:"Versão inteira positiva (padrão: timestamp UTC)"}
 	withVersion:=append(slices.Clone(base),version)
 	commands:=[]console.Command{

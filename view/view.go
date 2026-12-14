@@ -267,3 +267,23 @@ func (v *View) RenderTheme(w io.Writer, r *http.Request, theme, name string, dat
 	}})
 	return t.ExecuteTemplate(w, path.Base(layout), data)
 }
+
+// RenderElement executes an element from the compiled page and selected theme,
+// with the same request helpers and Cells, but without wrapping it in a layout.
+func (v *View) RenderElement(w io.Writer,r *http.Request,theme,pageName,element string,data any)(err error){
+	var ctx context.Context
+	if r!=nil{ctx=r.Context()}
+	finish:=telemetry.Begin(ctx,telemetry.ViewRender)
+	defer func(){finish(telemetry.Result(err))}()
+	if !fs.ValidPath(element)||element=="."{return fmt.Errorf("view: elemento inválido")}
+	pages:=v.pages
+	if theme!=""{var ok bool;pages,ok=v.themes[theme];if !ok{return fmt.Errorf("view: tema %q não encontrado",theme)}}
+	page,ok:=pages[pageName]
+	if !ok{return fmt.Errorf("view: página %q não encontrada",pageName)}
+	name:="element/"+element
+	if page.Lookup(name)==nil{return fmt.Errorf("view: elemento %q não encontrado",element)}
+	t,err:=page.Clone();if err!=nil{return err}
+	t.Funcs(helpers(r))
+	t.Funcs(template.FuncMap{"flash":func()(template.HTML,error){return renderFlashElements(t,nil)},"cell":func(name string)(any,error){load,ok:=v.cells[name];if !ok{return nil,fmt.Errorf("view: Cell %q não encontrada",name)};return load(r)}})
+	return t.ExecuteTemplate(w,name,data)
+}

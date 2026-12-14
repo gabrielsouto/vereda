@@ -38,6 +38,7 @@ type CLI struct {
 var (
 	dirOption    = console.Option{Name: "dir", Help: "Raiz do projeto (onde está o go.mod)", Default: "."}
 	forceOption  = console.Option{Name: "force", Help: "Sobrescreve arquivos existentes", Boolean: true}
+	themeOption = console.Option{Name:"theme",Help:"Seleciona tema configurado em vereda-bake.json"}
 	updateOption = console.Option{Name: "update", Help: "Regrava só os arquivos que não foram editados", Boolean: true}
 )
 
@@ -59,7 +60,7 @@ func Register(program *console.Program, cli CLI) error {
 		{
 			Name: "bake command", Summary: "Gera um comando de console e seu teste.",
 			Arguments: []console.Argument{{Name: "name", Help: `Nome do comando; use aspas para subcomandos, como "report daily"`, Required: true}},
-			Options:   []console.Option{dirOption, forceOption, updateOption},
+			Options:   []console.Option{dirOption, forceOption, updateOption, themeOption},
 			Run: func(ctx context.Context, invocation *console.Invocation) error {
 				root := invocation.Option("dir")
 				cfg, err := projectConfig(invocation, root)
@@ -125,6 +126,11 @@ func projectConfig(invocation *console.Invocation, root string) (ProjectConfig, 
 	if err != nil {
 		return cfg, fmt.Errorf("bake: %s: %w", ConfigFile, err)
 	}
+	if theme:=invocation.Option("theme");theme!=""{if cfg.Themes[theme]==""{return cfg,fmt.Errorf("bake: tema desconhecido %q",theme)};cfg.Theme=theme}
+	if cfg.Theme!=""{
+		info,err:=os.Stat(filepath.Join(root,filepath.FromSlash(cfg.Themes[cfg.Theme])))
+		if err!=nil||!info.IsDir(){return cfg,fmt.Errorf("bake: diretório de tema indisponível %q",cfg.Theme)}
+	}
 	switch force, update := invocation.Bool("force"), invocation.Bool("update"); {
 	case force && update:
 		return cfg, errors.New("bake: use --force ou --update, não os dois")
@@ -177,7 +183,7 @@ func (cli CLI) tableCommands() []console.Command {
 	}
 	commands := make([]console.Command, 0, len(kinds))
 	for _, kind := range kinds {
-		options := append([]console.Option{dirOption, forceOption, updateOption}, kind.options...)
+		options := append([]console.Option{dirOption, forceOption, updateOption, themeOption}, kind.options...)
 		options = append(options, cli.AllOptions...)
 		commands = append(commands, console.Command{
 			Name: "bake " + kind.name, Summary: kind.summary,

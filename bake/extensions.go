@@ -88,7 +88,7 @@ func (t Templates) Extension(kind, name, commands, values string) ([]File,error)
 func extensionCommands() []console.Command {
 	var commands []console.Command
 	for _,kind:=range extensionKinds {
-		options:=[]console.Option{dirOption,forceOption,updateOption}
+		options:=[]console.Option{dirOption,forceOption,updateOption,themeOption}
 		if kind.name=="enum" {
 			options=append(options,console.Option{Name:"values",Help:"Valores separados por vírgulas, em snake_case",Default:"draft,published"})
 		}

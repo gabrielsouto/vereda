@@ -23,15 +23,14 @@ var embedded embed.FS
 // para não colidir com os {{ }} dos templates HTML gerados.
 type Templates struct {
 	Local fs.FS
+	// Theme has priority over local and embedded templates.
+	Theme fs.FS
 }
 
 func (t Templates) source(name string) (fs.FS, string, error) {
-	if t.Local != nil {
-		if _, err := fs.Stat(t.Local, name); err == nil {
-			return t.Local, name, nil
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return nil, "", fmt.Errorf("bake: template local %s: %w", name, err)
-		}
+	for _,source:=range []fs.FS{t.Theme,t.Local}{
+		if source==nil{continue}
+		if _,err:=fs.Stat(source,name);err==nil{return source,name,nil}else if !errors.Is(err,fs.ErrNotExist){return nil,"",fmt.Errorf("bake: template %s: %w",name,err)}
 	}
 	return embedded, "templates/" + name, nil
 }
