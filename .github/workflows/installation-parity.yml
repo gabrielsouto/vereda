@@ -8,6 +8,15 @@ on:
       - 'docs/evidencias-instalacao.json'
       - 'docs/paridade-instalacao-cakephp.md'
       - 'testdata/compatibility/**'
+      - 'testdata/acceptance/**'
+      - 'app/**'
+      - 'command/**'
+      - 'calendar/**'
+      - 'collection/**'
+      - 'container/**'
+      - 'event/**'
+      - 'nested/**'
+      - 'validation/**'
       - 'reference/cake-standard/**'
       - 'bake/**'
       - 'go.mod'
@@ -53,6 +62,12 @@ jobs:
           done
       - name: Inventory reference and publish report
         run: python3 scripts/inventariar-cake-standard.py "$RUNNER_TEMP/cake-dev" "$RUNNER_TEMP/cake-inventory.json" --producao "$RUNNER_TEMP/cake-prod"
+      - name: Compare focused acceptance fixtures against locked PHP
+        run: |
+          (cd "$RUNNER_TEMP/cake-dev" && php "$GITHUB_WORKSPACE/reference/cake-standard/acceptance-fixture.php" "$RUNNER_TEMP/assets-fixture") > "$RUNNER_TEMP/acceptance.json"
+          VEREDA_ACCEPTANCE_FIXTURE="$RUNNER_TEMP/acceptance.json" go test -v -count=1 ./testdata/acceptance
+          (cd "$RUNNER_TEMP/cake-dev" && php "$GITHUB_WORKSPACE/reference/cake-standard/collection-fixture.php") > "$RUNNER_TEMP/collection.json"
+          VEREDA_CAKE_COLLECTION_FIXTURE="$RUNNER_TEMP/collection.json" go test -v -count=1 ./collection -run '^TestCakeCollectionParity$'
       - name: Start isolated schema laboratories
         run: |
           docker run -d --name vereda-mysql-1 -e MYSQL_ROOT_PASSWORD=fixture-root mysql:8.4
@@ -81,4 +96,6 @@ jobs:
           path: |
             ${{ runner.temp }}/evidence.json
             ${{ runner.temp }}/cake-inventory.json
+            ${{ runner.temp }}/acceptance.json
+            ${{ runner.temp }}/collection.json
           if-no-files-found: warn

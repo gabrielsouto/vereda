@@ -52,7 +52,9 @@ func PublishAssetsWithOptions(ctx context.Context,webroot string,plugin Plugin,o
 			}
 			link:=source
 			if options.Relative {
-				link,err=filepath.Rel(root.Name(),source)
+				parent,absErr:=filepath.Abs(root.Name())
+				if absErr!=nil{return "",absErr}
+				link,err=filepath.Rel(parent,source)
 				if err!=nil{return "",err}
 			}
 			stage,err:=os.MkdirTemp(root.Name(),".vereda-link-")
@@ -173,6 +175,8 @@ func managedAssets(root *os.Root, target string, plugin Plugin) (bool, error) {
 		}
 		destination, err := root.Readlink(target)
 		if !filepath.IsAbs(destination){destination=filepath.Join(root.Name(),destination)}
+		destination,absErr:=filepath.Abs(destination)
+		if absErr!=nil{return false,absErr}
 		if err == nil && filepath.Clean(destination) == source {
 			return true, nil
 		}

@@ -470,3 +470,7 @@ A primeira execução [49195071878](https://github.com/gabrielsouto/vereda/actio
 ### IP-06 · Opções de publicação
 
 A CLI passa a aceitar ausência de nome (todos os plugins registrados com assets), `--overwrite` para substituir somente publicação gerenciada e `--relative` para links relativos. A publicação prepara a nova árvore antes de trocar a anterior; em erro de rename tenta restaurá-la. Repetição sem overwrite preserva publicação e retorna `unchanged`. Remoção seletiva preserva outros plugins e a origem. Diferentemente do CakePHP, o destino permanece `webroot/plugins/<nome>` e diretórios não gerenciados são protegidos, inclusive com overwrite. Testes de CLI, cópia, fallback, link relativo e substituição adicionados; comparação direta ainda pendente.
+
+### IP-06, IP-24, IP-32, IP-33, IP-34 e IP-35 · Comparadores de aceite
+
+`reference/cake-standard/acceptance-fixture.php` usa o CakePHP fixado para publicar JSON de casos de validação, Chronos, Hash, eventos, serviços e comandos reais de assets (cópia de todos, repetição, overwrite, symlink relativo e remoção seletiva). `go test ./testdata/acceptance` compara os mesmos casos com a API Go. A fixture de coleção anterior também passa a rodar no workflow de instalação. A comparação ignora diferenças deliberadas de localização dos assets, mas exige os mesmos conteúdos e efeitos. Execução pendente; as outras superfícies de validação, i18n, coleções, utilitários e serviços ainda não estão integralmente aceitas.
