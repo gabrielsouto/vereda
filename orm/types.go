@@ -2,6 +2,7 @@ package orm
 
 import (
 	"database/sql/driver"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -104,4 +105,87 @@ func (d Date) Value() (driver.Value, error) {
 		return nil, err
 	}
 	return string(date), nil
+}
+
+// UUID guarda a representação textual canônica de um identificador UUID.
+// Use *UUID para colunas SQL anuláveis. O driver recebe texto, evitando
+// ambiguidades de endianness de representações binárias específicas do banco.
+type UUID string
+
+var uuidText = regexp.MustCompile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+func ParseUUID(text string) (UUID, error) {
+	if !uuidText.MatchString(text) {
+		return "", fmt.Errorf("orm: UUID inválido")
+	}
+	return UUID(strings.ToLower(text)), nil
+}
+
+func (u *UUID) Scan(src any) error {
+	var text string
+	switch v := src.(type) {
+	case string:
+		text = v
+	case []byte:
+		text = string(v)
+	default:
+		return fmt.Errorf("orm: tipo %T não representa UUID textual", src)
+	}
+	value, err := ParseUUID(text)
+	if err != nil {
+		return err
+	}
+	*u = value
+	return nil
+}
+
+func (u UUID) Value() (driver.Value, error) {
+	value, err := ParseUUID(string(u))
+	if err != nil {
+		return nil, err
+	}
+	return string(value), nil
+}
+
+// JSONValue preserva o documento JSON, sem converter números para float64.
+// Uma slice nil representa NULL SQL; os bytes "null" representam JSON null.
+type JSONValue json.RawMessage
+
+func (j *JSONValue) Scan(src any) error {
+	var data []byte
+	switch v := src.(type) {
+	case nil:
+		*j = nil
+		return nil
+	case string:
+		data = []byte(v)
+	case []byte:
+		data = v
+	default:
+		return fmt.Errorf("orm: tipo %T não representa JSON", src)
+	}
+	if !json.Valid(data) {
+		return fmt.Errorf("orm: JSON inválido")
+	}
+	// Não retenha o buffer temporário do driver.
+	*j = append(JSONValue(nil), data...)
+	return nil
+}
+
+func (j JSONValue) Value() (driver.Value, error) {
+	if j == nil {
+		return nil, nil
+	}
+	if !json.Valid(j) {
+		return nil, fmt.Errorf("orm: JSON inválido")
+	}
+	return string(j), nil
+}
+
+func (j JSONValue) MarshalJSON() ([]byte, error) {
+	return json.RawMessage(j).MarshalJSON()
+}
+
+func (j *JSONValue) UnmarshalJSON(data []byte) error {
+	return j.Scan(data)
 }

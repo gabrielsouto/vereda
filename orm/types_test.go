@@ -1,6 +1,7 @@
 package orm
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -44,5 +45,59 @@ func TestDateCivil(t *testing.T) {
 	}
 	if _, err := Date("2025-1-01").Value(); err == nil {
 		t.Fatal("formato fora do contrato foi aceito")
+	}
+}
+
+func TestUUIDText(t *testing.T) {
+	const input = "A0B1C2D3-4567-489A-8BCD-0123456789AB"
+	const want = "a0b1c2d3-4567-489a-8bcd-0123456789ab"
+	var u UUID
+	if err := u.Scan([]byte(input)); err != nil || string(u) != want {
+		t.Fatalf("UUID: %q (%v)", u, err)
+	}
+	if got, err := u.Value(); err != nil || got != want {
+		t.Fatalf("Value: %v (%v)", got, err)
+	}
+	for _, invalid := range []any{nil, "a0b1", 42, make([]byte, 16)} {
+		if err := u.Scan(invalid); err == nil || string(u) != want {
+			t.Fatalf("Scan inválido alterou UUID: %v -> %q (%v)", invalid, u, err)
+		}
+	}
+	if _, err := UUID("bad").Value(); err == nil {
+		t.Fatal("UUID inválido aceito")
+	}
+}
+
+func TestJSONValue(t *testing.T) {
+	input := []byte("{\"n\":9007199254740993}")
+	var j JSONValue
+	if err := j.Scan(input); err != nil {
+		t.Fatal(err)
+	}
+	input[0] = '['
+	if got, err := j.Value(); err != nil || got != "{\"n\":9007199254740993}" {
+		t.Fatalf("Value: %v (%v)", got, err)
+	}
+	encoded, err := json.Marshal(j)
+	if err != nil || string(encoded) != "{\"n\":9007199254740993}" {
+		t.Fatalf("Marshal: %s (%v)", encoded, err)
+	}
+	if err := j.Scan("invalid"); err == nil || string(j) != string(encoded) {
+		t.Fatal("Scan inválido não preservou valor")
+	}
+	if err := json.Unmarshal([]byte("null"), &j); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := j.Value(); err != nil || got != "null" {
+		t.Fatalf("JSON null: %v (%v)", got, err)
+	}
+	if err := j.Scan(nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := j.Value(); err != nil || got != nil {
+		t.Fatalf("SQL NULL: %v (%v)", got, err)
+	}
+	if _, err := JSONValue("invalid").Value(); err == nil {
+		t.Fatal("JSON inválido aceito")
 	}
 }

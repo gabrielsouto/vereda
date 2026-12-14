@@ -20,3 +20,29 @@ func TestRebind(t *testing.T) {
 		t.Fatal("sem parâmetros, nada muda")
 	}
 }
+
+func TestRebindMySQLQuoting(t *testing.T) {
+	query := "SELECT '@literal?', \"@quoted\", " + "\x60@column\x60, @@version, @id, @id" +
+		" /* @ignored ? */ -- @comment\n# @line\nWHERE value = @value"
+	want := "SELECT '@literal?', \"@quoted\", " + "\x60@column\x60, @@version, ?, ?" +
+		" /* @ignored ? */ -- @comment\n# @line\nWHERE value = ?"
+	got, args, err := rebind(query, []any{sql.Named("value", "x"), sql.Named("id", 7)})
+	if err != nil || got != want || !reflect.DeepEqual(args, []any{7, 7, "x"}) {
+		t.Fatalf("rebind: %q %v %v", got, args, err)
+	}
+	for _, query := range []string{
+		"SELECT 'it''s @literal', @id",
+		"SELECT 'it\\'s @literal', @id",
+		"SELECT 1--2 + @id",
+	} {
+		got, args, err := rebind(query, []any{sql.Named("id", 7)})
+		if err != nil || got != query[:len(query)-3]+"?" || !reflect.DeepEqual(args, []any{7}) {
+			t.Fatalf("rebind: %q %v %v", got, args, err)
+		}
+	}
+	for _, query := range []string{"SELECT @id, ?", "SELECT 'unterminated @id", "SELECT @id /*"} {
+		if _, _, err := rebind(query, []any{sql.Named("id", 7)}); err == nil {
+			t.Fatalf("consulta inválida aceita: %s", query)
+		}
+	}
+}

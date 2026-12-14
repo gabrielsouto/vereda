@@ -4,6 +4,7 @@ on:
     paths:
       - 'schema/**'
       - 'migrate/**'
+      - 'orm/**'
       - 'examples/cms/migrations/**'
       - 'go.mod'
       - 'go.sum'
@@ -26,6 +27,6 @@ jobs:
             go.sum
             examples/cms/go.sum
       - name: Unit tests
-        run: go test ./schema
+        run: go test ./schema ./orm
       - name: SQLite integration tests
         run: go -C examples/cms test ./migrations

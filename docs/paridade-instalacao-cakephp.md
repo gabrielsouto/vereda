@@ -185,6 +185,14 @@ Testes acrescentados: `go test ./schema` (DDL, regras inválidas, diff e reversi
 
 Testes acrescentados: `go test ./schema -run TestRebuildSQLite` e `go -C examples/cms test ./migrations -run TestRebuildSQLite`, cobrindo DDL, preservação de registros e índices, Up/Down, falha com rollback e recusa de referência de entrada com CASCADE. Os testes da primeira versão passaram no [GitHub Actions, execução 49189565806](https://github.com/gabrielsouto/vereda/actions/runs/49189565806), commit `0cafa5d`. A proteção foi ampliada para detectar colunas extras/ausentes, defaults, colunas ocultas/geradas, tabelas STRICT/WITHOUT ROWID, índices parciais, triggers temporários e violações de FK mesmo com foreign_keys desligado. Os novos testes dessas guardas passaram no [GitHub Actions, execução 49189707086](https://github.com/gabrielsouto/vereda/actions/runs/49189707086), commit `b2eae36`. O confronto com Migrations 5.2.6 também está pendente. IP-25 permanece em andamento.
 
+### IP-18 e IP-19 · Tipos e parâmetros do ORM
+
+`orm.UUID` valida e normaliza UUIDs textuais, implementando Scanner/Valuer (para SQL NULL, use ponteiro). `orm.JSONValue` preserva documentos JSON e números grandes sem passar por float64, distingue SQL NULL de JSON null e copia os buffers do driver. A representação binária específica de UUID de cada driver ainda precisa de comparações de integração; a API atual usa texto.
+
+O adaptador MySQL `orm.Positional` agora distingue binds nomeados de texto entre aspas, identificadores com crases, comentários e variáveis de sistema `@@`. Repetições preservam a ordem dos valores. Recusa mistura de binds nomeados e `?` e consultas com aspas/comentários não terminados. O lexer adota o modo SQL padrão do MySQL; modos ANSI_QUOTES/NO_BACKSLASH_ESCAPES e parâmetros em comentários executáveis ainda precisam de análise separada. Consultas com binds posicionais nativos passam sem reescrita.
+
+Testes: `go test ./orm`, integrado ao workflow Schema tests. Os resultados e a comparação com CakePHP 5.4.5 estão pendentes; IP-18 e IP-19 continuam em conferência.
+
 ### IP-17 e IP-25 · PostgreSQL e evolução de esquema
 
 Em PostgreSQL 17.12, `--postgres-padrao` comparou com CakePHP 5.4.5 identidade, colunas, leitura de entidade e rollback de uma gravação. O teste Go também exercitou binds nas queries e transações, introspecção de índice e chave estrangeira, geração pelo Bake, paginação, action HTTP, DDL inicial e sessão SQL. Cada implementação usou seu próprio schema fictício na mesma instância. O teste verificou que a falha de uma migration reverteu seu DDL e não gravou a versão no histórico.

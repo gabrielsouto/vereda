@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"regexp"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -15,8 +15,6 @@ var MySQL = Dialect{limit: SQLite.limit}
 
 // PostgreSQL usa LIMIT/OFFSET e RETURNING para devolver a identidade.
 var PostgreSQL = Dialect{limit: SQLite.limit, returningIdentity: true}
-
-var namedParam = regexp.MustCompile(`@([A-Za-z_][A-Za-z0-9_]*)`)
 
 // Positional adapta uma conexão cujo driver só aceita "?" (o go-sql-driver/mysql).
 // O ORM escreve @title e passa sql.Named("title", ...); aqui cada @nome vira ?
@@ -100,17 +98,78 @@ func rebind(query string, args []any) (string, []any, error) {
 		return "", nil, fmt.Errorf("orm: parâmetros nomeados e posicionais misturados")
 	}
 	var ordered []any
-	var missing string
-	out := namedParam.ReplaceAllStringFunc(query, func(m string) string {
-		v, ok := named[m[1:]]
-		if !ok {
-			missing = m
+	var out strings.Builder
+	out.Grow(len(query))
+	for i := 0; i < len(query); {
+		start := i
+		switch {
+		case query[i] == '\'' || query[i] == '"' || query[i] == 0x60:
+			// Aspas duplicadas e escapes do modo SQL padrão do MySQL.
+			end, err := mysqlQuotedEnd(query, i)
+			if err != nil {
+				return "", nil, err
+			}
+			i = end
+		case query[i] == '#' || (strings.HasPrefix(query[i:], "--") &&
+			i+2 < len(query) && mysqlSpace(query[i+2])):
+			if end := strings.IndexByte(query[i:], '\n'); end >= 0 {
+				i += end + 1
+			} else {
+				i = len(query)
+			}
+		case strings.HasPrefix(query[i:], "/*"):
+			end := strings.Index(query[i+2:], "*/")
+			if end < 0 {
+				return "", nil, fmt.Errorf("orm: comentário SQL não terminado")
+			}
+			i += end + 4
+		case strings.HasPrefix(query[i:], "@@"):
+			// Variáveis de sistema do MySQL não são binds do ORM.
+			i += 2
+		case query[i] == '@' && i+1 < len(query) && paramStart(query[i+1]):
+			i += 2
+			for i < len(query) && (paramStart(query[i]) || query[i] >= '0' && query[i] <= '9') {
+				i++
+			}
+			name := query[start+1 : i]
+			v, ok := named[name]
+			if !ok {
+				return "", nil, fmt.Errorf("orm: parâmetro @%s sem valor", name)
+			}
+			ordered = append(ordered, v)
+			out.WriteByte('?')
+			continue
+		case query[i] == '?':
+			return "", nil, fmt.Errorf("orm: parâmetros nomeados e posicionais misturados")
+		default:
+			i++
 		}
-		ordered = append(ordered, v)
-		return "?"
-	})
-	if missing != "" {
-		return "", nil, fmt.Errorf("orm: parâmetro %s sem valor", missing)
+		out.WriteString(query[start:i])
 	}
-	return out, ordered, nil
+	return out.String(), ordered, nil
+}
+
+func paramStart(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+func mysqlSpace(c byte) bool { return c <= ' ' || c == 0x7f }
+
+func mysqlQuotedEnd(query string, start int) (int, error) {
+	quote := query[start]
+	for i := start + 1; i < len(query); i++ {
+		if query[i] == '\\' && quote != 0x60 {
+			i++
+			continue
+		}
+		if query[i] != quote {
+			continue
+		}
+		if i+1 < len(query) && query[i+1] == quote {
+			i++
+			continue
+		}
+		return i + 1, nil
+	}
+	return 0, fmt.Errorf("orm: aspas SQL não terminadas")
 }
