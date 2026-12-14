@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"mime"
+	"strings"
 	"net/http"
 	"runtime/debug"
 
@@ -30,11 +32,19 @@ func (e HTTPError) Error() string {
 
 func (e HTTPError) Unwrap() error { return e.Cause }
 
-type errorPage struct {
+// ErrorDetails is safe to expose to an application-defined renderer.
+// The private cause and stack are logged separately.
+type ErrorDetails struct {
 	Status    int
 	Message   string
 	RequestID string
 }
+
+type errorPage = ErrorDetails
+
+// ErrorRenderer prepares a replacement response without committing headers.
+// The status cannot be changed; a failed renderer falls back to the default.
+type ErrorRenderer func(*http.Request, Format, ErrorDetails) ([]byte, string, error)
 
 func describeError(err error) errorPage {
 	var domain HTTPError
@@ -73,6 +83,7 @@ func describeError(err error) errorPage {
 type ErrorHandler struct {
 	Views  *view.View
 	Logger *slog.Logger
+	Renderer ErrorRenderer
 }
 
 func (h ErrorHandler) Middleware(next http.Handler) http.Handler {
@@ -87,7 +98,7 @@ func (h ErrorHandler) Middleware(next http.Handler) http.Handler {
 			id = rand.Text()
 			r = r.WithContext(logging.WithRequestID(r.Context(), id))
 		}
-		state := &errorResponseWriter{ResponseWriter: w, request: r, id: id, logger: h.Logger}
+		state := &errorResponseWriter{ResponseWriter: w, request: r, id: id, logger: h.Logger, renderer:h.Renderer}
 		state.Header().Set("X-Request-ID", state.id)
 		defer func() {
 			if recovered := recover(); recovered != nil {
@@ -115,6 +126,7 @@ type errorResponseWriter struct {
 	request   *http.Request
 	id        string
 	logger    *slog.Logger
+	renderer  ErrorRenderer
 	committed bool
 }
 
@@ -167,4 +179,41 @@ func reportHTTPError(w http.ResponseWriter, status int, err error) {
 	if status >= 500 {
 		log.Print(err)
 	}
+}
+
+func errorState(w http.ResponseWriter) *errorResponseWriter {
+	for w!=nil {
+		if state,ok:=w.(*errorResponseWriter);ok{return state}
+		wrapper,ok:=w.(interface{Unwrap() http.ResponseWriter})
+		if !ok{return nil}
+		w=wrapper.Unwrap()
+	}
+	return nil
+}
+
+func customError(w http.ResponseWriter, format Format, page errorPage) bool {
+	state:=errorState(w)
+	if state==nil||state.renderer==nil||state.committed{return false}
+	page.RequestID=state.id
+	body,contentType,err:=callRenderer(state.renderer,state.request,format,page)
+	if err==nil {
+		media,_,parseErr:=mime.ParseMediaType(contentType)
+		if parseErr!=nil||!strings.Contains(media,"/")||strings.ContainsAny(contentType,"\r\n"){
+			err=errors.New("web: tipo de conteúdo do renderer de erro inválido")
+		}
+	}
+	if err!=nil {
+		state.report(http.StatusInternalServerError,err,"")
+		return false
+	}
+	errorHeaders(w)
+	w.Header().Set("Content-Type",contentType)
+	w.WriteHeader(page.Status)
+	if state.request.Method!=http.MethodHead{_,_=w.Write(body)}
+	return true
+}
+
+func callRenderer(renderer ErrorRenderer,r *http.Request,format Format,page ErrorDetails)(body []byte,contentType string,err error){
+	defer func(){if v:=recover();v!=nil{body=nil;contentType="";err=fmt.Errorf("panic no renderer de erro: %v",v)}}()
+	return renderer(r,format,page)
 }

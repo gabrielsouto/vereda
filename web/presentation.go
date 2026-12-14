@@ -66,6 +66,7 @@ func replyXML(w http.ResponseWriter, value any, err error) {
 		page := describeError(err)
 		status = page.Status
 		reportHTTPError(w, status, err)
+		if customError(w,XMLFormat,page){return}
 		errorHeaders(w)
 		body, _ = xml.Marshal(xmlFailure{Message: page.Message})
 	}

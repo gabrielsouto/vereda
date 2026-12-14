@@ -152,6 +152,7 @@ func errorHeaders(w http.ResponseWriter) {
 }
 
 func writeJSONFailure(w http.ResponseWriter, page errorPage) {
+	if customError(w,JSONFormat,page){return}
 	errorHeaders(w)
 	body, _ := json.Marshal(map[string]string{"error": page.Message})
 	w.Header().Set("Content-Type", "application/json")
@@ -178,6 +179,7 @@ func writeHTML(w http.ResponseWriter, r *http.Request, v *view.View, template st
 }
 
 func writeHTMLFailure(w http.ResponseWriter, r *http.Request, v *view.View, page errorPage, flashes []view.Flash) {
+	if customError(w,HTMLFormat,page){return}
 	errorHeaders(w)
 	page.RequestID = w.Header().Get("X-Request-ID")
 	template := "Error/http_error"
