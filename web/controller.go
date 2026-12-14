@@ -28,6 +28,8 @@ type ControllerAction func(*ControllerRequest) (Presenter, error)
 // Stop em BeforeFilter ou Startup encerra o ciclo. Stop em BeforeRender
 // pula a renderização e segue para AfterFilter.
 type Component struct {
+	// Priority controls order in each phase. Equal priorities keep registration order.
+	Priority int
 	BeforeFilter event.Listener[*ControllerRequest]
 	Startup      event.Listener[*ControllerRequest]
 	BeforeRender event.Listener[*ControllerRequest]
@@ -60,7 +62,7 @@ func NewController(components ...Component) *Controller {
 			{afterFilter, component.AfterFilter},
 		} {
 			if hook.call != nil {
-				c.events.On(hook.phase, 0, hook.call)
+				c.events.On(hook.phase, component.Priority, hook.call)
 			}
 		}
 	}
@@ -84,7 +86,7 @@ func (c *Controller) Handle(action ControllerAction) http.HandlerFunc {
 			}
 		}
 		w.WriteHeader(response.Status)
-		if r.Method != http.MethodHead && response.Status != http.StatusNoContent && response.Status != http.StatusNotModified {
+		if r.Method != http.MethodHead && response.Status >= 200 && response.Status != http.StatusNoContent && response.Status != http.StatusResetContent && response.Status != http.StatusNotModified {
 			w.Write(response.Body)
 		}
 	}
