@@ -191,7 +191,13 @@ Testes acrescentados: `go test ./schema -run TestRebuildSQLite` e `go -C example
 
 O adaptador MySQL `orm.Positional` agora distingue binds nomeados de texto entre aspas, identificadores com crases, comentários e variáveis de sistema `@@`. Repetições preservam a ordem dos valores. Recusa mistura de binds nomeados e `?` e consultas com aspas/comentários não terminados. O lexer adota o modo SQL padrão do MySQL; modos ANSI_QUOTES/NO_BACKSLASH_ESCAPES e parâmetros em comentários executáveis ainda precisam de análise separada. Consultas com binds posicionais nativos passam sem reescrita.
 
-Testes: `go test ./orm`, integrado ao workflow Schema tests. O comparador PostgreSQL foi ampliado com UUID textual, JSONB com inteiro grande e null, bytea, decimal exato, timestamp com fuso/microssegundos e ON UPDATE CASCADE. O workflow PostgreSQL parity instala o esqueleto CakePHP com o lock versionado, gera um projeto Go fora do checkout e executa `--postgres-padrao` contra um PostgreSQL 17 descartável. As novas execuções ainda precisam de resultado registrado; IP-18 e IP-19 continuam em conferência.
+Testes: `go test ./orm`, integrado ao workflow Schema tests. O comparador PostgreSQL foi ampliado com UUID textual, JSONB com inteiro grande e null, bytea, decimal exato, timestamp com fuso/microssegundos e ON UPDATE CASCADE. O workflow PostgreSQL parity instala o esqueleto CakePHP com o lock versionado, gera um projeto Go fora do checkout e executa `--postgres-padrao` contra um PostgreSQL 17 descartável. Os testes de schema, ORM e integração SQLite passaram na [execução 49190426364](https://github.com/gabrielsouto/vereda/actions/runs/49190426364), commit `012ec7a`. A comparação PostgreSQL ainda precisa de resultado registrado; IP-18 e IP-19 continuam em conferência.
+
+### IP-18 · Savepoints
+
+`orm.WithSavepoint(ctx, tx, dialect, work)` executa uma etapa em uma transação já aberta, como os savepoints de Cake Database Connection. Não aceita um pool (evita usar conexões físicas diferentes), aceita transações com os wrappers de bind e log, atribui nomes internos únicos e desfaz a etapa em erro/panic, preservando a transação externa. SQLite, PostgreSQL e MySQL usam SAVEPOINT/ROLLBACK TO/RELEASE; SQL Server usa SAVE TRANSACTION/ROLLBACK TRANSACTION e não tem RELEASE. Transações tornadas irrecuperáveis pelo banco, DDL com commit implícito e uso concorrente da mesma transação estão fora desse contrato.
+
+Testes acrescentados: `go -C examples/cms test ./migrations -run TestSavepoint` (SQLite, sucesso/erro/aninhamento/panic/recusa de pool), e cenário de recuperação de uma transação PostgreSQL após violação de chave primária no comparador `--postgres-padrao`. Execução e comparação direta dos savepoints com o CakePHP pendentes; as variantes MySQL e SQL Server precisam de serviços reais.
 
 ### IP-17 e IP-25 · PostgreSQL e evolução de esquema
 
