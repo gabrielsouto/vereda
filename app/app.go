@@ -36,6 +36,8 @@ var pluginSegment = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*$
 // Plugin declara os pontos de registro de um módulo.
 type Plugin struct {
 	Name         string
+	// Module optionally identifies the Go module for versioned discovery.
+	Module       string
 	Requires     []string
 	Services     func(*container.Registry) error
 	Bootstrap    func(context.Context, *Application) error

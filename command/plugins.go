@@ -2,6 +2,8 @@ package command
 
 import (
 	"context"
+	"encoding/json"
+	buildinfo "runtime/debug"
 	"errors"
 	"fmt"
 	"os"
@@ -67,11 +69,36 @@ func Plugins(program *console.Program, available []app.Plugin, file string, debu
 		}
 		return app.WritePlugins(file, cfg)
 	}
-	pluginArg := []console.Argument{{Name: "name", Help: "Nome do plugin compilado", Required: true, Choices: names}}
+	pluginArg := []console.Argument{{Name: "name", Help: "Nome do plugin compilado", Required: true}}
 	entryPoint := console.Option{Name: "entry-point", Help: "Entrada em que o plugin é carregado", Choices: []string{"all", "web", "cli"}}
 	commands := []console.Command{
 		{Name: "plugin list", Summary: "Lista os plugins compilados na aplicação.",
+			Options: []console.Option{{Name:"details",Boolean:true,Help:"Metadados JSON, incluindo versão de módulo, ativação e hooks"}},
 			Run: func(_ context.Context, i *console.Invocation) error {
+				if i.Bool("details"){
+					cfg,err:=read();if err!=nil{return err}
+					dev,err:=debug();if err!=nil{return err}
+					active,err:=app.SelectPlugins(available,cfg,dev,true);if err!=nil{return err}
+					type info struct{
+						Name string `json:"name"`
+						Available bool `json:"available"`
+						Loaded bool `json:"loaded"`
+						Module string `json:"module,omitempty"`
+						Version string `json:"version,omitempty"`
+						Settings app.PluginSettings `json:"settings"`
+					}
+					versions:=pluginVersions()
+					details:=make([]info,0,len(available)+len(cfg))
+					for _,plugin:=range available {
+						loaded:=slices.ContainsFunc(active,func(p app.Plugin)bool{return p.Name==plugin.Name})
+						details=append(details,info{plugin.Name,true,loaded,plugin.Module,versions[plugin.Module],cfg[plugin.Name]})
+					}
+					for name,settings:=range cfg {
+						if !slices.Contains(names,name){details=append(details,info{Name:name,Settings:settings})}
+					}
+					slices.SortFunc(details,func(a,b info)int{if a.Name<b.Name{return -1};if a.Name>b.Name{return 1};return 0})
+					return json.NewEncoder(i.Out()).Encode(details)
+				}
 				for _, name := range names {
 					if _, err := fmt.Fprintln(i.Out(), name); err != nil {
 						return err
@@ -197,4 +224,19 @@ func assetOptions(op string)[]console.Option{
  options:=[]console.Option{{Name:"overwrite",Boolean:true,Help:"Substitui publicação gerenciada existente"}}
  if op=="symlink"{options=append(options,console.Option{Name:"relative",Boolean:true,Help:"Cria link relativo quando suportado"})}
  return options
+}
+
+// pluginVersions reads the actual linked versions, not a mutable go.mod file.
+// Local main modules may report "(devel)".
+func pluginVersions() map[string]string {
+ versions:=map[string]string{}
+ if info,ok:=buildinfo.ReadBuildInfo();ok{
+  versions[info.Main.Path]=info.Main.Version
+  for _,dep:=range info.Deps{
+   version:=dep.Version
+   if dep.Replace!=nil{version=dep.Replace.Version;if version==""{version="local replacement"}}
+   versions[dep.Path]=version
+  }
+ }
+ return versions
 }

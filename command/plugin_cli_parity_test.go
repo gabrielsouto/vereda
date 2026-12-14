@@ -44,6 +44,9 @@ func TestPluginCLIParity(t *testing.T) {
 	s:=cfg["Fixture"]
 	report["flags"]=map[string]bool{"onlyDebug":s.Environment=="development","onlyCli":s.EntryPoint=="cli","bootstrap":!s.NoBootstrap,"console":!s.NoConsole,"middleware":!s.NoMiddleware,"routes":!s.NoRoutes,"services":!s.NoServices,"events":!s.NoEvents}
 	report["optionalFlag"]=cfg["Absent"].Optional
+	n,out,diag:=run("","plugin","list","--details")
+	var info []struct{Name string;Available,Loaded bool;Settings app.PluginSettings}
+	if n!=0||json.Unmarshal([]byte(out),&info)!=nil||len(info)!=2||info[0].Name!="Absent"||info[0].Available||!info[0].Settings.Optional||!info[1].Available||!info[1].Loaded{t.Fatal(n,out,diag)}
 	for _,mode:=range []struct{debug,cli bool;count int}{{true,false,0},{false,true,0},{true,true,1}}{
 		got,err:=app.SelectPlugins(available,cfg,mode.debug,mode.cli);if err!=nil||len(got)!=mode.count{t.Fatal(got,err)}
 		if mode.count==1{
