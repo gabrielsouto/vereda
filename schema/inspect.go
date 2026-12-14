@@ -193,15 +193,15 @@ func inspectSQLite(ctx context.Context, db Queryer, t *Table) error {
 	}
 	byID := make(map[int]*ForeignKey)
 	var order []int
-	err = each(ctx, db, `SELECT id, "table", "from", "to", on_delete FROM pragma_foreign_key_list(?) ORDER BY id, seq`, []any{t.Name}, func(rows *sql.Rows) error {
+	err = each(ctx, db, `SELECT id, "table", "from", "to", on_delete, on_update FROM pragma_foreign_key_list(?) ORDER BY id, seq`, []any{t.Name}, func(rows *sql.Rows) error {
 		var id int
-		var target, from, to, onDelete string
-		if err := rows.Scan(&id, &target, &from, &to, &onDelete); err != nil {
+		var target, from, to, onDelete, onUpdate string
+		if err := rows.Scan(&id, &target, &from, &to, &onDelete, &onUpdate); err != nil {
 			return err
 		}
 		fk, ok := byID[id]
 		if !ok {
-			fk = &ForeignKey{References: target, OnDelete: Action(onDelete)}
+			fk = &ForeignKey{References: target, OnDelete: Action(onDelete), OnUpdate: updateAction(Action(onUpdate))}
 			byID[id] = fk
 			order = append(order, id)
 		}
@@ -310,7 +310,7 @@ ORDER BY i.name, ic.key_ordinal`, object, func(rows *sql.Rows) error {
 	}
 	keys := make(map[string]*ForeignKey)
 	order = nil
-	err = each(ctx, db, `SELECT fk.name, pc.name, rt.name, rc.name, fk.delete_referential_action_desc
+	err = each(ctx, db, `SELECT fk.name, pc.name, rt.name, rc.name, fk.delete_referential_action_desc, fk.update_referential_action_desc
 FROM sys.foreign_keys fk
 JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
 JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id
@@ -318,12 +318,12 @@ JOIN sys.tables rt ON rt.object_id = fkc.referenced_object_id
 JOIN sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id
 WHERE fk.parent_object_id = OBJECT_ID(@p1, 'U')
 ORDER BY fk.name, fkc.constraint_column_id`, object, func(rows *sql.Rows) error {
-		var name, column, target, referenced, action string
-		if err := rows.Scan(&name, &column, &target, &referenced, &action); err != nil {
+		var name, column, target, referenced, action, update string
+		if err := rows.Scan(&name, &column, &target, &referenced, &action, &update); err != nil {
 			return err
 		}
 		if keys[name] == nil {
-			keys[name] = &ForeignKey{Name: name, References: target, OnDelete: Action(strings.ReplaceAll(action, "_", " "))}
+			keys[name] = &ForeignKey{Name: name, References: target, OnDelete: Action(strings.ReplaceAll(action, "_", " ")), OnUpdate: updateAction(Action(strings.ReplaceAll(update, "_", " ")))}
 			order = append(order, name)
 		}
 		keys[name].Columns = append(keys[name].Columns, column)
@@ -408,14 +408,14 @@ WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY INDEX_NAME, SEQ_IN_I
 	}
 	keys := make(map[string]*ForeignKey)
 	order = nil
-	err = each(ctx, db, `SELECT k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME, r.DELETE_RULE
+	err = each(ctx, db, `SELECT k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME, r.DELETE_RULE, r.UPDATE_RULE
 FROM information_schema.KEY_COLUMN_USAGE k
 JOIN information_schema.REFERENTIAL_CONSTRAINTS r
   ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME
 WHERE k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = ? AND k.REFERENCED_TABLE_NAME IS NOT NULL
 ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION`, name, func(rows *sql.Rows) error {
-		var key, column, target, referenced, rule string
-		if err := rows.Scan(&key, &column, &target, &referenced, &rule); err != nil {
+		var key, column, target, referenced, rule, update string
+		if err := rows.Scan(&key, &column, &target, &referenced, &rule, &update); err != nil {
 			return err
 		}
 		if keys[key] == nil {
@@ -423,7 +423,10 @@ ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION`, name, func(rows *sql.Rows) erro
 			if rule == "RESTRICT" {
 				rule = string(NoAction)
 			}
-			keys[key] = &ForeignKey{Name: key, References: target, OnDelete: Action(rule)}
+			if update == "RESTRICT" {
+				update = string(NoAction)
+			}
+			keys[key] = &ForeignKey{Name: key, References: target, OnDelete: Action(rule), OnUpdate: updateAction(Action(update))}
 			order = append(order, key)
 		}
 		keys[key].Columns = append(keys[key].Columns, column)

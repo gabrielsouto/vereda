@@ -201,8 +201,14 @@ func validateColumnDialect(d migrate.Dialect, c Column) error {
 }
 
 func validateForeignKeyDialect(d migrate.Dialect, fk ForeignKey) error {
-	if (fk.OnDelete == Restrict || fk.OnDelete == SetDefault) && d != migrate.PostgreSQL {
-		return fmt.Errorf("schema: %s: regra %q indisponível em %s", fk.Name, fk.OnDelete, d)
+	for _, action := range []Action{fk.OnDelete, fk.OnUpdate} {
+		// SQL Server não oferece RESTRICT, e InnoDB não oferece SET DEFAULT.
+		// RESTRICT e NO ACTION do MySQL são equivalentes; use NoAction
+		// para preservar a representação normalizada pelo catálogo.
+		if (action == Restrict && (d == migrate.SQLServer || d == migrate.MySQL)) ||
+			(action == SetDefault && d == migrate.MySQL) {
+			return fmt.Errorf("schema: %s: regra %q indisponível em %s", fk.Name, action, d)
+		}
 	}
 	return nil
 }

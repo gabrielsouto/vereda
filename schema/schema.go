@@ -51,7 +51,7 @@ type Index struct {
 	Unique  bool     `json:"unique"`
 }
 
-// Action é a regra de exclusão de uma chave estrangeira.
+// Action é a regra de exclusão ou atualização de uma chave estrangeira.
 type Action string
 
 const (
@@ -69,6 +69,7 @@ type ForeignKey struct {
 	References        string   `json:"references"`
 	ReferencedColumns []string `json:"referenced_columns"`
 	OnDelete          Action   `json:"on_delete"`
+	OnUpdate          Action   `json:"on_update,omitempty"`
 }
 
 // Table é a definição completa de uma tabela.
@@ -205,6 +206,11 @@ func (fk ForeignKey) validate(table string, known map[string]bool) error {
 	default:
 		return fmt.Errorf("schema: %s: regra de exclusão desconhecida %q", fk.Name, fk.OnDelete)
 	}
+	switch fk.OnUpdate {
+	case "", NoAction, Cascade, SetNull, Restrict, SetDefault:
+	default:
+		return fmt.Errorf("schema: %s: regra de atualização desconhecida %q", fk.Name, fk.OnUpdate)
+	}
 	return nil
 }
 
@@ -309,8 +315,20 @@ func foreignKeySQL(d migrate.Dialect, fk ForeignKey) string {
 	if action == "" {
 		action = NoAction
 	}
-	return "CONSTRAINT " + quote(d, fk.Name) + " FOREIGN KEY (" + quoteAll(d, fk.Columns) + ") REFERENCES " +
+	sql := "CONSTRAINT " + quote(d, fk.Name) + " FOREIGN KEY (" + quoteAll(d, fk.Columns) + ") REFERENCES " +
 		quote(d, fk.References) + " (" + quoteAll(d, fk.ReferencedColumns) + ") ON DELETE " + string(action)
+	if fk.OnUpdate != "" && fk.OnUpdate != NoAction {
+		sql += " ON UPDATE " + string(fk.OnUpdate)
+	}
+	return sql
+}
+
+// updateAction normaliza o padrão do banco para preservar snapshots antigos.
+func updateAction(action Action) Action {
+	if action == NoAction {
+		return ""
+	}
+	return action
 }
 
 func createIndexSQL(d migrate.Dialect, table string, i Index) string {

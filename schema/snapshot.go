@@ -111,6 +111,12 @@ func tableMap(tables []Table) (map[string]Table, error) {
 		if _, exists := byName[table.Name]; exists {
 			return nil, fmt.Errorf("schema: tabela repetida %q", table.Name)
 		}
+		// ON UPDATE omitido e NO ACTION explícito têm o mesmo efeito.
+		// Clone para não modificar a definição fornecida pelo chamador.
+		table.ForeignKeys = slices.Clone(table.ForeignKeys)
+		for i := range table.ForeignKeys {
+			table.ForeignKeys[i].OnUpdate = updateAction(table.ForeignKeys[i].OnUpdate)
+		}
 		byName[table.Name] = table
 	}
 	return byName, nil

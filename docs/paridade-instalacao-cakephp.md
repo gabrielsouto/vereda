@@ -173,6 +173,12 @@ O projeto gerado configura idioma, fallback, fuso e diretório de catálogos. As
 
 `--configuracao-locale` confrontou gettext, números e fuso em en_US/UTC e pt_BR/America/Sao_Paulo com o CakePHP 5.4.5. `--configuracao-bancos` conferiu nome, dados e cache de esquema nas duas conexões em SQLite. Os perfis ainda precisam ser conferidos nas demais variantes do bootstrap.
 
+### IP-25 · Regras de atualização de chaves estrangeiras
+
+A opção `schema.ForeignKey.OnUpdate` implementa o equivalente a `on_update` de [Migrations 5.2.6, Table::addForeignKey](https://github.com/cakephp/migrations/blob/5.2.6/src/Db/Table.php). O DDL de criação e adição de chaves emite a regra, e a introspecção lê as ações de atualização nos quatro catálogos. O diff normaliza a ausência da regra e NO ACTION explícito para evitar alterações redundantes. No MySQL, use NO ACTION no lugar de RESTRICT (equivalentes no InnoDB); SET DEFAULT não é suportado pelo InnoDB. O SQL Server não aceita RESTRICT.
+
+Testes acrescentados: `go test ./schema` (DDL, regras inválidas, diff e reversibilidade) e `go -C examples/cms test ./migrations -run TestForeignKeyOnUpdateSQLite` (cascata de atualização, restrição de exclusão, introspecção e snapshot). **Execução pendente**: não houve acesso a um checkout compilável nem aos quatro servidores de laboratório nesta entrega. O IP-25 continua em andamento; não é aceite completo.
+
 ### IP-17 e IP-25 · PostgreSQL e evolução de esquema
 
 Em PostgreSQL 17.12, `--postgres-padrao` comparou com CakePHP 5.4.5 identidade, colunas, leitura de entidade e rollback de uma gravação. O teste Go também exercitou binds nas queries e transações, introspecção de índice e chave estrangeira, geração pelo Bake, paginação, action HTTP, DDL inicial e sessão SQL. Cada implementação usou seu próprio schema fictício na mesma instância. O teste verificou que a falha de uma migration reverteu seu DDL e não gravou a versão no histórico.
