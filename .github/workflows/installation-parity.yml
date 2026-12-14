@@ -77,6 +77,8 @@ jobs:
           VEREDA_ACCEPTANCE_FIXTURE="$RUNNER_TEMP/acceptance.json" go test -v -count=1 ./testdata/acceptance
           (cd "$RUNNER_TEMP/cake-dev" && php "$GITHUB_WORKSPACE/reference/cake-standard/collection-fixture.php") > "$RUNNER_TEMP/collection.json"
           VEREDA_CAKE_COLLECTION_FIXTURE="$RUNNER_TEMP/collection.json" go test -v -count=1 ./collection -run '^TestCakeCollectionParity$'
+      - name: Compare plugin CLI configuration and hooks
+        run: VEREDA_CAKE_REFERENCE="$RUNNER_TEMP/cake-dev" go test -v -count=1 ./command -run '^TestPluginCLIParity$'
       - name: Compare HTTP client against local server
         run: VEREDA_CAKE_REFERENCE="$RUNNER_TEMP/cake-dev" go test -v -count=1 ./httpclient
       - name: Compare nested ORM associations against locked PHP

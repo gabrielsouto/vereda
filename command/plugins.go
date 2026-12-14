@@ -26,7 +26,7 @@ func Plugins(program *console.Program, available []app.Plugin, file string, debu
 	}
 	write := func(ctx context.Context, i *console.Invocation, enable bool) (err error) {
 		name := i.Argument("name")
-		if !slices.Contains(names, name) {
+		if enable && !slices.Contains(names, name) && !i.Bool("optional") {
 			return fmt.Errorf("plugin %q não está registrado na aplicação", name)
 		}
 		lock := flock.New(file+".lock", flock.SetPermissions(0o600))
@@ -42,15 +42,22 @@ func Plugins(program *console.Program, available []app.Plugin, file string, debu
 		if err != nil {
 			return err
 		}
-		current := cfg[name]
-		current.Enabled = enable
-		if env := i.Option("environment"); env != "" {
-			current.Environment = env
+		if !enable {
+			if _,ok:=cfg[name];!ok{return fmt.Errorf("plugin %q não está configurado",name)}
+			delete(cfg,name)
+		} else {
+			current:=app.PluginSettings{Enabled:true,Environment:i.Option("environment"),EntryPoint:i.Option("entry-point"),Optional:i.Bool("optional"),
+				NoBootstrap:i.Bool("no-bootstrap"),NoConsole:i.Bool("no-console"),NoMiddleware:i.Bool("no-middleware"),NoRoutes:i.Bool("no-routes"),NoServices:i.Bool("no-services"),NoEvents:i.Bool("no-events")}
+			if i.Bool("only-debug"){
+				if current.Environment=="production"{return fmt.Errorf("plugin: only-debug conflita com production")}
+				current.Environment="development"
+			}
+			if i.Bool("only-cli"){
+				if current.EntryPoint=="web"{return fmt.Errorf("plugin: only-cli conflita com web")}
+				current.EntryPoint="cli"
+			}
+			cfg[name]=current
 		}
-		if entry := i.Option("entry-point"); entry != "" {
-			current.EntryPoint = entry
-		}
-		cfg[name] = current
 		for _, debug := range []bool{false, true} {
 			for _, cli := range []bool{false, true} {
 				if _, err := app.SelectPlugins(available, cfg, debug, cli); err != nil {
@@ -98,6 +105,8 @@ func Plugins(program *console.Program, available []app.Plugin, file string, debu
 			Options: []console.Option{
 				{Name: "environment", Help: "Ambiente em que o plugin é carregado", Choices: []string{"all", "development", "production"}},
 				entryPoint,
+				{Name:"only-debug",Boolean:true},{Name:"only-cli",Boolean:true},{Name:"optional",Boolean:true},
+				{Name:"no-bootstrap",Boolean:true},{Name:"no-console",Boolean:true},{Name:"no-middleware",Boolean:true},{Name:"no-routes",Boolean:true},{Name:"no-services",Boolean:true},{Name:"no-events",Boolean:true},
 			},
 			Run: func(ctx context.Context, i *console.Invocation) error { return write(ctx, i, true) }},
 		{Name: "plugin unload", Summary: "Desativa um plugin compilado na aplicação.", Arguments: pluginArg,
@@ -127,7 +136,7 @@ func Plugins(program *console.Program, available []app.Plugin, file string, debu
 				if err != nil {
 					return err
 				}
-				if !slices.ContainsFunc(selected, func(active app.Plugin) bool { return active.Name == plugin.Name }) {
+				if !slices.ContainsFunc(selected, func(active app.Plugin) bool { return active.Name == plugin.Name && !cfg[active.Name].NoConsole }) {
 					return fmt.Errorf("plugin %q desativado neste console", plugin.Name)
 				}
 				return run(ctx, i)
