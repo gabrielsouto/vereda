@@ -10,6 +10,8 @@ on:
       - 'testdata/compatibility/**'
       - 'testdata/acceptance/**'
       - 'app/**'
+      - 'orm/**'
+      - 'examples/cms/migrations/**'
       - 'command/**'
       - 'calendar/**'
       - 'collection/**'
@@ -68,6 +70,10 @@ jobs:
           VEREDA_ACCEPTANCE_FIXTURE="$RUNNER_TEMP/acceptance.json" go test -v -count=1 ./testdata/acceptance
           (cd "$RUNNER_TEMP/cake-dev" && php "$GITHUB_WORKSPACE/reference/cake-standard/collection-fixture.php") > "$RUNNER_TEMP/collection.json"
           VEREDA_CAKE_COLLECTION_FIXTURE="$RUNNER_TEMP/collection.json" go test -v -count=1 ./collection -run '^TestCakeCollectionParity$'
+      - name: Compare nested ORM associations against locked PHP
+        run: |
+          (cd "$RUNNER_TEMP/cake-dev" && php "$GITHUB_WORKSPACE/reference/cake-standard/association-fixture.php") > "$RUNNER_TEMP/associations.json"
+          VEREDA_ASSOCIATION_FIXTURE="$RUNNER_TEMP/associations.json" go -C examples/cms test -v -count=1 ./migrations -run '^TestAssociationAcceptance$'
       - name: Start isolated schema laboratories
         run: |
           docker run -d --name vereda-mysql-1 -e MYSQL_ROOT_PASSWORD=fixture-root mysql:8.4
@@ -98,4 +104,5 @@ jobs:
             ${{ runner.temp }}/cake-inventory.json
             ${{ runner.temp }}/acceptance.json
             ${{ runner.temp }}/collection.json
+            ${{ runner.temp }}/associations.json
           if-no-files-found: warn

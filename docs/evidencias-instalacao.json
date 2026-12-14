@@ -212,7 +212,7 @@
       "run": 49195807785,
       "kind": "comparacao-parcial",
       "status": "parcial",
-      "limitation": "Validação tipada; falta comparar coerções e demais regras."
+      "limitation": "Casos tipados confrontados com Validation; faltam coerções, regras de locale e demais tipos."
     },
     {
       "item": "IP-32",
@@ -228,7 +228,7 @@
       "run": 49195807785,
       "kind": "comparacao-parcial",
       "status": "parcial",
-      "limitation": "Equivalente de calendário; Chronos está fixado no lock, confronto direto pendente."
+      "limitation": "Aritmética de meses e dias inteiros comparada com Chronos; parsing/localização e variantes DST restantes."
     },
     {
       "item": "IP-34",
@@ -244,7 +244,7 @@
       "run": 49195807785,
       "kind": "comparacao-parcial",
       "status": "parcial",
-      "limitation": "Caminhos de Hash tipados; falta confronto PHP e outras famílias."
+      "limitation": "Extract/flatten/remove confrontados em fixture; demais famílias e chaves PHP pendentes."
     },
     {
       "item": "IP-35",
@@ -260,7 +260,7 @@
       "run": 49195807785,
       "kind": "comparacao-parcial",
       "status": "parcial",
-      "limitation": "Tags/transient/result; composição e extensões avançadas pendentes."
+      "limitation": "Compartilhado/transiente e ordem/resultado/stop comparados; tags, extensões e providers ainda exigem evidência."
     },
     {
       "item": "IP-38",
@@ -333,6 +333,23 @@
       "kind": "comparacao-parcial",
       "status": "parcial",
       "limitation": "Casos de operações centrais passaram; demais variantes e operações aninhadas pendentes."
+    },
+    {
+      "item": "IP-06",
+      "capability": "plugin-assets-publication",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Command",
+      "paths": [
+        "reference/cake-standard/acceptance-fixture.php",
+        "testdata/acceptance/acceptance_test.go",
+        "app/publish_options_test.go",
+        "command/plugin_assets_test.go"
+      ],
+      "command": "VEREDA_ACCEPTANCE_FIXTURE=<json> go test ./testdata/acceptance -run TestCakeAcceptance/assets; go test ./app ./command",
+      "commit": "0e7b620343e73c1344d07ea9648e1c86bb2e68c3",
+      "run": 49195807785,
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Aceite dos efeitos e conteúdo; Go preserva destino webroot/plugins e recusa sobrescrever diretórios manuais; fallback testado em Go."
     }
   ]
 }
