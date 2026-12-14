@@ -290,11 +290,11 @@
         "scripts/auditar-paridade-instalacao.py"
       ],
       "command": "python3 scripts/auditar-paridade-instalacao.py",
-      "commit": null,
-      "run": null,
+      "commit": "ad306916e9aac917cd55eced6c2a3b3d968b1265",
+      "run": 49195071878,
       "kind": "auditoria",
-      "status": "pendente",
-      "limitation": "Índice inicial de capacidades; faltam evidências por símbolo e verificação de todas as variantes."
+      "status": "parcial",
+      "limitation": "Auditoria executada; ainda faltam evidências por símbolo e verificação de todas as variantes."
     },
     {
       "item": "IP-44",
@@ -305,11 +305,11 @@
         ".github/workflows/installation-parity.yml"
       ],
       "command": "python3 scripts/validar-modulo.py --revision HEAD --console-cake <cake-fixado>",
-      "commit": null,
-      "run": null,
+      "commit": "ad306916e9aac917cd55eced6c2a3b3d968b1265",
+      "run": 49195071878,
       "kind": "instalacao",
-      "status": "pendente",
-      "limitation": "Execução inicial do workflow e cobertura completa de todos os serviços ainda pendentes."
+      "status": "parcial",
+      "limitation": "Instalação versionada e inventário passaram, comparação completa interrompida por ausência de bancos de laboratório."
     }
   ]
 }

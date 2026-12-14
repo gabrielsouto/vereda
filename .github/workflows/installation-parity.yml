@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'scripts/validar-modulo.py'
+      - 'scripts/comparar-artigos.py'
       - 'scripts/auditar-paridade-instalacao.py'
       - 'docs/evidencias-instalacao.json'
       - 'docs/paridade-instalacao-cakephp.md'
@@ -52,8 +53,27 @@ jobs:
           done
       - name: Inventory reference and publish report
         run: python3 scripts/inventariar-cake-standard.py "$RUNNER_TEMP/cake-dev" "$RUNNER_TEMP/cake-inventory.json" --producao "$RUNNER_TEMP/cake-prod"
+      - name: Start isolated schema laboratories
+        run: |
+          docker run -d --name vereda-mysql-1 -e MYSQL_ROOT_PASSWORD=fixture-root mysql:8.4
+          docker run -d --name vereda-sqlserver-1 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e 'MSSQL_SA_PASSWORD=VeredaFixture2026!' mcr.microsoft.com/mssql/server:2022-latest
+          for service in mysql sqlserver; do
+            ready=false
+            for attempt in $(seq 1 40); do
+              if [ "$service" = mysql ]; then
+                if docker exec vereda-mysql-1 sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -h127.0.0.1 -e "SELECT 1"'; then ready=true; break; fi
+              else
+                if docker exec vereda-sqlserver-1 sh -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -l 3 -Q "SELECT 1"'; then ready=true; break; fi
+              fi
+              sleep 3
+            done
+            if [ "$ready" != true ]; then docker logs "vereda-$service-1"; exit 1; fi
+          done
       - name: Compare versioned installation against CakePHP reference
         run: python3 scripts/validar-modulo.py --revision HEAD --console-cake "$RUNNER_TEMP/cake-dev"
+      - name: Remove isolated schema laboratories
+        if: always()
+        run: docker rm -f vereda-mysql-1 vereda-sqlserver-1 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
