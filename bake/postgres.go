@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"strings"
 
 	"github.com/gabrielsouto/vereda/migrate"
 	"github.com/gabrielsouto/vereda/schema"
@@ -33,7 +34,7 @@ func (r postgresReader) columns(ctx context.Context, table string) ([]Column, er
 	out := make([]Column, 0, len(t.Columns))
 	for _, c := range t.Columns {
 		out = append(out, Column{
-			Name: c.Name, Kind: kindOf(string(c.Type)), NotNull: !c.Null, MaxLength: c.Length,
+			Name: c.Name, Kind: kindOf(string(c.Type)), Type: strings.ToLower(string(c.Type)), NotNull: !c.Null, MaxLength: c.Length,
 			PrimaryKey: slices.Contains(t.PrimaryKey, c.Name),
 			Unique: slices.ContainsFunc(t.Indexes, func(i schema.Index) bool {
 				return i.Unique && len(i.Columns) == 1 && i.Columns[0] == c.Name

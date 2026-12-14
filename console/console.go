@@ -52,10 +52,25 @@ type Program struct {
 	name     string
 	commands map[string]Command
 	groups   map[string]bool
+	defaults map[string]string
 }
 
 func New(name string) *Program {
-	return &Program{name: name, commands: make(map[string]Command), groups: make(map[string]bool)}
+	return &Program{name: name, commands: make(map[string]Command), groups: make(map[string]bool), defaults: make(map[string]string)}
+}
+
+// DefaultSubcommand permite omitir o último nome de um comando registrado.
+// Por exemplo, "routes list" atende também "routes" e "routes --sort".
+func (p *Program) DefaultSubcommand(name string) error {
+	pos := strings.LastIndexByte(name, ' ')
+	if _, ok := p.commands[name]; !ok || pos < 1 {
+		return fmt.Errorf("console: subcomando desconhecido %q", name)
+	}
+	if previous := p.defaults[name[:pos]]; previous != "" {
+		return fmt.Errorf("console: subcomando padrão já registrado %q", previous)
+	}
+	p.defaults[name[:pos]] = name
+	return nil
 }
 
 func (p *Program) Register(command Command) error {
@@ -136,7 +151,16 @@ func (i *Invocation) Ask(prompt string) (string, error) {
 	return strings.TrimSpace(value), err
 }
 
-// Execute é a entrada de um binário. Erros de uso e falhas da ação têm códigos
+// ExecuteCLI devolve o status do processo como o bin/cake. Tanto um erro
+// de uso quanto uma falha de execução encerram o programa com código 1.
+func (p *Program) ExecuteCLI(ctx context.Context, args []string, streams Streams) int {
+	if p.Execute(ctx, args, streams) != ExitOK {
+		return ExitError
+	}
+	return ExitOK
+}
+
+// Execute é a entrada programática. Erros de uso e falhas da ação têm códigos
 // de saída distintos. Execute preserva a saída dos comandos encadeados.
 func (p *Program) Execute(ctx context.Context, args []string, streams Streams) int {
 	if streams.In == nil {
@@ -173,6 +197,9 @@ func (p *Program) invoke(ctx context.Context, s *session, args []string) error {
 		}
 	}
 	name, rest := p.resolve(args)
+	if fallback := p.defaults[name]; fallback != "" && (len(rest) == 0 || strings.HasPrefix(rest[0], "-")) {
+		name = fallback
+	}
 	if command, ok := p.commands[name]; ok {
 		parsed, err := parse(command, rest)
 		if err != nil {
@@ -183,7 +210,7 @@ func (p *Program) invoke(ctx context.Context, s *session, args []string) error {
 		}
 		return command.Run(ctx, &Invocation{p, s, parsed.args, parsed.options, parsed.repeated})
 	}
-	if len(rest) == 0 || (len(rest) == 1 && rest[0] == "--help") {
+	if len(rest) == 0 || (len(rest) == 1 && (rest[0] == "--help" || rest[0] == "-h")) {
 		return p.printHelp(s.out, name)
 	}
 	return invalid("comando desconhecido %q", strings.Join(args, " "))

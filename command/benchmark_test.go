@@ -31,4 +31,16 @@ func TestBenchmarkSequencial(t *testing.T) {
 	if code, _, _ := run("", "benchmark", server.URL, "--n", "0"); code != console.ExitError || calls.Load() != 3 {
 		t.Fatalf("contagem inválida: %d, %d chamadas", code, calls.Load())
 	}
+	if code, _, _ := run("", "benchmark", server.URL, "--n", "1"); code != console.ExitError || calls.Load() != 3 {
+		t.Fatalf("amostra insuficiente: %d, %d chamadas", code, calls.Load())
+	}
+	if code, _, _ := run("", "benchmark", server.URL, "--t", "0.5"); code != console.ExitError || calls.Load() != 3 {
+		t.Fatalf("tempo insuficiente: %d, %d chamadas", code, calls.Load())
+	}
+	if code, out, _ := run("", "benchmark", server.URL, "--n", "2", "-q"); code != 0 || calls.Load() != 5 || out != "" {
+		t.Fatalf("modo silencioso: %d, %d chamadas, %q", code, calls.Load(), out)
+	}
+	if code, out, _ := run("", "benchmark", server.URL, "--n", "2", "-v"); code != 0 || calls.Load() != 7 || !strings.Contains(out, server.URL) {
+		t.Fatalf("modo verboso: %d, %d chamadas, %q", code, calls.Load(), out)
+	}
 }

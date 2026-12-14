@@ -5,12 +5,16 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 
 	"github.com/gabrielsouto/vereda/app"
+	"github.com/gabrielsouto/vereda/bake"
+	"github.com/gabrielsouto/vereda/cache"
 	"github.com/gabrielsouto/vereda/command"
 	"github.com/gabrielsouto/vereda/console"
 	"github.com/gabrielsouto/vereda/migrate"
@@ -33,7 +37,7 @@ func main() {
 	if len(args) == 0 {
 		args = []string{"server"}
 	}
-	code := program.Execute(ctx, args, console.Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
+	code := program.ExecuteCLI(ctx, args, console.Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
 	stop()
 	os.Exit(code)
 }
@@ -50,6 +54,16 @@ func serverProgramWithPlugins(available []app.Plugin) (*console.Program, error) 
 	program := console.New("[[.Name]]")
 	if err := command.Version(program); err != nil {
 		return nil, err
+	}
+	if err := command.CounterCache(program, counterModels()); err != nil {
+		return nil, err
+	}
+	// O DebugKit só fornece benchmark em desenvolvimento. Mantenha comandos
+	// de manutenção disponíveis mesmo se a configuração ainda precisar de reparo.
+	if cfg, err := loadConfig(os.DirFS("config")); err == nil && cfg.Debug {
+		if err := command.Benchmark(program); err != nil {
+			return nil, err
+		}
 	}
 	if err := command.Plugins(program, available, "config/plugins.json", func() (bool, error) {
 		cfg, err := loadConfig(os.DirFS("config"))
@@ -79,16 +93,58 @@ func serverProgramWithPlugins(available []app.Plugin) (*console.Program, error) 
 	if err := databaseCommands(program, available); err != nil {
 		return nil, err
 	}
-	err := command.ServerWithSetup(program, addr, func(ctx context.Context) (http.Handler, func() error, error) {
+	if err := bakeCommands(program); err != nil {
+		return nil, err
+	}
+	webConfig := func() (Config, error) {
 		cfg, err := loadConfig(os.DirFS("config"))
 		if err != nil {
-			return nil, nil, err
+			return Config{}, err
 		}
 		plugins, err := app.ReadPlugins(os.DirFS("config"), "plugins.json")
 		if err != nil {
-			return nil, nil, err
+			return Config{}, err
 		}
 		cfg.Plugins, err = app.SelectPlugins(available, plugins, cfg.Debug, false)
+		return cfg, err
+	}
+	if err := command.RoutesContext(program, func(ctx context.Context) ([]*http.ServeMux, error) {
+		cfg, err := webConfig()
+		if err != nil {
+			return nil, err
+		}
+		handler, _, err := startRoutes(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		return []*http.ServeMux{handler.ServeMux()}, nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := command.Cache(program, func() (*cache.Registry, error) {
+		cfg, err := loadConfig(os.DirFS("config"))
+		if err != nil {
+			return nil, err
+		}
+		return openCaches(cfg)
+	}); err != nil {
+		return nil, err
+	}
+	if err := command.SchemaCacheConnections(program, openConsoleSchema); err != nil {
+		return nil, err
+	}
+	if err := command.I18n(program, "resources/locales", func(name string) (string, error) {
+		for _, plugin := range available {
+			if plugin.Name == name && filepath.IsLocal(name) {
+				return filepath.Join("plugins", name), nil
+			}
+		}
+		return "", fmt.Errorf("plugin %q não registrado", name)
+	}); err != nil {
+		return nil, err
+	}
+	err := command.ServerWithSetup(program, addr, func(ctx context.Context) (http.Handler, func() error, error) {
+		cfg, err := webConfig()
 		if err != nil {
 			return nil, nil, err
 		}
@@ -96,6 +152,12 @@ func serverProgramWithPlugins(available []app.Plugin) (*console.Program, error) 
 		return application(ctx, cfg)
 	})
 	return program, err
+}
+
+// counterModels associa cada modelo e associação à sua rotina de recomputação.
+// A aplicação pode registrar métodos de suas Tables que chamem orm.CounterCache.Rebuild.
+func counterModels() map[string]map[string]command.CounterRebuild {
+	return nil
 }
 
 // databaseCommands registra "migrations" e "seeds", como o plugin Migrations
@@ -133,6 +195,36 @@ func databaseCommands(program *console.Program, available []app.Plugin) error {
 		return err
 	}
 	return command.Seeds(program, database)
+}
+
+// bakeCommands registra o gerador com acesso ao banco da aplicação, como o
+// bin/cake bake: "go run . bake all tags", "bake model tags", "bake model"
+// (lista as tabelas) e "bake all --everything". --connection escolhe o
+// perfil de datasources lido.
+func bakeCommands(program *console.Program) error {
+	open := func(ctx context.Context, invocation *console.Invocation) (*sql.DB, string, error) {
+		db, dialect, err := openConsoleDatabase(ctx, invocation.Option("connection"))
+		return db, string(dialect), err
+	}
+	return bake.Register(program, bake.CLI{
+		Introspect: func(ctx context.Context, invocation *console.Invocation, table string) (bake.Table, error) {
+			db, dialect, err := open(ctx, invocation)
+			if err != nil {
+				return bake.Table{}, err
+			}
+			defer db.Close()
+			return bake.Introspect(ctx, db, dialect, table)
+		},
+		Tables: func(ctx context.Context, invocation *console.Invocation) ([]string, error) {
+			db, dialect, err := open(ctx, invocation)
+			if err != nil {
+				return nil, err
+			}
+			defer db.Close()
+			return bake.Tables(ctx, db, dialect)
+		},
+		AllOptions: []console.Option{{Name: "connection", Help: "Perfil de datasources lido pelo gerador", Default: "default"}},
+	})
 }
 
 func compileTemplates(available []app.Plugin, mode, target string) error {

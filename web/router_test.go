@@ -10,6 +10,28 @@ import (
 	"testing"
 )
 
+func TestGeracaoComArgumentoFixo(t *testing.T) {
+	mux := http.NewServeMux()
+	r := NewRouter(mux)
+	dst := Destination{Controller: "Pages", Action: "display"}
+	pass := []string{"home"}
+	r.HandleRoute("home", "GET /{$}", RouteOptions{Destination: dst, Pass: pass}, http.NotFoundHandler())
+	pass[0] = "mudou"
+	r.HandleRoute("pages", "GET /pages/{page}", RouteOptions{Destination: dst}, http.NotFoundHandler())
+	for _, tc := range []struct{ name, arg, want string }{{"", "home", "/"}, {"", "sobre", "/pages/sobre"}, {"home", "", "/"}} {
+		var args []string
+		if tc.arg != "" {
+			args = []string{tc.arg}
+		}
+		if url, err := GenerateRoute(mux, tc.name, dst, RouteURL{}, args); err != nil || url != tc.want {
+			t.Errorf("%+v: URL %q, erro %v", tc, url, err)
+		}
+	}
+	if _, err := GenerateRoute(mux, "", dst, RouteURL{}, nil); !errors.Is(err, ErrNoRoute) {
+		t.Fatalf("faltou o argumento fixo: %v", err)
+	}
+}
+
 func TestRouterGeraURLQueOMuxReconhece(t *testing.T) {
 	mux := http.NewServeMux()
 	router := NewRouter(mux)

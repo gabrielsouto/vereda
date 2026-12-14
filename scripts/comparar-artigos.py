@@ -495,10 +495,10 @@ def comparar_elasticsearch(go_binary, cake_root, php, php_args, endpoint, artigo
 def comparar_console(go_binary, cake_root, php, php_args, artigos):
     cake_root = Path(cake_root).resolve()
     commands = {
-        "Go": ([str(Path(go_binary).resolve())], None, 2),
-        "CakePHP": ([php, *php_args, "bin/cake.php"], cake_root, 1),
+        "Go": ([str(Path(go_binary).resolve())], None),
+        "CakePHP": ([php, *php_args, "bin/cake.php"], cake_root),
     }
-    for name, (command, cwd, usage_exit) in commands.items():
+    for name, (command, cwd) in commands.items():
         def run(*args, stdin="", exit_code=0):
             result = subprocess.run(
                 [*command, *args], cwd=cwd, input=stdin, capture_output=True,
@@ -525,27 +525,24 @@ def comparar_console(go_binary, cake_root, php, php_args, artigos):
         help_text, _ = run("catalog", "list", "--help")
         if not all(fragment in help_text for fragment in ("author", "--format", "Lista artigos do catálogo.")):
             raise SystemExit(f"{name}: ajuda incompleta {help_text!r}")
+        subcommands, _ = run("completion", "subcommands", "catalog")
+        options, _ = run("completion", "options", "catalog", "list")
         if name == "Go":
-            subcommands, _ = run("completion", "catalog", "")
-            options, _ = run("completion", "catalog", "list", "--")
             values, _ = run("completion", "catalog", "list", "--format", "j")
             if values.split() != ["json"]:
                 raise SystemExit("Go: completion do valor da opção divergente")
-        else:
-            subcommands, _ = run("completion", "subcommands", "catalog")
-            options, _ = run("completion", "options", "catalog", "list")
         if set(subcommands.split()) != {"list", "preview"} or "--format" not in options.split():
             raise SystemExit(f"{name}: completion divergente {subcommands!r} / {options!r}")
         for invalid in (["catalog", "list"], ["catalog", "list", "outro"],
                         ["catalog", "list", "all", "--format", "xml"]):
-            _, stderr = run(*invalid, exit_code=usage_exit)
+            _, stderr = run(*invalid, exit_code=1)
             if not stderr.strip():
                 raise SystemExit(f"{name}: comando inválido sem diagnóstico {invalid!r}")
         run("catalog", "preview", stdin="", exit_code=1)
     print("Go e CakePHP: console direto, encadeado, interativo, ajuda, completion e erros conferidos.")
 
 
-def comparar_console_padrao(vereda, cake_root, php, php_args):
+def comparar_console_padrao(vereda, cake_root, php, php_args, projeto=None):
     """Compara identificação da versão e requisições da sondagem CLI local."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Thread
@@ -564,7 +561,7 @@ def comparar_console_padrao(vereda, cake_root, php, php_args):
             pass
 
     configs = (
-        ("Go", [str(Path(vereda).resolve())], None, "Go:", "Requisições concluídas:"),
+        ("Go", [str(Path(vereda).resolve())], projeto, "Go:", "Requisições concluídas:"),
         ("CakePHP", [php, *php_args, "bin/cake.php"], Path(cake_root).resolve(), "PHP:", "Total Requests made:"),
     )
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
@@ -572,20 +569,71 @@ def comparar_console_padrao(vereda, cake_root, php, php_args):
         worker.start()
         try:
             endpoint = f"http://127.0.0.1:{server.server_port}/pauta"
+            env = {**os.environ, "DEBUG": "true", "APP_DEBUG": "true", "DATABASE_URL": "sqlite://localhost/:memory:"}
             for nome, cmd, cwd, runtime, counter in configs:
-                version = subprocess.run([*cmd, "version", "-v"], cwd=cwd, text=True, encoding="utf-8",
-                                         check=True, capture_output=True, timeout=30).stdout.splitlines()
+                def executar(*args, ambiente=env, sucesso=True):
+                    return subprocess.run([*cmd, *args], cwd=cwd, env=ambiente, text=True, encoding="utf-8",
+                                          check=sucesso, capture_output=True, timeout=30)
+                if executar("version", "-q").stdout.strip():
+                    raise SystemExit(f"{nome} version -q produziu saída")
+                opcoes = {"version": "", "benchmark": "--n --t"}
+                if projeto:
+                    opcoes["server"] = "--document_root -d --frankenphp -f --host -H --ini_path -I --port -p"
+                    opcoes["counter_cache"] = "--assoc -a --limit -l --page -p"
+                    comandos = executar("completion", "commands").stdout.split()
+                    if not {"server", "benchmark", "version", "counter_cache"} <= set(comandos):
+                        raise SystemExit(f"{nome} comandos ausentes: {comandos}")
+                    if "model" not in executar("completion", "subcommands", "bake").stdout.split():
+                        raise SystemExit(f"{nome} não completa bake model")
+                    for group, child, required in (
+                        ("schema_cache", "build", ["--connection", "-c"]),
+                        ("schema_cache", "clear", ["--connection", "-c"]),
+                        ("cache", "clear_all", []),
+                        ("i18n", "init", ["--plugin", "-p"]),
+                        ("i18n", "extract", ["--app", "--exclude", "--exclude-plugins", "--extract-core",
+                                             "--files", "--marker-error", "--merge", "--no-location",
+                                             "--output", "--overwrite", "--paths", "--plugin", "-p"]),
+                    ):
+                        flags = executar("completion", "options", group, child).stdout.split()
+                        if not set(required + ["-q", "--quiet", "-v", "--verbose", "-h", "--help"]) <= set(flags):
+                            raise SystemExit(f"{nome} opções de {group} {child} incompletas: {flags}")
+                    home = executar("routes", "generate", "controller:Pages", "action:display", "home").stdout.strip()
+                    if home != "> /":
+                        raise SystemExit(f"{nome} URL de Pages.display(home) inesperada: {home!r}")
+                    prod = {**env, "DEBUG": "false", "APP_DEBUG": "false"}
+                    if "benchmark" in executar("completion", "commands", ambiente=prod).stdout.split() or not executar(
+                            "benchmark", "--help", ambiente=prod, sucesso=False).returncode:
+                        raise SystemExit(f"{nome} benchmark disponível em produção")
+                for nome_cmd, proprias in opcoes.items():
+                    flags = executar("completion", "options", nome_cmd).stdout.split()
+                    if sorted(flags) != sorted(("--help -h --quiet -q --verbose -v " + proprias).split()):
+                        raise SystemExit(f"{nome} opções inesperadas de {nome_cmd}: {flags}")
+                    ajuda = executar(nome_cmd, "-h").stdout
+                    if any(flag not in ajuda for flag in flags):
+                        raise SystemExit(f"{nome} ajuda incompleta de {nome_cmd}: {ajuda}")
+                erros = [["version", "--ausente"], ["benchmark"], ["completion"]]
+                if projeto:
+                    erros.extend([["counter_cache"], ["server", "--ausente"]])
+                for argv in erros:
+                    falha = executar(*argv, sucesso=False)
+                    if falha.returncode != 1 or not falha.stderr.strip():
+                        raise SystemExit(f"{nome} {argv}: esperava erro no stderr e código 1, obtive {falha}")
+                version = executar("version", "-v").stdout.splitlines()
                 if not version or not version[0] or not any(line.startswith(runtime) for line in version):
                     raise SystemExit(f"{nome} version -v não mostrou a versão e o runtime: {version!r}")
                 before = Fixture.requests
-                output = subprocess.run([*cmd, "benchmark", endpoint, "--n", "3", "--t", "5"], cwd=cwd,
-                                        text=True, encoding="utf-8", check=True, capture_output=True, timeout=30).stdout
+                output = executar("benchmark", endpoint, "--n", "3", "--t", "5").stdout
                 if Fixture.requests - before != 3 or f"{counter} 3" not in output.splitlines():
                     raise SystemExit(f"{nome} benchmark não executou e reportou três GETs: {output!r}")
+                if executar("benchmark", endpoint, "--n", "2", "-q").stdout.strip() or Fixture.requests - before != 5:
+                    raise SystemExit(f"{nome} benchmark -q deveria realizar dois GETs sem relatório")
+                invalido = executar("benchmark", endpoint, "--n", "1", sucesso=False)
+                if invalido.returncode != 1 or Fixture.requests - before != 5:
+                    raise SystemExit(f"{nome} aceitou uma amostra insuficiente")
         finally:
             server.shutdown()
             worker.join()
-    print("Go e CakePHP: version -v identificou cada versão e runtime, e benchmark realizou três GETs locais.")
+    print("Go e CakePHP: ajuda, completion, version e benchmark com três GETs e dois em modo silencioso conferidos.")
 
 
 def comparar_views_padrao(projeto, cake_root, php, php_args):
@@ -621,27 +669,33 @@ def comparar_diretorio_publico(projeto, cake_root, php, php_args):
         root = Path(directory)
         binary = root / ("server.exe" if windows else "server")
         subprocess.run(["go", "build", "-o", str(binary), "."], cwd=projeto, check=True, timeout=90)
+        ini = root / "php.ini"
+        ini.write_text("precision=9\n", encoding="ascii")
         configs = (
-            ("Go", [str(binary)], projeto),
-            ("CakePHP", [php, *php_args, "bin/cake.php"], cake_root),
+            ("Go", [str(binary)], projeto, []),
+            ("CakePHP", [php, *php_args, "bin/cake.php"], cake_root, []),
+            ("Go -I", [str(binary)], projeto, ["-I", str(ini)]),
+            ("CakePHP -I", [php, *php_args, "bin/cake.php"], cake_root, ["-I", str(ini)]),
         )
         public = root / "public"
         public.mkdir()
         (public / "fixture.txt").write_bytes(b"Vereda e CakePHP")
         # O runner PHP delega ao index.php do diretório selecionado.
         (public / "index.php").write_text(
-            "<?php if ($_SERVER['REQUEST_URI'] === '/fixture.txt') { return false; } http_response_code(404);",
+            "<?php if ($_SERVER['REQUEST_URI'] === '/fixture.txt') { return false; } "
+            "if ($_SERVER['REQUEST_URI'] === '/ini') { echo ini_get('precision'); return; } http_response_code(404);",
             encoding="ascii",
         )
         (root / "private.txt").write_bytes(b"arquivo fora do document root")
-        for name, cmd, cwd in configs:
+        for name, cmd, cwd, extra in configs:
             with socket.socket() as port_socket:
                 port_socket.bind(("127.0.0.1", 0))
                 port = port_socket.getsockname()[1]
             endpoint = f"http://127.0.0.1:{port}"
             with tempfile.TemporaryFile() as log:
-                run = subprocess.Popen([*cmd, "server", "-H", "127.0.0.1", "-p", str(port), "-d", str(public)],
-                                       cwd=cwd or root, stdout=log, stderr=subprocess.STDOUT, **process_group)
+                run = subprocess.Popen([*cmd, "server", "-H", "127.0.0.1", "-p", str(port), "-d", str(public), *extra],
+                                       cwd=cwd or root, env={**os.environ, "PHP": php},
+                                       stdout=log, stderr=subprocess.STDOUT, **process_group)
                 try:
                     deadline = monotonic() + 12
                     while True:
@@ -655,6 +709,10 @@ def comparar_diretorio_publico(projeto, cake_root, php, php_args):
                                 log.seek(0)
                                 raise RuntimeError(f"{name}: servidor não respondeu: {log.read().decode(errors='replace')}")
                             sleep(0.15)
+                    if extra:
+                        with urlopen(endpoint + "/ini", timeout=2) as response:
+                            if response.read() != b"9":
+                                raise RuntimeError(f"{name}: não carregou o php.ini indicado")
                     with urlopen(Request(endpoint + "/fixture.txt", method="HEAD"), timeout=2) as response:
                         if response.status != 200 or response.read():
                             raise RuntimeError(f"{name}: resposta HEAD inesperada")
@@ -681,7 +739,69 @@ def comparar_diretorio_publico(projeto, cake_root, php, php_args):
                     probe.settimeout(1)
                     if probe.connect_ex(("127.0.0.1", port)) == 0:
                         raise RuntimeError(f"{name}: listener ainda aberto")
-    print("Go e CakePHP: diretório público selecionado, GET/HEAD e encerramento conferidos.")
+    print("Go e CakePHP: diretório público selecionado, php.ini, GET/HEAD e encerramento conferidos.")
+
+
+def comparar_frankenphp(projeto, cake_root):
+    """Executa os dois comandos server -f com o mesmo FrankenPHP no Docker."""
+    import socket
+    import tempfile
+    from time import monotonic
+    from urllib.error import URLError
+
+    def docker(*args):
+        return subprocess.run(["docker", *args], check=True, text=True, stdout=subprocess.PIPE,
+                              timeout=40).stdout.strip()
+
+    with tempfile.TemporaryDirectory(prefix="vereda-franken-") as directory:
+        root = Path(directory).resolve()
+        public = root / "public"
+        public.mkdir()
+        (public / "index.php").write_text("<?php echo 'franken-' . PHP_MAJOR_VERSION;", encoding="ascii")
+        (public / "pauta.txt").write_text("pauta", encoding="ascii")
+        arch = docker("version", "--format", "{{.Server.Arch}}")
+        subprocess.run(["go", "build", "-o", str(root / "demo"), "."], cwd=projeto, check=True,
+                       env={**os.environ, "CGO_ENABLED": "0", "GOOS": "linux", "GOARCH": arch}, timeout=420)
+        for name, entry, args in (("Go", "/fixture/demo", []), ("CakePHP", "php85", ["bin/cake.php"])):
+            app = Path(cake_root if name == "CakePHP" else projeto).resolve()
+            mounts = ["--tmpfs", "/lab/tmp", "--tmpfs", "/lab/logs"] if name == "CakePHP" else []
+            container = docker("create", "--init", "--stop-signal", "SIGINT", "-p", "127.0.0.1::8765",
+                               "-v", f"{root}:/fixture:ro", "-v", f"{app}:/lab:ro", "-w", "/lab",
+                               *mounts, "--entrypoint", entry,
+                               "vereda-frankenphp:8.5", *args, "server", "-f", "-H", "0.0.0.0",
+                               "-p", "8765", "-d", "/fixture/public")
+            try:
+                docker("start", container)
+                port = int(docker("port", container, "8765/tcp").rsplit(":", 1)[1])
+                endpoint = f"http://127.0.0.1:{port}"
+                deadline = monotonic() + 35
+                while True:
+                    try:
+                        with urlopen(endpoint + "/", timeout=3) as response:
+                            if response.read() != b"franken-8":
+                                raise RuntimeError(f"{name}: index.php não foi executado")
+                        break
+                    except (URLError, OSError):
+                        if monotonic() > deadline or docker("inspect", "-f", "{{.State.Running}}", container) != "true":
+                            raise
+                        sleep(0.3)
+                with urlopen(endpoint + "/pauta.txt", timeout=3) as response:
+                    if response.read() != b"pauta":
+                        raise RuntimeError(f"{name}: raiz pública incorreta")
+                docker("stop", "-t", "10", container)
+                code = docker("inspect", "-f", "{{.State.ExitCode}}", container)
+                if code not in ("0", "130"):
+                    raise RuntimeError(f"{name}: encerramento do servidor com código {code}")
+                with socket.socket() as probe:
+                    probe.settimeout(1)
+                    if probe.connect_ex(("127.0.0.1", port)) == 0:
+                        raise RuntimeError(f"{name}: porta ainda aberta após o encerramento")
+            except Exception:
+                print(docker("logs", "--tail", "12", container))
+                raise
+            finally:
+                docker("rm", "-f", container)
+    print("Go e CakePHP: server -f executou PHP, serviu arquivo estático e encerrou o FrankenPHP.")
 
 
 def comparar_protecao_formulario(projeto, cake_root, php, php_args):
@@ -996,6 +1116,17 @@ def comparar_smtp_auth(cake_root, php):
     subprocess.run(["go", "test", "./mailer", "-run", "^TestAuthComoCake$", "-count=1", "-v"],
                    env=env, cwd=root, check=True, timeout=300)
     print("Go e CakePHP: escolha de PLAIN, LOGIN e XOAUTH2, recuo de PLAIN para LOGIN e recusas conferidos.")
+
+
+def comparar_bake_controles(cake_root, php):
+    """Compara os campos que o bake gera para cada tipo de coluna (texto,
+    texto longo, booleano, inteiro, obrigatórios e opcionais) com o
+    FormHelper::control() do CakePHP."""
+    root = Path(__file__).resolve().parents[1]
+    env = {**os.environ, "VEREDA_CAKE_PHP": php, "VEREDA_CAKE_APP": str(Path(cake_root).resolve())}
+    subprocess.run(["go", "test", "./view", "-run", "^TestControlesDoBakeComoCake$", "-count=1", "-v"],
+                   env=env, cwd=root, check=True, timeout=180)
+    print("Go e CakePHP: text, textarea, checkbox e number, vazios e preenchidos, conferidos.")
 
 
 CAKE_MIGRATION = """<?php
@@ -3122,11 +3253,15 @@ def comparar_manutencao(servidor_go, console_go, cake_root, php, php_args, banco
 
     cake_rotas = tabela(rodar("CakePHP", "manut", "routes").stdout)
     for prefixo in ("admin:", "api:"):
-        go_saida = rodar("Go", "manut", "routes", "list", "--prefix", prefixo, "--sort").stdout.splitlines()[1:]
+        go_saida = rodar("Go", "manut", "routes", "--prefix", prefixo, "--sort").stdout.splitlines()[1:]
         go = sorted((c[0], c[1], c[-1]) for c in (re.split(r"\s{2,}", l.strip()) for l in go_saida))
         cake = sorted((c[0], c[1], c[6]) for c in cake_rotas if c[0].startswith(prefixo))
         conferir(f"rotas {prefixo}", go, cake)
         print(f"Go e CakePHP: {len(go)} rotas com nome no escopo {prefixo} com o mesmo modelo e método.")
+    for nome in comandos:
+        conferir(f"{nome} routes -q", rodar(nome, "manut", "routes", "-q").stdout.strip(), "")
+        if not rodar(nome, "manut", "routes", "check", codigo=1).stderr.strip():
+            raise SystemExit(f"{nome} routes check sem URL não diagnosticou a falha")
     for alvo in ("/admin/articles/primeira-pauta", "/api/articles/10/tags/1", "/api/articles/10"):
         go_linha = rodar("Go", "manut", "routes", "check", alvo).stdout.splitlines()[1]
         nome_go, _, params_go = re.split(r"\s{2,}", go_linha.strip())
@@ -3149,11 +3284,14 @@ def comparar_manutencao(servidor_go, console_go, cake_root, php, php_args, banco
         rodar(nome, "manut", "cache", "clear", "catalog")
         sequencia.append(estado())
         conferir(f"{nome} cache", sequencia, [["miss"], ["hit"], ["miss"], ["hit"], ["miss"]])
+        conferir(f"{nome} cache antes de clear_all", estado(), ["hit"])
+        conferir(f"{nome} cache clear_all -q", rodar(nome, "manut", "cache", "clear_all", "-q").stdout.strip(), "")
+        conferir(f"{nome} cache depois de clear_all", estado(), ["miss"])
         if "- catalog" not in rodar(nome, "manut", "cache", "list").stdout.splitlines():
             raise SystemExit(f"{nome}: cache list sem catalog")
         for args in (("cache", "clear", "inexistente"), ("cache", "clear_group", "inexistente")):
             rodar(nome, "manut", *args, codigo=1)
-    print("Go e CakePHP: clear_group e clear invalidaram o catálogo em cache (miss, hit, miss, hit, miss); "
+    print("Go e CakePHP: clear_group, clear e clear_all invalidaram o catálogo em cache; "
           "configuração e grupo inexistentes terminaram com código 1.")
 
     # Cache de esquema: as mesmas tabelas gravadas e removidas.
@@ -3165,14 +3303,18 @@ def comparar_manutencao(servidor_go, console_go, cake_root, php, php_args, banco
         "CakePHP": lambda: len(list(modelos.glob(f"{banco}_cake_model_default_*"))),
     }
     rodar("CakePHP", "manut", "schema_cache", "clear")
-    go = gravadas(rodar("Go", "manut", "schema_cache", "build", "--verbose").stdout)
-    cake = gravadas(rodar("CakePHP", "manut", "schema_cache", "build", "-v").stdout)
+    go = gravadas(rodar("Go", "manut", "schema_cache", "build", "-c", "default", "-v").stdout)
+    cake = gravadas(rodar("CakePHP", "manut", "schema_cache", "build", "-c", "default", "-v").stdout)
     conferir("schema_cache build", go, cake)
     conferir("arquivos do cache de esquema", contar["Go"](), contar["CakePHP"]())
     if contar["Go"]() != len(go) or "articles" not in go:
         raise SystemExit(f"schema_cache: {contar['Go']()} arquivos para {go}")
-    rodar("Go", "manut", "schema_cache", "clear")
-    rodar("CakePHP", "manut", "schema_cache", "clear")
+    for nome in comandos:
+        rodar(nome, "manut", "schema_cache", "build", "-c", "inexistente", codigo=1)
+        conferir(f"{nome} cache intacto", contar[nome](), len(go))
+        rodar(nome, "manut", "schema_cache", "clear", "articles", "--connection", "default")
+        conferir(f"{nome} limpeza de uma tabela", contar[nome](), len(go)-1)
+        rodar(nome, "manut", "schema_cache", "clear", "--connection", "default")
     conferir("cache de esquema depois do clear", (contar["Go"](), contar["CakePHP"]()), (0, 0))
     print(f"Go e CakePHP: schema_cache build gravou as mesmas {len(go)} tabelas e clear removeu todas.")
 
@@ -3186,8 +3328,7 @@ def comparar_manutencao(servidor_go, console_go, cake_root, php, php_args, banco
 
     def extrair(nome, *extra, entrada=""):
         args = ["i18n", "extract", "--paths", str(fontes[nome]), "--output", str(saidas[nome])]
-        if nome == "CakePHP":
-            args += ["--merge", "no", "--extract-core", "no"]
+        args += ["--merge", "no", "--extract-core", "no"]
         return rodar(nome, "manut", *args, *extra, entrada=entrada)
 
     def catalogo(nome):
@@ -3220,6 +3361,28 @@ def comparar_manutencao(servidor_go, console_go, cake_root, php, php_args, banco
     if catalogo("Go") != antes | {("", "Nova pauta", "")}:
         raise SystemExit(f"catálogo atualizado inesperado: {catalogo('Go')}")
     rodar("Go", "manut", "i18n", "extract", "--paths", str(pasta / "nada"), "--output", str(saidas["Go"]), codigo=1)
+    for nome, extra in (("Go", "extra.go"), ("CakePHP", "Extra.php")):
+        folder = fontes[nome] / "ignorar"
+        folder.mkdir()
+        code = ('package main\nimport "github.com/gabrielsouto/vereda/i18n"\n'
+                'func ign(t i18n.Translator) { t.Text("editorial", "Ignorar") }'
+                if nome == "Go" else "<?php echo __d('editorial', 'Ignorar');")
+        (folder / extra).write_text(code, encoding="utf-8")
+        options = ["i18n", "extract", "--paths", str(fontes[nome]), "--output", str(saidas[nome]),
+                   "--merge", "yes", "--extract-core", "no", "--no-location", "--overwrite", "-p", "Caderno"]
+        merged = saidas[nome] / "default.pot"
+        rodar(nome, "manut", *options, "--exclude", "ignorar")
+        text = merged.read_text(encoding="utf-8")
+        if "#: " in text or 'msgid "Ignorar"' in text or 'msgid "Nova pauta"' not in text or "msgid_plural" not in text:
+            raise SystemExit(f"{nome} catálogo unificado ou exclusões divergentes: {text}")
+        rodar(nome, "manut", *options, "--files", str(fontes[nome] / extra))
+        text = merged.read_text(encoding="utf-8")
+        if re.findall(r'^msgid "(.+)"$', text, re.MULTILINE) != ["Nova pauta"]:
+            raise SystemExit(f"{nome} não restringiu a extração ao arquivo indicado")
+        result = rodar(nome, "manut", "i18n", "init", "pt_BR", "-p", "Caderno", entrada=f"{saidas[nome]}\n")
+        if "caderno" not in result.stdout.lower() or (saidas[nome] / "pt_BR" / "default.po").read_bytes() != merged.read_bytes():
+            raise SystemExit(f"{nome} i18n init do plugin Caderno divergiu: {result.stdout}")
+    print("Go e CakePHP: plugin Caderno, seleção de arquivos, exclusão, merge e ausência de referências conferidos.")
     print(f"Go e CakePHP: i18n extract gerou o mesmo editorial.pot ({len(antes)} mensagens, com plural); "
           "sem confirmação o arquivo ficou como estava e com --overwrite ganhou a mensagem nova.")
     comparar_geracao_rotas(servidor_go, cake_root, php, php_args)
@@ -3555,6 +3718,11 @@ def comparar_counter_cache(go_binary, cake_root, php, php_args, banco, base_test
         return [tuple(map(int, linha.split())) for linha in consulta(sql).splitlines() if linha.strip()]
 
     original = linhas("SELECT id, article_count FROM users ORDER BY id;")
+    editorial = "SELECT id, editorial_total, editorial_open, editorial_priority FROM users ORDER BY id;"
+    anteriores = linhas(editorial)
+    if linhas("SELECT COUNT(*) FROM editorial_notes;") != [(0,)]:
+        raise SystemExit("A comparação de contadores requer a fixture inicial sem notas editoriais")
+    marca = "counter_" + uuid4().hex
     esperado = linhas("SELECT id, (SELECT COUNT(*) FROM articles WHERE user_id = users.id) FROM users ORDER BY id;")
     if [id for id, _ in esperado] != [7, 9] or [n for _, n in esperado] != [2, 1]:
         raise SystemExit("A base não contém os autores e os artigos da fixture inicial")
@@ -3563,8 +3731,13 @@ def comparar_counter_cache(go_binary, cake_root, php, php_args, banco, base_test
         ("CakePHP", [php, *php_args, "bin/cake.php"], Path(cake_root).resolve()),
     )
     try:
+        consulta(f"""INSERT INTO editorial_notes (user_id, subject, state, priority, recorded_at, revised_at) VALUES
+            (7, '{marca}', 'open', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+            (7, '{marca}', 'open', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+            (7, '{marca}', 'closed', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+            (9, '{marca}', 'closed', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);""")
         for nome, comando, cwd in comandos:
-            consulta("UPDATE users SET article_count = 42;")
+            consulta("UPDATE users SET article_count = 42, editorial_total = 42, editorial_open = 42, editorial_priority = 42;")
             for args, want in (
                 (["-a", "Users", "-l", "1", "-p", "2"], [(7, 42), esperado[1]]),
                 (["--limit", "1"], esperado),
@@ -3574,9 +3747,22 @@ def comparar_counter_cache(go_binary, cake_root, php, php_args, banco, base_test
                                      text=True, encoding="utf-8", capture_output=True, timeout=30)
                 if res.returncode != 0 or linhas("SELECT id, article_count FROM users ORDER BY id;") != want:
                     raise SystemExit(f"{nome} counter_cache divergiu: {args!r}\n{res.stdout}\n{res.stderr}")
+            for args, want in (
+                (["-a", "Users", "-l", "1", "-p", "2"], [(7, 42, 42, 42), (9, 1, 0, 0)]),
+                (["--limit", "1", "-v"], [(7, 3, 2, 1), (9, 1, 0, 0)]),
+                (["-q"], [(7, 3, 2, 1), (9, 1, 0, 0)]),
+            ):
+                res = subprocess.run([*comando, "counter_cache", "EditorialNotes", *args], cwd=cwd, env=env,
+                                     text=True, encoding="utf-8", capture_output=True, timeout=30)
+                got = linhas(editorial)
+                if res.returncode or got != want or ("-q" in args and res.stdout.strip()):
+                    raise SystemExit(f"{nome} EditorialNotes {args}: {got!r} != {want!r}\n{res.stdout}\n{res.stderr}")
     finally:
+        consulta(f"DELETE FROM editorial_notes WHERE subject = '{marca}';")
+        consulta("\n".join(f"UPDATE users SET editorial_total={total}, editorial_open={abertas}, "
+                          f"editorial_priority={prioridade} WHERE id={id};" for id, total, abertas, prioridade in anteriores))
         consulta("\n".join(f"UPDATE users SET article_count = {n} WHERE id = {id};" for id, n in original))
-    print("Go e CakePHP: counter_cache atualizou apenas a página 2, recuperou todos os contadores e pôde ser repetido.")
+    print("Go e CakePHP: counter_cache de Articles e EditorialNotes conferido por página, filtros e repetição.")
 
 
 def comparar_sessao_padrao(projeto, cake_root, php, php_args, banco, base_teste, motor="database"):
@@ -3935,6 +4121,7 @@ parser.add_argument("--geracao-rotas", action="store_true", help="Compara URLs g
 parser.add_argument("--instalacao-padrao", nargs="?", const="desenvolvimento", choices=("desenvolvimento", "producao"),
                     help="Compara duas aplicações novas, nas portas --go e --cake")
 parser.add_argument("--console-padrao", help="Binário vereda para comparar version e benchmark via CLI")
+parser.add_argument("--console-aplicacao", help="Projeto gerado para comparar comandos em desenvolvimento e produção")
 parser.add_argument("--views-padrao", help="Diretório gerado pelo Bake para comparar Ajax, Flash e e-mail")
 parser.add_argument("--configuracao-logs", help="Diretório gerado pelo Bake para comparar a configuração de logs")
 parser.add_argument("--configuracao-cache", help="Diretório gerado pelo Bake para comparar os perfis de cache")
@@ -3943,6 +4130,7 @@ parser.add_argument("--configuracao-bancos", help="Diretório gerado pelo Bake p
 parser.add_argument("--configuracao-locale", help="Diretório gerado pelo Bake para comparar locale, tradução e fuso")
 parser.add_argument("--postgres-padrao", help="Diretório gerado pelo Bake para comparar PostgreSQL")
 parser.add_argument("--servidor-padrao", help="Diretório do projeto gerado para comparar o servidor de desenvolvimento")
+parser.add_argument("--frankenphp-padrao", help="Projeto gerado para comparar server -f no Docker")
 parser.add_argument("--escopo-plugins", action="store_true", help="Compara registro e rota de um plugin")
 parser.add_argument("--compilacao-templates", help="Diretório do Bake para comparar compilação de templates")
 parser.add_argument("--seeds-padrao", help="Diretório do Bake para comparar migrations e seeds (exige --console-cake)")
@@ -3953,8 +4141,13 @@ parser.add_argument("--cache-memcached", default="127.0.0.1:11211", help="Memcac
 parser.add_argument("--locks-engines", action="store_true", help="Compara os engines de lock com os do CakePHP em Docker, inclusive disputa entre processos (exige --console-cake)")
 parser.add_argument("--logs-engines", action="store_true", help="Compara os engines de log com os do CakePHP (exige --console-cake)")
 parser.add_argument("--smtp-auth", action="store_true", help="Compara o AUTH SMTP com o SmtpTransport do CakePHP (exige --console-cake)")
+parser.add_argument("--dotenv", action="store_true", help="Compara arquivos .env com o Loader da instalação CakePHP")
+parser.add_argument("--chave-contador", action="store_true", help="Compara o CounterCache com bindingKey textual em SQLite")
+parser.add_argument("--bake-controles", action="store_true",
+                    help="Compara os campos de formulário do bake com o FormHelper do CakePHP (exige --console-cake)")
 parser.add_argument("--filtros-templates", action="store_true", help="Compara os filtros do TwigView com os do pacote view (exige --console-cake)")
 parser.add_argument("--protecao-formulario", help="Diretório gerado pelo Bake para comparar a proteção dos formulários")
+parser.add_argument("--traducoes-registro", help="Projeto gerado para comparar traduções EAV em SQLite")
 parser.add_argument("--schemas-padrao", help="Diretório gerado pelo Bake para comparar DDL de sessão e tradução no laboratório")
 parser.add_argument("--sessao-padrao", help="Diretório gerado pelo Bake para comparar o store de sessões configurado")
 parser.add_argument("--motor-sessao", choices=("database", "file", "cache", "custom"), default="database", help="Motor usado com --sessao-padrao")
@@ -3984,6 +4177,23 @@ parser.add_argument("--banco", choices=["sqlserver", "mysql"], default="sqlserve
                     help="Banco dos servidores comparados, usado para restaurar os dados ao final")
 parser.add_argument("--base-teste", help="Base descartável criada com -BancoTeste (vereda_teste_ seguido de 12 dígitos hexadecimais)")
 args = parser.parse_args()
+
+if args.traducoes_registro:
+    if not args.console_cake:
+        parser.error("--traducoes-registro exige --console-cake")
+    fixture = Path(__file__).resolve().parents[1] / "reference" / "cake-standard" / "records-fixture.php"
+    result = subprocess.run([args.console_php, *args.console_php_arg, str(fixture)], cwd=args.console_cake,
+                            check=True, stdout=subprocess.PIPE, timeout=30)
+    records = json.loads(result.stdout)
+    if not isinstance(records, dict) or set(records) != {"pt_BR", "en_US", "fr_FR"}:
+        raise SystemExit("Resposta inesperada do TranslateBehavior")
+    check = subprocess.run(["go", "test", "-v", "-run", "^TestTraducoesDeRegistro$", "-count=1", "."],
+                           cwd=args.traducoes_registro, stdout=subprocess.PIPE, timeout=180,
+                           env={**os.environ, "VEREDA_CAKE_RECORDS": json.dumps(records)})
+    if check.returncode or b"--- PASS: TestTraducoesDeRegistro " not in check.stdout:
+        raise SystemExit(check.stdout.decode(errors="replace"))
+    print("Traduções EAV conferidas em pt_BR, en_US e fr_FR.")
+    raise SystemExit(0)
 
 if args.schemas_padrao:
     if not args.console_cake:
@@ -4063,6 +4273,28 @@ if args.smtp_auth:
     comparar_smtp_auth(args.console_cake, args.console_php)
     raise SystemExit(0)
 
+if args.chave_contador:
+    if not args.console_cake:
+        parser.error("--chave-contador exige --console-cake")
+    env = {**os.environ, "VEREDA_CAKE_PHP": args.console_php, "VEREDA_CAKE_APP": str(Path(args.console_cake).resolve())}
+    subprocess.run(["go", "-C", "examples/cms", "test", ".", "-run", "^TestCounterCachePorCodigo$", "-count=1", "-v"],
+                   cwd=Path(__file__).resolve().parents[1], env=env, check=True, timeout=180)
+    raise SystemExit(0)
+
+if args.dotenv:
+    if not args.console_cake:
+        parser.error("--dotenv exige --console-cake")
+    env = {**os.environ, "VEREDA_CAKE_PHP": args.console_php, "VEREDA_CAKE_APP": str(Path(args.console_cake).resolve())}
+    subprocess.run(["go", "test", "github.com/gabrielsouto/vereda/config", "-run", "^TestDotenvComoCake$", "-count=1", "-v"],
+                   cwd=Path(__file__).resolve().parents[1], env=env, check=True, timeout=180)
+    raise SystemExit(0)
+
+if args.bake_controles:
+    if not args.console_cake:
+        parser.error("--bake-controles exige --console-cake")
+    comparar_bake_controles(args.console_cake, args.console_php)
+    raise SystemExit(0)
+
 if args.filtros_templates:
     if not args.console_cake:
         parser.error("--filtros-templates exige --console-cake")
@@ -4073,6 +4305,12 @@ if args.escopo_plugins:
     if not args.console_cake:
         parser.error("--escopo-plugins exige --console-cake")
     comparar_escopo_plugins(args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.frankenphp_padrao:
+    if not args.console_cake:
+        parser.error("--frankenphp-padrao exige --console-cake")
+    comparar_frankenphp(args.frankenphp_padrao, args.console_cake)
     raise SystemExit(0)
 
 if args.servidor_padrao:
@@ -4091,6 +4329,16 @@ if args.configuracao_locale:
     if not args.console_cake:
         parser.error("--configuracao-locale exige --console-cake")
     comparar_configuracao_locale(args.configuracao_locale, args.console_cake, args.console_php, args.console_php_arg)
+    raise SystemExit(0)
+
+if args.console_aplicacao:
+    import tempfile
+    if not args.console_cake:
+        parser.error("--console-aplicacao exige --console-cake")
+    with tempfile.TemporaryDirectory(prefix="vereda-console-") as directory:
+        binary = Path(directory) / ("app.exe" if os.name == "nt" else "app")
+        subprocess.run(["go", "build", "-o", str(binary), "."], cwd=args.console_aplicacao, check=True, timeout=180)
+        comparar_console_padrao(binary, args.console_cake, args.console_php, args.console_php_arg, args.console_aplicacao)
     raise SystemExit(0)
 
 if args.console_padrao:

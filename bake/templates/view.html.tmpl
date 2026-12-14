@@ -25,6 +25,8 @@
                         {{end}}
                     </td>
 [[- end]]
+[[- else if eq .GoType "bool"]]
+                    <td>[[if .Nullable]]{{with .[[.Go]]}}{{if eq (print .) "true"}}Sim{{else}}Não{{end}}{{end}}[[else]]{{if .[[.Go]]}}Sim{{else}}Não{{end}}[[end]]</td>
 [[- else]]
                     <td>[[if .Nullable]]{{with .[[.Go]]}}{{.}}{{end}}[[else]]{{.[[.Go]]}}[[end]]</td>
 [[- end]]

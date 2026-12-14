@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"weak"
@@ -27,6 +28,7 @@ type RouteInfo struct {
 
 	segments []routeSegment
 	patterns map[string]*regexp.Regexp
+	pass     []string
 }
 
 // routeTable guarda só dados das rotas, sem handlers: o registro não
@@ -91,6 +93,12 @@ func GenerateRoute(mux *http.ServeMux, name string, destination Destination, opt
 		params := make(map[string]string, len(options.Params)+len(positional))
 		maps.Copy(params, options.Params)
 		remaining := positional
+		if len(candidate.pass) > 0 && (name == "" || len(positional) > 0) {
+			if len(remaining) < len(candidate.pass) || !slices.Equal(remaining[:len(candidate.pass)], candidate.pass) {
+				continue
+			}
+			remaining = remaining[len(candidate.pass):]
+		}
 		for _, segment := range candidate.segments {
 			if segment.key != "" && params[segment.key] == "" && len(remaining) > 0 {
 				params[segment.key] = remaining[0]

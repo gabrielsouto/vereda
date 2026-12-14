@@ -21,6 +21,7 @@ import (
 type Column struct {
 	Name       string // title
 	Kind       string // "int", "string" ou "bool"
+	Type       string // tipo SQL em minúsculas, como varchar(40) ou datetime
 	NotNull    bool
 	MaxLength  int // 0 quando o tipo não tem tamanho
 	PrimaryKey bool
@@ -232,7 +233,7 @@ func (r sqliteReader) columns(ctx context.Context, table string) ([]Column, erro
 			rows.Close()
 			return nil, err
 		}
-		c.Kind, c.NotNull, c.PrimaryKey = kindOf(typ), notNull == 1, pk > 0
+		c.Kind, c.Type, c.NotNull, c.PrimaryKey = kindOf(typ), strings.ToLower(typ), notNull == 1, pk > 0
 		if m := sizeRe.FindStringSubmatch(typ); m != nil {
 			c.MaxLength, _ = strconv.Atoi(m[1])
 		}
@@ -327,7 +328,7 @@ ORDER BY c.column_id`, "dbo."+table)
 		if err := rows.Scan(&c.Name, &typ, &nullable, &maxBytes, &pk, &unique); err != nil {
 			return nil, err
 		}
-		c.Kind, c.NotNull, c.PrimaryKey, c.Unique = kindOf(typ), !nullable, pk == 1, unique == 1
+		c.Kind, c.Type, c.NotNull, c.PrimaryKey, c.Unique = kindOf(typ), strings.ToLower(typ), !nullable, pk == 1, unique == 1
 		if maxBytes > 0 {
 			switch strings.ToLower(typ) {
 			case "char", "varchar":
@@ -435,7 +436,7 @@ ORDER BY c.ORDINAL_POSITION`, table)
 		if err := rows.Scan(&c.Name, &typ, &c.NotNull, &c.MaxLength, &c.PrimaryKey, &c.Unique); err != nil {
 			return nil, err
 		}
-		c.Kind = kindOf(typ)
+		c.Kind, c.Type = kindOf(typ), strings.ToLower(typ)
 		if c.Kind != "string" {
 			c.MaxLength = 0
 		}
@@ -470,4 +471,35 @@ ORDER BY k.TABLE_NAME, k.COLUMN_NAME`, table)
 
 func (r mysqlReader) tables(ctx context.Context) ([]string, error) {
 	return stringList(ctx, r.db, `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> 'vereda_migrations' ORDER BY TABLE_NAME`)
+}
+
+// ignoredTables são as que o TableScanner do Cake não oferece ao bake.
+var ignoredTables = []string{"i18n", "cake_sessions", "sessions"}
+
+// Tables lista as tabelas que o bake pode gerar, como o TableScanner do
+// Cake: ficam de fora as de sessão e i18n e as do próprio framework
+// (vereda_*, como os históricos de migrations, seeds, filas e locks, também
+// os de plugins), no papel das cake_* e phinxlog do Cake.
+func Tables(ctx context.Context, db *sql.DB, dialect string) ([]string, error) {
+	var s schemaReader
+	switch dialect {
+	case "sqlite":
+		s = sqliteReader{db}
+	case "sqlserver":
+		s = sqlserverReader{db}
+	case "mysql":
+		s = mysqlReader{db}
+	case "postgres":
+		s = postgresReader{db: db, inspected: make(map[string]schema.Table)}
+	default:
+		return nil, fmt.Errorf("bake: dialeto desconhecido %q", dialect)
+	}
+	names, err := s.tables(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(names, func(name string) bool {
+		return slices.Contains(ignoredTables, name) || strings.HasPrefix(name, "vereda_") ||
+			strings.Contains(name, "_vereda_") || strings.Contains(name, "phinxlog")
+	}), nil
 }

@@ -141,6 +141,56 @@ func (f Form) Text(field, label string, maxLength int) template.HTML {
 	return f.wrap("text", field, label, control)
 }
 
+// OptionalText é o Text de uma coluna que aceita nulo: o Cake não marca
+// required quando o validador permite o campo vazio.
+func (f Form) OptionalText(field, label string, maxLength int) template.HTML {
+	control := `<input type="text" name="` + esc(field) + `" id="` + esc(domID(field)) + `" maxlength="` +
+		strconv.Itoa(maxLength) + `" value="` + esc(f.data.Values.Get(field)) + `"` + f.errorClass(field) + `>`
+	return f.wrapClass("input text", field, label, control)
+}
+
+// Textarea equivale ao control() de uma coluna text, que o FormHelper
+// desenha com rows="5".
+func (f Form) Textarea(field, label string, required bool) template.HTML {
+	attrs := ""
+	class := "input textarea"
+	if required {
+		attrs, class = ` required="required"`, class+" required"
+	}
+	control := `<textarea name="` + esc(field) + `" id="` + esc(domID(field)) + `"` + attrs + ` rows="5"` + f.errorClass(field) + `>` +
+		esc(f.data.Values.Get(field)) + `</textarea>`
+	return f.wrapClass(class, field, label, control)
+}
+
+// Number equivale ao control() de uma coluna inteira: type="number".
+func (f Form) Number(field, label string, required bool) template.HTML {
+	attrs := ""
+	class := "input number"
+	if required {
+		attrs, class = ` required="required"`, class+" required"
+	}
+	control := `<input type="number" name="` + esc(field) + `" id="` + esc(domID(field)) + `"` + attrs +
+		` value="` + esc(f.data.Values.Get(field)) + `"` + f.errorClass(field) + `>`
+	return f.wrapClass(class, field, label, control)
+}
+
+// Checkbox equivale ao control() de uma coluna boolean: o campo oculto "0"
+// garante o envio desmarcado, e o label envolve o checkbox "1".
+func (f Form) Checkbox(field, label string) template.HTML {
+	name, id := esc(field), esc(domID(field))
+	checked := ""
+	if v := f.data.Values.Get(field); v == "1" || v == "true" {
+		checked = ` checked="checked"`
+	}
+	class := "input checkbox"
+	if f.firstError(field) != "" {
+		class += " error"
+	}
+	return template.HTML(`<div class="` + class + `"><input type="hidden" name="` + name + `" value="0"><label for="` + id +
+		`"><input type="checkbox" name="` + name + `" value="1" id="` + id + `"` + checked + f.errorClass(field) + `>` + esc(label) +
+		`</label>` + f.errorHTML(field) + `</div>`)
+}
+
 // Select equivale a $this->Form->control($field, ['options' => ..., 'empty' => $empty]).
 func (f Form) Select(field, label, empty string, options []orm.Option) template.HTML {
 	return f.selectControl(field, label, empty, options, true)

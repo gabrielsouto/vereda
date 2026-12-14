@@ -79,6 +79,10 @@ func (a *Application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.mux.ServeHTTP(w, r)
 }
 
+// ServeMux permite inspecionar as rotas da aplicação e dos plugins no console.
+// Conclua todos os registros em StartWithRoutes, antes de atender requisições.
+func (a *Application) ServeMux() *http.ServeMux { return a.mux }
+
 // Plugins retorna os nomes carregados em ordem de dependência.
 func (a *Application) Plugins() []string { return slices.Clone(a.plugins) }
 

@@ -23,6 +23,18 @@ const ImportPath = "github.com/gabrielsouto/vereda/i18n"
 // importam o pacote i18n. Arquivos _test.go, testdata e vendor ficam de fora.
 // As referências usam caminho/arquivo.go:linha e cada domínio vira um .pot.
 func Extract(fsys fs.FS, paths ...string) (map[string]*File, error) {
+	return Extractor{}.Extract(fsys, paths...)
+}
+
+// Extractor configura a seleção de fontes e o diagnóstico das chamadas
+// cujo domínio ou mensagem não pode ser determinado estaticamente.
+type Extractor struct {
+	Exclude     []string
+	MarkerError func(file string, line int, method string)
+}
+
+// Extract aceita diretórios ou arquivos individuais no sistema fornecido.
+func (e Extractor) Extract(fsys fs.FS, paths ...string) (map[string]*File, error) {
 	if len(paths) == 0 {
 		paths = []string{"."}
 	}
@@ -34,7 +46,7 @@ func Extract(fsys fs.FS, paths ...string) (map[string]*File, error) {
 				return err
 			}
 			if d.IsDir() {
-				if base := d.Name(); name != root && (base == "testdata" || base == "vendor" || strings.HasPrefix(base, ".")) {
+				if base := d.Name(); name != root && (base == "testdata" || base == "vendor" || strings.HasPrefix(base, ".") || slices.Contains(e.Exclude, base)) {
 					return fs.SkipDir
 				}
 				return nil
@@ -47,7 +59,7 @@ func Extract(fsys fs.FS, paths ...string) (map[string]*File, error) {
 			if err != nil {
 				return err
 			}
-			return extractFile(domains, name, source)
+			return e.extractFile(domains, name, source)
 		})
 		if err != nil {
 			return nil, err
@@ -61,7 +73,7 @@ func Extract(fsys fs.FS, paths ...string) (map[string]*File, error) {
 	return domains, nil
 }
 
-func extractFile(domains map[string]*File, name string, source []byte) error {
+func (e Extractor) extractFile(domains map[string]*File, name string, source []byte) error {
 	files := token.NewFileSet()
 	file, err := parser.ParseFile(files, name, source, parser.SkipObjectResolution)
 	if err != nil {
@@ -88,13 +100,20 @@ func extractFile(domains map[string]*File, name string, source []byte) error {
 		default:
 			return true
 		}
+		markerError := func() {
+			if e.MarkerError != nil {
+				e.MarkerError(name, files.Position(call.Pos()).Line, selector.Sel.Name)
+			}
+		}
 		if len(call.Args) < need {
+			markerError()
 			return true
 		}
 		texts := make([]string, need)
 		for i := range need {
 			literal, ok := call.Args[i].(*ast.BasicLit)
 			if !ok || literal.Kind != token.STRING {
+				markerError()
 				return true
 			}
 			texts[i], _ = strconv.Unquote(literal.Value)

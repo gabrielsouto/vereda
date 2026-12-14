@@ -16,6 +16,9 @@ type CounterCache struct {
 	Column     string
 	Dependents string
 	ForeignKey string
+	// BindingKey é a coluna única do dono referenciada por ForeignKey.
+	// Quando vazia, a convenção é id.
+	BindingKey string
 	// Counts acrescenta contadores à coluna simples Column. Quando Column
 	// está vazio, Counts declara todos os contadores.
 	Counts []CounterField
@@ -27,7 +30,14 @@ type CounterField struct {
 	Filter Predicate
 }
 
-// Rebuild atualiza os contadores dos donos existentes em ordem de ID. Uma
+func (c CounterCache) bindingKey() string {
+	if c.BindingKey == "" {
+		return "id"
+	}
+	return c.BindingKey
+}
+
+// Rebuild atualiza os contadores dos donos em ordem da chave de ligação. Uma
 // página zero percorre todas as páginas e é adequada para executar novamente
 // uma recomputação interrompida. Cada lote usa a conexão fornecida pelo caller.
 func (c CounterCache) Rebuild(ctx context.Context, db Queryer, dialect Dialect, limit, page int) error {
@@ -37,7 +47,8 @@ func (c CounterCache) Rebuild(ctx context.Context, db Queryer, dialect Dialect, 
 	if dialect.limit == nil || limit < 1 || page < 0 {
 		return fmt.Errorf("orm: dialeto, limite ou página inválidos para recomputar contadores")
 	}
-	statement := dialect.limit("SELECT id FROM " + c.Owners + " ORDER BY id")
+	key := c.bindingKey()
+	statement := dialect.limit("SELECT " + key + " FROM " + c.Owners + " ORDER BY " + key)
 	for current := max(page, 1); ; current++ {
 		if current-1 > math.MaxInt/limit {
 			return fmt.Errorf("orm: página excede o intervalo da recomputação")
@@ -46,7 +57,7 @@ func (c CounterCache) Rebuild(ctx context.Context, db Queryer, dialect Dialect, 
 		if err != nil {
 			return err
 		}
-		if err := c.Refresh(ctx, db, ids...); err != nil {
+		if err := refreshCounters(ctx, db, c, ids); err != nil {
 			return err
 		}
 		if page > 0 || len(ids) < limit {
@@ -58,15 +69,16 @@ func (c CounterCache) Rebuild(ctx context.Context, db Queryer, dialect Dialect, 
 	}
 }
 
-func counterOwners(ctx context.Context, db Queryer, query string, limit, offset int) ([]int64, error) {
+func counterOwners(ctx context.Context, db Queryer, query string, limit, offset int) ([]any, error) {
 	rows, err := db.QueryContext(ctx, query, sql.Named("limit", limit), sql.Named("offset", offset))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var ids []int64
+	var ids []any
 	for rows.Next() {
-		var id int64
+		// Preserve o tipo retornado pelo driver, inclusive códigos com zeros.
+		var id any
 		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
@@ -78,6 +90,15 @@ func counterOwners(ctx context.Context, db Queryer, query string, limit, offset 
 // Refresh recalcula os donos afetados usando a conexão da gravação.
 // Numa transferência, informe o dono anterior e o novo.
 func (c CounterCache) Refresh(ctx context.Context, db Queryer, owners ...int64) error {
+	return refreshCounters(ctx, db, c, orderedOwners(owners))
+}
+
+// RefreshStrings atualiza donos identificados por códigos textuais.
+func (c CounterCache) RefreshStrings(ctx context.Context, db Queryer, owners ...string) error {
+	return refreshCounters(ctx, db, c, orderedOwners(owners))
+}
+
+func refreshCounters[K any](ctx context.Context, db Queryer, c CounterCache, owners []K) error {
 	fields, err := c.fields()
 	if err != nil {
 		return err
@@ -94,9 +115,9 @@ func (c CounterCache) Refresh(ctx context.Context, db Queryer, owners ...int64) 
 	if b.err != nil {
 		return b.err
 	}
-	statement := "UPDATE " + c.Owners + " SET " + strings.Join(sets, ", ") + " WHERE id = @owner"
+	statement := "UPDATE " + c.Owners + " SET " + strings.Join(sets, ", ") + " WHERE " + c.bindingKey() + " = @owner"
 	args := append(b.args, sql.Named("owner", int64(0)))
-	for _, id := range orderedOwners(owners) {
+	for _, id := range owners {
 		args[len(args)-1] = sql.Named("owner", id)
 		if _, err := db.ExecContext(ctx, statement, args...); err != nil {
 			return err
@@ -108,12 +129,21 @@ func (c CounterCache) Refresh(ctx context.Context, db Queryer, owners ...int64) 
 // Lock bloqueia os donos em ordem de ID na conexão da transação. Chame antes
 // de alterar os dependentes quando escritores concorrentes mantêm os contadores.
 func (c CounterCache) Lock(ctx context.Context, db Queryer, owners ...int64) error {
+	return lockCounters(ctx, db, c, orderedOwners(owners))
+}
+
+// LockStrings bloqueia donos por código textual na transação da gravação.
+func (c CounterCache) LockStrings(ctx context.Context, db Queryer, owners ...string) error {
+	return lockCounters(ctx, db, c, orderedOwners(owners))
+}
+
+func lockCounters[K any](ctx context.Context, db Queryer, c CounterCache, owners []K) error {
 	fields, err := c.fields()
 	if err != nil {
 		return err
 	}
-	table := Table[any]{DB: db, Projection: Projection[any]{Name: c.Owners}}
-	for _, id := range orderedOwners(owners) {
+	table := Table[any]{DB: db, KeyColumns: []string{c.bindingKey()}, Projection: Projection[any]{Name: c.Owners}}
+	for _, id := range owners {
 		if err := table.LockByKey(ctx, fields[0].Column, Key{id}); err != nil {
 			return err
 		}
@@ -122,7 +152,7 @@ func (c CounterCache) Lock(ctx context.Context, db Queryer, owners ...int64) err
 }
 
 func (c CounterCache) fields() ([]CounterField, error) {
-	for _, name := range []string{c.Owners, c.Dependents, c.ForeignKey} {
+	for _, name := range []string{c.Owners, c.Dependents, c.ForeignKey, c.bindingKey()} {
 		if !identifier.MatchString(name) {
 			return nil, fmt.Errorf("orm: identificador inválido no CounterCache %q", name)
 		}
@@ -144,7 +174,7 @@ func (c CounterCache) fields() ([]CounterField, error) {
 	return fields, nil
 }
 
-func orderedOwners(owners []int64) []int64 {
+func orderedOwners[K int64 | string](owners []K) []K {
 	ids := slices.Clone(owners)
 	slices.Sort(ids)
 	return slices.Compact(ids)

@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 
 	"github.com/gabrielsouto/vereda/cache"
 	"github.com/gabrielsouto/vereda/command"
@@ -20,9 +22,9 @@ import (
 // argumentos, o binário executa um comando em vez de servir HTTP.
 func maintenance() (*console.Program, error) {
 	app := console.New("cms")
-	err := command.Routes(app, func() ([]*http.ServeMux, error) {
+	err := command.RoutesContext(app, func(ctx context.Context) ([]*http.ServeMux, error) {
 		// As rotas só são registradas; o banco de demonstração basta.
-		db, err := data.Demo(context.Background())
+		db, err := data.Demo(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -42,10 +44,12 @@ func maintenance() (*console.Program, error) {
 		})
 	}
 	if err == nil {
-		err = command.I18nExtract(app)
-	}
-	if err == nil {
-		err = command.I18nInit(app, "locales", nil)
+		err = command.I18n(app, "locales", func(name string) (string, error) {
+			if name != "Caderno" {
+				return "", fmt.Errorf("plugin %q não disponível", name)
+			}
+			return filepath.Join("readingroom", "caderno"), nil
+		})
 	}
 	if err == nil {
 		err = command.Version(app)

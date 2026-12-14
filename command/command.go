@@ -7,23 +7,18 @@
 package command
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/gabrielsouto/vereda/cache"
 	"github.com/gabrielsouto/vereda/console"
-	"github.com/gabrielsouto/vereda/i18n"
 	"github.com/gabrielsouto/vereda/schema"
 	"github.com/gabrielsouto/vereda/web"
 )
@@ -37,13 +32,33 @@ func register(app *console.Program, commands ...console.Command) error {
 	return nil
 }
 
+func registerMaintenance(app *console.Program, commands ...console.Command) error {
+	for n := range commands {
+		commands[n].Options = append(commands[n].Options,
+			console.Option{Name: "quiet", Short: "q", Boolean: true, Help: "Oculta a saída normal"},
+			console.Option{Name: "verbose", Short: "v", Boolean: true, Help: "Mostra detalhes da operação"})
+	}
+	return register(app, commands...)
+}
+
+func maintenanceOutput(i *console.Invocation) io.Writer {
+	if i.Bool("quiet") {
+		return io.Discard
+	}
+	return i.Out()
+}
+
 // Routes registra listagem, conferência e geração de URLs, como os comandos
-// "bin/cake routes". O console Go não deixa um nome ser comando e
-// grupo ao mesmo tempo, por isso a listagem é "routes list". routes devolve
+// "bin/cake routes". A listagem aceita também "routes list". routes devolve
 // os ServeMux da aplicação na ordem do despacho: quando um deles encaminha
 // o restante a outro, a conferência tenta o seguinte.
 func Routes(app *console.Program, routes func() ([]*http.ServeMux, error)) error {
-	return register(app,
+	return RoutesContext(app, func(context.Context) ([]*http.ServeMux, error) { return routes() })
+}
+
+// RoutesContext propaga o cancelamento da execução ao bootstrap dos plugins.
+func RoutesContext(app *console.Program, routes func(context.Context) ([]*http.ServeMux, error)) error {
+	if err := registerMaintenance(app,
 		console.Command{
 			Name: "routes list", Summary: "Lista as rotas com nome.",
 			Options: []console.Option{
@@ -51,7 +66,7 @@ func Routes(app *console.Program, routes func() ([]*http.ServeMux, error)) error
 				{Name: "sort", Help: "Ordena pelo nome", Boolean: true},
 			},
 			Run: func(ctx context.Context, i *console.Invocation) error {
-				muxes, err := routes()
+				muxes, err := routes(ctx)
 				if err != nil {
 					return err
 				}
@@ -63,7 +78,7 @@ func Routes(app *console.Program, routes func() ([]*http.ServeMux, error)) error
 				if i.Bool("sort") {
 					slices.SortStableFunc(list, func(a, b web.RouteInfo) int { return strings.Compare(a.Name, b.Name) })
 				}
-				w := tabwriter.NewWriter(i.Out(), 0, 0, 2, ' ', 0)
+				w := tabwriter.NewWriter(maintenanceOutput(i), 0, 0, 2, ' ', 0)
 				fmt.Fprintln(w, "Route name\tURI template\tHost\tPrefix\tController\tAction\tMethod(s)")
 				for _, r := range list {
 					fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Name, r.Path, r.Host,
@@ -77,7 +92,7 @@ func Routes(app *console.Program, routes func() ([]*http.ServeMux, error)) error
 			Arguments: []console.Argument{{Name: "url", Help: "Caminho ou URL absoluta", Required: true}},
 			Options:   []console.Option{{Name: "method", Help: "Método HTTP", Default: http.MethodGet}},
 			Run: func(ctx context.Context, i *console.Invocation) error {
-				muxes, err := routes()
+				muxes, err := routes(ctx)
 				if err != nil {
 					return err
 				}
@@ -101,14 +116,17 @@ func Routes(app *console.Program, routes func() ([]*http.ServeMux, error)) error
 				if err != nil {
 					return err
 				}
-				w := tabwriter.NewWriter(i.Out(), 0, 0, 2, ' ', 0)
+				w := tabwriter.NewWriter(maintenanceOutput(i), 0, 0, 2, ' ', 0)
 				fmt.Fprintln(w, "Route name\tURI template\tParams")
 				fmt.Fprintf(w, "%s\t%s\t%s\n", route.Name, route.Path, encoded)
 				return w.Flush()
 			},
 		},
 		routesGenerate(routes),
-	)
+	); err != nil {
+		return err
+	}
+	return app.DefaultSubcommand("routes list")
 }
 
 // Cache registra "cache list", "cache clear", "cache clear_all" e
@@ -135,12 +153,12 @@ func Cache(app *console.Program, registry func() (*cache.Registry, error)) error
 		_, err := fmt.Fprintf(w, "Cleared %s cache\n", name)
 		return err
 	}
-	return register(app,
+	return registerMaintenance(app,
 		console.Command{
 			Name: "cache list", Summary: "Lista as configurações de cache.",
 			Run: withRegistry(func(_ context.Context, r *cache.Registry, i *console.Invocation) error {
 				for _, name := range r.Names() {
-					if _, err := fmt.Fprintln(i.Out(), "- "+name); err != nil {
+					if _, err := fmt.Fprintln(maintenanceOutput(i), "- "+name); err != nil {
 						return err
 					}
 				}
@@ -151,7 +169,7 @@ func Cache(app *console.Program, registry func() (*cache.Registry, error)) error
 			Name: "cache clear", Summary: "Limpa uma configuração de cache.",
 			Arguments: []console.Argument{{Name: "name", Help: "Nome da configuração", Required: true}},
 			Run: withRegistry(func(ctx context.Context, r *cache.Registry, i *console.Invocation) error {
-				return clear(ctx, r, i.Out(), i.Argument("name"))
+				return clear(ctx, r, maintenanceOutput(i), i.Argument("name"))
 			}),
 		},
 		console.Command{
@@ -159,7 +177,7 @@ func Cache(app *console.Program, registry func() (*cache.Registry, error)) error
 			Run: withRegistry(func(ctx context.Context, r *cache.Registry, i *console.Invocation) error {
 				var errs []error
 				for _, name := range r.Names() {
-					errs = append(errs, clear(ctx, r, i.Out(), name))
+					errs = append(errs, clear(ctx, r, maintenanceOutput(i), name))
 				}
 				return errors.Join(errs...)
 			}),
@@ -178,7 +196,7 @@ func Cache(app *console.Program, registry func() (*cache.Registry, error)) error
 						return err
 					}
 					for _, n := range cleared {
-						fmt.Fprintf(i.Out(), "Group %s cleared in %s\n", group, n)
+						fmt.Fprintf(maintenanceOutput(i), "Group %s cleared in %s\n", group, n)
 					}
 					return nil
 				}
@@ -192,7 +210,7 @@ func Cache(app *console.Program, registry func() (*cache.Registry, error)) error
 				if err := c.ClearGroup(ctx, group); err != nil {
 					return err
 				}
-				_, err := fmt.Fprintf(i.Out(), "Group %s cleared in %s\n", group, name)
+				_, err := fmt.Fprintf(maintenanceOutput(i), "Group %s cleared in %s\n", group, name)
 				return err
 			}),
 		},
@@ -203,10 +221,21 @@ func Cache(app *console.Program, registry func() (*cache.Registry, error)) error
 // argumento, operam todas as tabelas da conexão. Com --verbose, build lista
 // cada tabela gravada, como -v no CakePHP.
 func SchemaCache(app *console.Program, open func(context.Context) (schema.Cached, func() error, error)) error {
+	return SchemaCacheConnections(app, func(ctx context.Context, name string) (schema.Cached, func() error, error) {
+		if name != "default" {
+			return schema.Cached{}, nil, fmt.Errorf("conexão %q não configurada", name)
+		}
+		return open(ctx)
+	})
+}
+
+// SchemaCacheConnections abre somente a conexão pedida por -c ou --connection.
+func SchemaCacheConnections(app *console.Program, open func(context.Context, string) (schema.Cached, func() error, error)) error {
 	table := console.Argument{Name: "table", Help: "Só esta tabela"}
+	connection := console.Option{Name: "connection", Short: "c", Default: "default", Help: "Nome da conexão"}
 	run := func(action func(context.Context, schema.Cached, *console.Invocation) error) func(context.Context, *console.Invocation) error {
 		return func(ctx context.Context, i *console.Invocation) error {
-			cached, closer, err := open(ctx)
+			cached, closer, err := open(ctx, i.Option("connection"))
 			if err != nil {
 				return err
 			}
@@ -214,11 +243,11 @@ func SchemaCache(app *console.Program, open func(context.Context) (schema.Cached
 			return action(ctx, cached, i)
 		}
 	}
-	return register(app,
+	return registerMaintenance(app,
 		console.Command{
 			Name: "schema_cache build", Summary: "Lê as tabelas da base e grava o esquema no cache.",
 			Arguments: []console.Argument{table},
-			Options:   []console.Option{{Name: "verbose", Help: "Lista as tabelas gravadas", Boolean: true}},
+			Options:   []console.Option{connection},
 			Run: run(func(ctx context.Context, c schema.Cached, i *console.Invocation) error {
 				var tables []string
 				if name := i.Argument("table"); name != "" {
@@ -231,16 +260,17 @@ func SchemaCache(app *console.Program, open func(context.Context) (schema.Cached
 				if i.Bool("verbose") {
 					for _, name := range built {
 						// Mesma linha do SchemaCacheBuildCommand do Cake.
-						fmt.Fprintln(i.Out(), "Cached `"+name+"`")
+						fmt.Fprintln(maintenanceOutput(i), "Cached `"+name+"`")
 					}
 				}
-				_, err = fmt.Fprintln(i.Out(), "Cache build complete")
+				_, err = fmt.Fprintln(maintenanceOutput(i), "Cache build complete")
 				return err
 			}),
 		},
 		console.Command{
 			Name: "schema_cache clear", Summary: "Remove o esquema guardado no cache.",
 			Arguments: []console.Argument{table},
+			Options:   []console.Option{connection},
 			Run: run(func(ctx context.Context, c schema.Cached, i *console.Invocation) error {
 				var tables []string
 				if name := i.Argument("table"); name != "" {
@@ -249,89 +279,9 @@ func SchemaCache(app *console.Program, open func(context.Context) (schema.Cached
 				if err := c.Clear(ctx, tables...); err != nil {
 					return err
 				}
-				_, err := fmt.Fprintln(i.Out(), "Cache clear complete")
+				_, err := fmt.Fprintln(maintenanceOutput(i), "Cache clear complete")
 				return err
 			}),
 		},
 	)
-}
-
-// I18nExtract registra "i18n extract": lê o código Go das pastas de --paths
-// e grava um <domínio>.pot por domínio em --output, como
-// "bin/cake i18n extract". Um arquivo existente só é trocado com
-// --overwrite ou com a confirmação "y" na pergunta.
-func I18nExtract(app *console.Program) error {
-	return app.Register(console.Command{
-		Name: "i18n extract", Summary: "Extrai as mensagens traduzíveis para arquivos .pot.",
-		Options: []console.Option{
-			{Name: "paths", Help: "Pastas separadas por vírgula", Default: "."},
-			{Name: "output", Help: "Pasta dos arquivos .pot", Default: "locales"},
-			{Name: "overwrite", Help: "Sobrescreve arquivos existentes sem perguntar", Boolean: true},
-		},
-		Run: func(ctx context.Context, i *console.Invocation) error {
-			domains := map[string]*i18n.File{}
-			for _, dir := range strings.Split(i.Option("paths"), ",") {
-				dir = strings.TrimSpace(dir)
-				if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-					return fmt.Errorf("a pasta %q não existe", dir)
-				}
-				found, err := i18n.Extract(os.DirFS(dir), ".")
-				if err != nil {
-					return err
-				}
-				for domain, file := range found {
-					target := domains[domain]
-					if target == nil {
-						target = &i18n.File{Header: file.Header}
-						domains[domain] = target
-					}
-					for _, entry := range file.Entries {
-						for j, ref := range entry.References {
-							entry.References[j] = filepath.ToSlash(filepath.Join(dir, ref))
-						}
-						if existing, ok := target.Find(entry.Context, entry.ID); ok {
-							existing.References = append(existing.References, entry.References...)
-							continue
-						}
-						target.Entries = append(target.Entries, entry)
-					}
-				}
-			}
-			for _, file := range domains {
-				slices.SortFunc(file.Entries, func(a, b i18n.Entry) int {
-					return cmp.Or(strings.Compare(a.Context, b.Context), strings.Compare(a.ID, b.ID))
-				})
-			}
-			output := i.Option("output")
-			if err := os.MkdirAll(output, 0o755); err != nil {
-				return err
-			}
-			for _, domain := range slices.Sorted(maps.Keys(domains)) {
-				name := filepath.Join(output, domain+".pot")
-				if _, err := os.Stat(name); err == nil && !i.Bool("overwrite") {
-					answer, err := i.Ask(name + " já existe. Sobrescrever? (y/n) ")
-					if err != nil && !errors.Is(err, io.EOF) {
-						return err
-					}
-					if !strings.EqualFold(strings.TrimSpace(answer), "y") {
-						fmt.Fprintf(i.Out(), "Ignorado: %s\n", name)
-						continue
-					}
-				}
-				file, err := os.Create(name)
-				if err != nil {
-					return err
-				}
-				_, err = domains[domain].WriteTo(file)
-				if closeErr := file.Close(); err == nil {
-					err = closeErr
-				}
-				if err != nil {
-					return err
-				}
-				fmt.Fprintf(i.Out(), "Gravado: %s (%d mensagens)\n", name, len(domains[domain].Entries))
-			}
-			return nil
-		},
-	})
 }

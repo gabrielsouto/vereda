@@ -396,7 +396,13 @@ O `bake all` do Vereda lê o esquema de uma tabela e gera o CRUD completo, como 
 go -C examples/cms run ./cmd/bake all tags            # esquema do SQLite da demonstração
 go -C examples/cms run ./cmd/bake all tags --update   # regrava só os arquivos que ninguém editou
 go -C examples/cms run ./cmd/bake all tags --force    # sobrescreve arquivos existentes
+go -C examples/cms run ./cmd/bake model tags          # só a entidade e a Table
+go -C examples/cms run ./cmd/bake fixture tags --count 3
+go -C examples/cms run ./cmd/bake model               # lista as tabelas
+go -C examples/cms run ./cmd/bake all --everything    # todas as tabelas com id
 ```
+
+Como no Cake, `bake model`, `bake controller`, `bake template` e `bake fixture` geram cada parte em separado, e `all` no lugar do nome da tabela gera todas. Num projeto criado pelo `bake project`, os mesmos comandos rodam pela própria aplicação (`go run . bake all tags`), com os drivers e as `datasources` dela.
 
 Sem opção, arquivos existentes ficam como estão, como a resposta padrão `n` do Bake. O gerador guarda em `.bake/manifest.json` o hash do que gravou; `--update` compara com esse hash e só regrava o que continua igual ao gerado. Para criar uma aplicação nova ou um comando de console, veja [Bake de aplicações e comandos](docs/paridade-cakephp.md#bake-de-aplicações-e-comandos).
 
@@ -409,6 +415,7 @@ Com `CMS_SQLSERVER_DSN` ou `CMS_MYSQL_DSN` definido, o esquema vem do SQL Server
 | `controller/tags.go` | `Index` paginado, `View`, `Add`, `Edit` e `Delete` | `src/Controller/TagsController.php` |
 | `routes_tags.go` | `/tags`, `/tags/view/{id}`, `/tags/add`, `/tags/edit/{id}` e `/tags/delete/{id}` | as rotas de `fallbacks()` |
 | `templates/Tags/{index,view,add,edit}.html` | Telas com `Paginator->sort()`, `first`/`last`, `postLink` e select múltiplo | `templates/Tags/*.php` |
+| `fixture/tags.go` | `TagsRecords` e a `testsuite.Fixture` que os insere | `tests/Fixture/TagsFixture.php` |
 | `tags_baked_test.go` | Percorre o CRUD no SQLite | `tests/TestCase/...` |
 
 **O gerador mora no framework e o comando, na aplicação.**

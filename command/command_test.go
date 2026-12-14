@@ -51,6 +51,12 @@ func TestRotasDoEscopoEConferencia(t *testing.T) {
 	}
 
 	code, out, errs := exec("", "routes", "list", "--prefix", "admin:", "--sort")
+	if alias, text, _ := exec("", "routes", "--prefix", "admin:", "--sort"); alias != code || text != out {
+		t.Fatalf("routes divergiu da listagem explícita: %d %q", alias, text)
+	}
+	if code, text, _ := exec("", "routes", "-q"); code != 0 || text != "" {
+		t.Fatalf("routes -q: %d %q", code, text)
+	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	if code != console.ExitOK || len(lines) != 3 || !strings.HasPrefix(lines[1], "admin:articles:index  /admin/articles ") ||
 		!strings.HasPrefix(lines[2], "admin:articles:view   /admin/articles/{slug}") || !strings.HasSuffix(lines[2], "GET") {
@@ -235,5 +241,72 @@ func TestExtracaoDeMensagens(t *testing.T) {
 	}
 	if code, out, errs := exec("", "i18n", "extract", "--paths", filepath.Join(dir, "nada"), "--output", output); code != console.ExitError || out != "" || !strings.Contains(errs, "não existe") {
 		t.Fatalf("pasta inexistente: %d %q %q", code, out, errs)
+	}
+}
+
+func TestCatalogosPorPluginEArquivo(t *testing.T) {
+	root := t.TempDir()
+	run := program(t, func(app *console.Program) error {
+		return command.I18n(app, "locales", func(name string) (string, error) {
+			if name != "Caderno" {
+				return "", os.ErrNotExist
+			}
+			return root, nil
+		})
+	})
+	write := func(path, source string) string {
+		t.Helper()
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatal(err)
+		}
+		code := "package notas\nimport \"github.com/gabrielsouto/vereda/i18n\"\nfunc f(t i18n.Translator,key string){" + source + "}"
+		if err := os.WriteFile(full, []byte(code), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return full
+	}
+	one := write("one.go", `t.Text("editorial","Pauta");t.Text("novo",key)`)
+	write("two.go", `t.Text("outro","Título")`)
+	write("interno/three.go", `t.Text("outro","Privado")`)
+	write("plugins/four.go", `t.Text("outro","Plugin")`)
+	out := filepath.Join(root, "resources", "locales")
+	if code, _, diag := run("", "i18n", "extract", "-p", "Caderno", "--marker-error", "--merge", "yes", "--exclude", "interno", "--no-location"); code != 0 || !strings.Contains(diag, "one.go:3") {
+		t.Fatalf("extrair plugin: %d %s", code, diag)
+	}
+	file := filepath.Join(out, "default.pot")
+	content, err := os.ReadFile(file)
+	if err != nil || bytes.Contains(content, []byte("#: ")) || bytes.Contains(content, []byte("Privado")) || !bytes.Contains(content, []byte("Título")) || !bytes.Contains(content, []byte("Pauta")) {
+		t.Fatalf("domínios unificados: %s %v", content, err)
+	}
+	if code, text, diag := run("", "i18n", "init", "-p", "Caderno", "pt_BR", "-q"); code != 0 || text != "" {
+		t.Fatalf("init: %d %s %s", code, text, diag)
+	}
+	po, err := os.ReadFile(filepath.Join(out, "pt_BR", "default.po"))
+	if err != nil || !bytes.Equal(po, content) {
+		t.Fatalf("PO: %s %v", po, err)
+	}
+	if code, _, diag := run("", "i18n", "extract", "--app", root, "--exclude-plugins", "--exclude", "interno"); code != 0 {
+		t.Fatal(diag)
+	}
+	appPot, err := os.ReadFile(filepath.Join(root, "locales", "outro.pot"))
+	if err != nil || bytes.Contains(appPot, []byte(`msgid "Plugin"`)) || bytes.Contains(appPot, []byte(`msgid "Privado"`)) {
+		t.Fatalf("exclusões: %s %v", appPot, err)
+	}
+	if code, _, diag := run("", "i18n", "extract", "--files", one, "--output", out, "--merge", "yes", "--overwrite"); code != 0 {
+		t.Fatal(diag)
+	}
+	selected, err := os.ReadFile(file)
+	if err != nil || bytes.Contains(selected, []byte("Título")) || !bytes.Contains(selected, []byte("one.go:3")) {
+		t.Fatalf("arquivo único: %s %v", selected, err)
+	}
+	for _, args := range [][]string{{"extract", "--plugin", "Inexistente"}, {"init", "pt_BR", "-p", "Inexistente"}} {
+		if code, _, _ := run("", append([]string{"i18n"}, args...)...); code != console.ExitError {
+			t.Fatalf("plugin inexistente aceito: %v", args)
+		}
+	}
+	bad := write("bad.go", `t.Text("../fora","Inválido")`)
+	if code, _, _ := run("", "i18n", "extract", "--files", bad, "--output", out); code != console.ExitError {
+		t.Fatal("domínio com caminho aceito")
 	}
 }

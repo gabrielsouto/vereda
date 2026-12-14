@@ -1,12 +1,15 @@
 package main
 
 import (
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/gabrielsouto/vereda/orm"
 )
 
 // Senha de laboratório gravada pelas migrações 004 para os autores fictícios.
@@ -61,4 +64,17 @@ func authed(h http.Handler, cookies []*http.Cookie) http.Handler {
 // loginCookies é usada pelos testes gerados pelo bake: entra como lia@example.org.
 func loginCookies(t *testing.T, h http.Handler) []*http.Cookie {
 	return loginAs(t, h, "lia@example.org")
+}
+
+// bakedApp é usada pelos testes gerados pelo bake: as rotas do CMS sobre o
+// SQLite da demonstração, com o cookie de lia@example.org.
+func bakedApp(t *testing.T) (http.Handler, *sql.DB) {
+	t.Helper()
+	db, err := demoDB(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	public := routes(db, orm.SQLite)
+	return authed(public, loginCookies(t, public)), db
 }

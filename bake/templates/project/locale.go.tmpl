@@ -4,16 +4,55 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 	_ "time/tzdata"
 
 	"github.com/gabrielsouto/vereda/cache"
 	"github.com/gabrielsouto/vereda/i18n"
+	"github.com/gabrielsouto/vereda/orm"
 )
+
+// translatedFields lê a tabela opcional i18n para um registro. Como na
+// estratégia EAV do Cake, o idioma original usa os campos do próprio registro.
+func translatedFields(ctx context.Context, model string, id int64, originalLocale string) (map[string]string, error) {
+	settings, ok := i18n.FromContext(ctx)
+	if !ok {
+		return nil, fmt.Errorf("locale ausente na requisição")
+	}
+	original, err := i18n.ParseLocale(originalLocale)
+	if err != nil {
+		return nil, err
+	}
+	fields := make(map[string]string)
+	locale := settings.Translator.Locale
+	if locale == original {
+		return fields, nil
+	}
+	rows, err := orm.ContextQueryer("default").QueryContext(ctx,
+		"SELECT field, content FROM i18n WHERE locale = ? AND model = ? AND foreign_key = ?",
+		strings.ReplaceAll(locale.String(), "-", "_"), model, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var field string
+		var content sql.NullString
+		if err := rows.Scan(&field, &content); err != nil {
+			return nil, err
+		}
+		if content.Valid {
+			fields[field] = content.String
+		}
+	}
+	return fields, rows.Err()
+}
 
 type LocaleConfig struct {
 	Language string `json:"language"`

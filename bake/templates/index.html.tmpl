@@ -18,7 +18,7 @@
                 {{range .[[.Plural]]}}
                 <tr>
 [[- range .Fields]]
-                    <td>[[if .Nullable]]{{with .[[.Go]]}}{{.}}{{end}}[[else]]{{.[[.Go]]}}[[end]]</td>
+                    <td>[[if eq .GoType "bool"]][[if .Nullable]]{{with .[[.Go]]}}{{if eq (print .) "true"}}1{{end}}{{end}}[[else]]{{if .[[.Go]]}}1{{end}}[[end]][[else if .Nullable]]{{with .[[.Go]]}}{{.}}{{end}}[[else]]{{.[[.Go]]}}[[end]]</td>
 [[- end]]
                     <td class="actions">
                         <a href="/[[.Table]]/view/{{.ID}}">Ver</a>

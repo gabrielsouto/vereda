@@ -3,6 +3,8 @@
 package main
 
 import (
+	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,8 +16,56 @@ import (
 
 	"github.com/gabrielsouto/vereda/cache"
 	"github.com/gabrielsouto/vereda/i18n"
+	"github.com/gabrielsouto/vereda/orm"
 	"github.com/gabrielsouto/vereda/view"
 )
+
+func TestTraducoesDeRegistro(t *testing.T) {
+	ctx := t.Context()
+	db, err := openDatabase(ctx, DatabaseConfig{Driver: "sqlite", DSN: ":memory:"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	ctx = orm.WithConnections(ctx, orm.Connections{"default": db})
+	ddl, err := os.ReadFile("config/schema/sqlite/i18n.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB.ExecContext(ctx, string(ddl)+`
+INSERT INTO i18n (locale,model,foreign_key,field,content) VALUES
+('pt_BR','Articles',7,'title','Pauta'), ('pt_BR','Articles',7,'body',''),
+('pt_BR','Articles',7,'notes',NULL), ('pt_BR','Articles',8,'title','Outra'),
+('pt_BR','Tags',7,'title','Tag'), ('en_US','Articles',7,'title','Ignorar');`); err != nil {
+		t.Fatal(err)
+	}
+	var cake map[string]map[string]string
+	if raw := os.Getenv("VEREDA_CAKE_RECORDS"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &cake); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"pt_BR", "en_US", "fr_FR"} {
+		settings, err := openLocale(ctx, LocaleConfig{Language: name}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := i18n.WithSettings(ctx, settings)
+		fields, err := translatedFields(req, "Articles", 7, "en-US")
+		if err != nil {
+			t.Fatal(err)
+		}
+		record := map[string]string{"title": "Brief", "body": "Body", "notes": "Notes"}
+		want := maps.Clone(record)
+		if name == "pt_BR" {
+			want["title"], want["body"] = "Pauta", ""
+		}
+		maps.Copy(record, fields)
+		if !maps.Equal(record, want) || cake != nil && !maps.Equal(record, cake[name]) {
+			t.Fatalf("%s: registro %v, esperado %v, Cake %v", name, record, want, cake[name])
+		}
+	}
+}
 
 func TestLocaleDaAplicacao(t *testing.T) {
 	t.Setenv("APP_DEFAULT_LOCALE", "pt_BR")
@@ -23,9 +73,9 @@ func TestLocaleDaAplicacao(t *testing.T) {
 	t.Setenv("APP_CACHE_DIR", t.TempDir())
 	t.Setenv("APP_LOG_DIR", t.TempDir())
 	cfg, err := loadConfig(fstest.MapFS{
-		"app.json": {Data: []byte(`{"locale":{"language":"en_US","timezone":"UTC"}}`)},
+		"app.json":       {Data: []byte(`{"locale":{"language":"en_US","timezone":"UTC"}}`)},
 		"app_local.json": {Data: []byte(`{"locale":{"language":"es_ES"}}`)},
-		".env": {Data: []byte("APP_DEFAULT_LOCALE=fr_FR\nAPP_DEFAULT_TIMEZONE=Europe/Paris\n")},
+		".env":           {Data: []byte("APP_DEFAULT_LOCALE=fr_FR\nAPP_DEFAULT_TIMEZONE=Europe/Paris\n")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +101,7 @@ func TestLocaleDaAplicacao(t *testing.T) {
 	}
 	page, err := view.New(fstest.MapFS{
 		"layout/default.html": {Data: []byte(`<html lang="{{locale}}">{{template "content" .}}</html>`)},
-		"test.html": {Data: []byte(`{{define "content"}}{{translate "default" "Welcome"}}{{end}}`)},
+		"test.html":           {Data: []byte(`{{define "content"}}{{translate "default" "Welcome"}}{{end}}`)},
 	})
 	if err != nil {
 		t.Fatal(err)

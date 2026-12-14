@@ -92,6 +92,11 @@ func TestAjudaCompletionERegistro(t *testing.T) {
 		want string
 	}{
 		{[]string{"completion", "cat"}, "catalog\n"},
+		{[]string{"completion", "commands"}, "catalog completion help\n"},
+		{[]string{"completion", "subcommands", "catalog"}, "list\n"},
+		{[]string{"completion", "options", "catalog", "list"}, "--format --help -h\n"},
+		{[]string{"completion", "options", "catalog", "ausente"}, "\n"},
+		{[]string{"completion", "commands", "-q"}, ""},
 		{[]string{"completion", "catalog", "l"}, "list\n"},
 		{[]string{"completion", "catalog", "list", "l"}, "lia\n"},
 		{[]string{"completion", "catalog", "list", "lia", "--f"}, "--format\n"},
@@ -106,6 +111,9 @@ func TestAjudaCompletionERegistro(t *testing.T) {
 
 func TestFalhasDeAcaoEContexto(t *testing.T) {
 	p := New("demo")
+	if code := p.ExecuteCLI(t.Context(), []string{"completion"}, Streams{}); code != 1 {
+		t.Fatalf("completion sem modo: código %d", code)
+	}
 	failure := errors.New("falha de exemplo")
 	if err := p.Register(Command{Name: "check", Run: func(context.Context, *Invocation) error { return failure }}); err != nil {
 		t.Fatal(err)

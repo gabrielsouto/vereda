@@ -59,12 +59,15 @@ func TestPluginsDaAplicacao(t *testing.T) {
 			t.Fatalf("%v: código %d, saída %q, diagnóstico %q", args, code, out.String(), diagnostics.String())
 		}
 	}
+	run(console.ExitOK, "benchmark\n", "completion", "bench")
 	run(console.ExitOK, "Core\nReports\n", "plugin", "list")
 	run(console.ExitError, "", "plugin", "load", "Reports")
 	run(console.ExitOK, "", "plugin", "load", "Core")
 	run(console.ExitOK, "", "plugin", "load", "Reports", "--environment", "development")
 	run(console.ExitError, "", "plugin", "unload", "Core")
 	run(console.ExitOK, "Core\nReports\n", "plugin", "loaded")
+	run(console.ExitOK, "> /reports/summary\n", "routes", "generate", "_name:reports:summary")
+	run(console.ExitOK, "", "routes", "check", "/reports/summary", "-q")
 	run(console.ExitOK, "relatório\n", "reports", "summary")
 	run(console.ExitOK, "Reports\tcopy\n", "plugin", "assets", "symlink", "Reports")
 	asset, err := os.ReadFile("webroot/plugins/reports/build/style.css")
@@ -93,6 +96,9 @@ func TestPluginsDaAplicacao(t *testing.T) {
 		t.Fatalf("rota do plugin: HTTP %d %q", w.Code, w.Body.String())
 	}
 	t.Setenv("APP_DEBUG", "false")
+	run(console.ExitError, "", "routes", "generate", "_name:reports:summary")
+	run(console.ExitOK, "", "completion", "bench")
+	run(console.ExitUsage, "", "benchmark", "--help")
 	run(console.ExitOK, "Core\n", "plugin", "loaded")
 	run(console.ExitError, "", "reports", "summary")
 	run(console.ExitOK, "", "plugin", "unload", "Reports")

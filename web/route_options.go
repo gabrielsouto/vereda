@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -20,9 +21,12 @@ type Destination struct {
 // Patterns associa parâmetros de caminho a expressões regulares que casam o valor inteiro.
 type RouteOptions struct {
 	Destination Destination
-	Host        string
-	Extension   string
-	Patterns    map[string]string
+	// Pass contém argumentos fixos do destino, como "home" em Pages.display.
+	// A geração por destino os consome antes dos parâmetros do caminho.
+	Pass      []string
+	Host      string
+	Extension string
+	Patterns  map[string]string
 }
 
 type configuredRoute struct {
@@ -126,7 +130,7 @@ func (r *Router) HandleRoute(name, pattern string, options RouteOptions, h http.
 	}
 	tableFor(r.mux).add(RouteInfo{
 		Name: name, Method: method, Path: path, Host: host, Extension: options.Extension,
-		Destination: destination, Pattern: muxPattern, segments: segments, patterns: patterns,
+		Destination: destination, Pattern: muxPattern, segments: segments, patterns: patterns, pass: slices.Clone(options.Pass),
 	})
 	if destination != (Destination{}) {
 		r.destinations[destination] = append(r.destinations[destination], route)

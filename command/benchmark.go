@@ -23,15 +23,17 @@ func Benchmark(app *console.Program) error {
 		Options: []console.Option{
 			{Name: "n", Default: "10", Help: "Número máximo de requisições"},
 			{Name: "t", Default: "100", Help: "Tempo máximo total em segundos"},
+			{Name: "quiet", Short: "q", Boolean: true, Help: "Oculta o relatório"},
+			{Name: "verbose", Short: "v", Boolean: true, Help: "Mostra a URL antes do relatório"},
 		},
 		Run: func(ctx context.Context, i *console.Invocation) error {
 			count, err := strconv.Atoi(i.Option("n"))
-			if err != nil || count < 1 {
-				return fmt.Errorf("--n exige um inteiro positivo")
+			if err != nil || count < 2 {
+				return fmt.Errorf("--n exige pelo menos duas requisições para calcular o desvio amostral")
 			}
 			seconds, err := strconv.ParseFloat(i.Option("t"), 64)
-			if err != nil || math.IsNaN(seconds) || seconds <= 0 || seconds >= float64(math.MaxInt64)/float64(time.Second) {
-				return fmt.Errorf("--t exige um tempo positivo em segundos")
+			if err != nil || math.IsNaN(seconds) || seconds < 1 || seconds >= float64(math.MaxInt64)/float64(time.Second) {
+				return fmt.Errorf("--t exige pelo menos um segundo")
 			}
 			target, err := url.Parse(i.Argument("url"))
 			if err != nil || target.Hostname() == "" || target.User != nil || (target.Scheme != "http" && target.Scheme != "https") {
@@ -39,7 +41,15 @@ func Benchmark(app *console.Program) error {
 			}
 			bounded, cancel := context.WithTimeout(ctx, time.Duration(seconds*float64(time.Second)))
 			defer cancel()
-			return measureRequests(ctx, bounded, target.String(), count, i.Out())
+			out := i.Out()
+			if i.Bool("quiet") {
+				out = io.Discard
+			} else if i.Bool("verbose") {
+				if _, err := fmt.Fprintln(out, "URL:", target.Redacted()); err != nil {
+					return err
+				}
+			}
+			return measureRequests(ctx, bounded, target.String(), count, out)
 		},
 	})
 }
@@ -49,6 +59,9 @@ func measureRequests(parent, bounded context.Context, target string, count int, 
 	minTime, maxTime := math.Inf(1), 0.0
 	completed := 0
 	for completed < count {
+		if completed > 0 && secondsLeft(bounded) < time.Second {
+			break
+		}
 		elapsed, err := timedGET(bounded, target)
 		if err != nil {
 			if parent.Err() == nil && errors.Is(bounded.Err(), context.DeadlineExceeded) && completed > 0 {
@@ -63,14 +76,22 @@ func measureRequests(parent, bounded context.Context, target string, count int, 
 		mean += delta / float64(completed)
 		sumSquares += delta * (elapsed - mean)
 	}
-	deviation := 0.0
-	if completed > 1 {
-		deviation = math.Sqrt(sumSquares / float64(completed-1))
+	if completed < 2 {
+		return errors.New("tempo insuficiente para completar duas requisições")
 	}
+	deviation := math.Sqrt(sumSquares / float64(completed-1))
 	_, err := fmt.Fprintf(out, "Requisições concluídas: %d\nTempo medido: %.6f s\nRequisições por segundo: %.3f\n"+
 		"Média: %.6f s\nDesvio padrão amostral: %.6f s\nMenor: %.6f s\nMaior: %.6f s\n",
 		completed, duration, float64(completed)/duration, mean, deviation, minTime, maxTime)
 	return err
+}
+
+func secondsLeft(ctx context.Context) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return math.MaxInt64
+	}
+	return time.Until(deadline)
 }
 
 func timedGET(ctx context.Context, target string) (float64, error) {

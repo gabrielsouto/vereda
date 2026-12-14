@@ -142,11 +142,12 @@ def verify(directory, revision, cake=None, php_args=()):
         raise ValueError("version na aplicação gerada deve mostrar a versão da dependência")
     if cake is not None:
         comparator = str(Path(generated_module["Dir"]) / "scripts" / "comparar-artigos.py")
-        checks = ["--views-padrao", "--schemas-padrao", "--protecao-formulario", "--configuracao-logs", "--configuracao-cache",
+        checks = ["--console-aplicacao", "--traducoes-registro", "--views-padrao", "--schemas-padrao", "--protecao-formulario", "--configuracao-logs", "--configuracao-cache",
                   "--configuracao-email", "--configuracao-bancos", "--configuracao-locale"]
         if env.get("VEREDA_POSTGRES_TEST_DSN"):
             checks.append("--postgres-padrao")
         extra = tuple(f"--console-php-arg={arg}" for arg in php_args)
+        run(sys.executable, comparator, "--dotenv", "--console-cake", str(cake), cwd=project)
         for check in checks:
             run(sys.executable, comparator, check, str(project), "--console-cake", str(cake), *extra, cwd=project)
         for motor in ("database", "file", "cache", "custom"):

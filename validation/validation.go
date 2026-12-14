@@ -61,15 +61,37 @@ func (f *Field[T]) SetFormValue(s string) {
 	case *int64:
 		n, err := strconv.ParseInt(s, 10, 64)
 		*v, f.Invalid = n, err != nil
+	case *bool:
+		*v, f.Invalid = parseBoolean(s)
 	default:
 		f.Invalid = json.Unmarshal([]byte(s), &f.Value) != nil
 	}
+}
+
+// parseBoolean aceita o que a regra boolean() do Cake aceita: true, false,
+// 1, 0, "1" e "0". O checkbox do FormHelper envia "1" e o oculto "0".
+func parseBoolean(s string) (value, invalid bool) {
+	switch s {
+	case "1", "true":
+		return true, false
+	case "0", "false":
+		return false, false
+	}
+	return false, true
 }
 
 func (f *Field[T]) UnmarshalJSON(data []byte) error {
 	*f = Field[T]{Present: true}
 	if bytes.Equal(data, []byte("null")) {
 		f.Null = true
+		return nil
+	}
+	if v, ok := any(&f.Value).(*bool); ok {
+		raw := string(data)
+		if raw == `"1"` || raw == `"0"` {
+			raw = raw[1:2]
+		}
+		*v, f.Invalid = parseBoolean(raw)
 		return nil
 	}
 	// Um tipo errado vira erro de validação do campo, não erro da requisição inteira.

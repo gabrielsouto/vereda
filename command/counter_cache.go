@@ -31,6 +31,8 @@ func CounterCache(app *console.Program, models map[string]map[string]CounterRebu
 			{Name: "assoc", Short: "a", Help: "Associação. Quando omitida, atualiza todas"},
 			{Name: "limit", Short: "l", Default: "100", Help: "Quantidade de donos por página"},
 			{Name: "page", Short: "p", Help: "Página a atualizar. Quando omitida, percorre todas"},
+			{Name: "quiet", Short: "q", Boolean: true, Help: "Oculta o progresso"},
+			{Name: "verbose", Short: "v", Boolean: true, Help: "Lista as associações atualizadas"},
 		},
 		Run: func(ctx context.Context, i *console.Invocation) error {
 			model := i.Argument("model")
@@ -60,6 +62,14 @@ func CounterCache(app *console.Program, models map[string]map[string]CounterRebu
 				if err := associations[name](ctx, limit, page); err != nil {
 					return fmt.Errorf("%s.%s: %w", model, name, err)
 				}
+				if i.Bool("verbose") && !i.Bool("quiet") {
+					if _, err := fmt.Fprintf(i.Out(), "%s.%s\n", model, name); err != nil {
+						return err
+					}
+				}
+			}
+			if i.Bool("quiet") {
+				return nil
 			}
 			_, err = fmt.Fprintln(i.Out(), "Contadores atualizados.")
 			return err

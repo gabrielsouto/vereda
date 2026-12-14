@@ -107,7 +107,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		os.Exit(program.Execute(ctx, os.Args[1:], console.Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}))
+		os.Exit(program.ExecuteCLI(ctx, os.Args[1:], console.Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}))
 	}
 	if err := run(); err != nil {
 		log.Fatal(err)

@@ -37,7 +37,7 @@ func (p *Program) printHelp(out io.Writer, name string) error {
 			}
 			fmt.Fprintln(&text)
 		}
-		fmt.Fprintln(&text, "  --help\tMostra esta ajuda")
+		fmt.Fprintln(&text, "  --help, -h\tMostra esta ajuda")
 	} else {
 		if name != "" && !p.groups[name] {
 			return invalid("comando desconhecido %q", name)
@@ -63,12 +63,19 @@ func choices(values []string) string {
 }
 
 func (p *Program) complete(out io.Writer, args []string) error {
-	var partial string
-	if len(args) > 0 {
-		partial = args[len(args)-1]
-		args = args[:len(args)-1]
+	if len(args) == 0 {
+		return invalid("falta o argumento mode")
 	}
+	switch args[0] {
+	case "commands", "subcommands", "options", "--help", "-h":
+		return p.completeMode(out, args)
+	}
+	partial := args[len(args)-1]
+	args = args[:len(args)-1]
 	name, rest := p.resolve(args)
+	if fallback := p.defaults[name]; fallback != "" && strings.HasPrefix(partial, "-") {
+		name = fallback
+	}
 	candidates := p.children(name)
 	if command, exists := p.commands[name]; exists {
 		candidates = commandCandidates(command, rest, partial)
@@ -86,6 +93,59 @@ func (p *Program) complete(out io.Writer, args []string) error {
 		}
 	}
 	return nil
+}
+
+// Os scripts de shell do Cake esperam uma linha com candidatos separados
+// por espaço. A busca por prefixo do Vereda continua aceitando um por linha.
+func (p *Program) completeMode(out io.Writer, args []string) error {
+	cmd := Command{
+		Arguments: []Argument{{Name: "mode", Required: true}, {Name: "command"}, {Name: "subcommand"}},
+		Options:   []Option{{Name: "verbose", Short: "v", Boolean: true}, {Name: "quiet", Short: "q", Boolean: true}},
+	}
+	in, err := parse(cmd, args)
+	if err != nil {
+		return err
+	}
+	if in.help {
+		_, err = fmt.Fprintf(out, "Uso: %s completion <commands|subcommands|options> [comando] [subcomando] [-q] [-v]\n", p.name)
+		return err
+	}
+	if in.options["quiet"] == "true" {
+		return nil
+	}
+	var items []string
+	mode, name, sub := in.args["mode"], in.args["command"], in.args["subcommand"]
+	if mode == "commands" {
+		items = append(p.children(""), "completion", "help")
+	} else {
+		for key, command := range p.commands {
+			group, suffix, _ := strings.Cut(key, " ")
+			if group != name {
+				continue
+			}
+			if mode == "subcommands" {
+				if suffix != "" {
+					items = append(items, suffix)
+				}
+				continue
+			}
+			child, _, _ := strings.Cut(suffix, " ")
+			if sub != "" && child != sub {
+				continue
+			}
+			items = append(items, "--help -h")
+			for _, opt := range command.Options {
+				label := "--" + opt.Name
+				if opt.Short != "" {
+					label += " -" + opt.Short
+				}
+				items = append(items, label)
+			}
+		}
+	}
+	slices.Sort(items)
+	_, err = fmt.Fprintln(out, strings.Join(slices.Compact(items), " "))
+	return err
 }
 
 func commandCandidates(command Command, tokens []string, partial string) []string {

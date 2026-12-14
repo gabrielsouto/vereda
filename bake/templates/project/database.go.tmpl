@@ -77,6 +77,31 @@ func openConsoleDatabase(ctx context.Context, name string) (*sql.DB, migrate.Dia
 	return connection.DB, migrate.Dialect(connection.Driver), nil
 }
 
+// O comando usa o mesmo prefixo e perfil do servidor e só abre a base indicada.
+func openConsoleSchema(ctx context.Context, name string) (schema.Cached, func() error, error) {
+	cfg, err := loadConfig(os.DirFS("config"))
+	if err != nil {
+		return schema.Cached{}, nil, err
+	}
+	profile, ok := datasourceProfiles(cfg)[name]
+	if !ok {
+		return schema.Cached{}, nil, fmt.Errorf("conexão %q não configurada em datasources", name)
+	}
+	registry, err := openCaches(cfg)
+	if err != nil {
+		return schema.Cached{}, nil, err
+	}
+	models, ok := registry.Get("_vereda_model_")
+	if !ok {
+		return schema.Cached{}, nil, errors.New("cache _vereda_model_ não configurado")
+	}
+	conn, err := openDatabase(ctx, profile, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return schema.Cached{}, nil, err
+	}
+	return *configuredSchema(profile, name, cfg.Debug, conn, models), conn.DB.Close, nil
+}
+
 // datasourceProfiles junta datasources e o perfil default de database.
 func datasourceProfiles(cfg Config) map[string]DatabaseConfig {
 	profiles := maps.Clone(cfg.Datasources)
@@ -120,25 +145,33 @@ func configuredSchema(cfg DatabaseConfig, name string, debug bool, connection or
 	}
 }
 
-func openDatabase(ctx context.Context, cfg DatabaseConfig, logger *slog.Logger) (orm.Connection, error) {
-	var dialect orm.Dialect
-	switch cfg.Driver {
+// driverDialect traduz o driver da configuração no dialeto do ORM.
+func driverDialect(driver string) (orm.Dialect, bool) {
+	switch driver {
 	case "sqlite":
-		dialect = orm.SQLite
+		return orm.SQLite, true
+	case "mysql":
+		return orm.MySQL, true
+	case "postgres":
+		return orm.PostgreSQL, true
+	case "sqlserver":
+		return orm.SQLServer, true
+	}
+	return orm.Dialect{}, false
+}
+
+func openDatabase(ctx context.Context, cfg DatabaseConfig, logger *slog.Logger) (orm.Connection, error) {
+	dialect, ok := driverDialect(cfg.Driver)
+	if !ok {
+		return orm.Connection{}, fmt.Errorf("driver desconhecido %q", cfg.Driver)
+	}
+	if cfg.Driver == "sqlite" {
 		if cfg.DSN == ":memory:" && cfg.MaxOpen > 1 {
 			return orm.Connection{}, errors.New("SQLite :memory: exige um único acesso no pool")
 		}
 		if cfg.MaxOpen == 0 {
 			cfg.MaxOpen = 1
 		}
-	case "mysql":
-		dialect = orm.MySQL
-	case "postgres":
-		dialect = orm.PostgreSQL
-	case "sqlserver":
-		dialect = orm.SQLServer
-	default:
-		return orm.Connection{}, fmt.Errorf("driver desconhecido %q", cfg.Driver)
 	}
 	if cfg.DSN == "" {
 		return orm.Connection{}, errors.New("DSN obrigatório")

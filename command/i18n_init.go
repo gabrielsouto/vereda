@@ -19,15 +19,18 @@ var localeName = regexp.MustCompile(`^[a-zA-Z]{2,8}(?:[-_][a-zA-Z0-9]{1,8})*$`)
 // I18nInit registra a criação de catálogos PO a partir dos POT da aplicação.
 // pluginLocales resolve o diretório de traduções de um plugin registrado.
 func I18nInit(app *console.Program, locales string, pluginLocales func(string) (string, error)) error {
-	return app.Register(console.Command{
+	return registerMaintenance(app, console.Command{
 		Name: "i18n init", Summary: "Inicializa arquivos .po a partir dos catálogos .pot.",
 		Arguments: []console.Argument{{Name: "language", Help: "Idioma, como pt_BR ou en"}},
 		Options: []console.Option{
-			{Name: "plugin", Help: "Plugin cujo catálogo será inicializado"},
+			{Name: "plugin", Short: "p", Help: "Plugin cujo catálogo será inicializado"},
 			{Name: "source", Help: "Pasta com os arquivos .pot, sem pergunta interativa"},
 		},
 		Run: func(ctx context.Context, i *console.Invocation) error {
 			language := i.Argument("language")
+			if language == "" && i.Bool("quiet") {
+				return fmt.Errorf("informe o idioma")
+			}
 			if language == "" {
 				var err error
 				language, err = i.Ask("Idioma (por exemplo, pt_BR): ")
@@ -50,6 +53,9 @@ func I18nInit(app *console.Program, locales string, pluginLocales func(string) (
 				}
 			}
 			source := i.Option("source")
+			if source == "" && i.Bool("quiet") {
+				source = defaultSource
+			}
 			if source == "" {
 				var err error
 				source, err = i.Ask(fmt.Sprintf("Qual pasta? [%s] ", defaultSource))
@@ -90,6 +96,9 @@ func initPO(ctx context.Context, i *console.Invocation, source, language string)
 		_, err := root.Lstat(name)
 		overwrite := err == nil
 		if overwrite {
+			if i.Bool("quiet") {
+				continue
+			}
 			answer, err := i.Ask(name + " já existe. Sobrescrever? (y/n) ")
 			if err != nil && !errors.Is(err, io.EOF) {
 				return err
@@ -125,6 +134,6 @@ func initPO(ctx context.Context, i *console.Invocation, source, language string)
 		}
 		written++
 	}
-	_, err = fmt.Fprintf(i.Out(), "Gerados %d arquivos .po em %s\n", written, filepath.Join(source, language))
+	_, err = fmt.Fprintf(maintenanceOutput(i), "Gerados %d arquivos .po em %s\n", written, filepath.Join(source, language))
 	return err
 }

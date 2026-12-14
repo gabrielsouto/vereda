@@ -29,7 +29,7 @@ var templates embed.FS
 
 // bakedRoutes recebe as rotas dos arquivos routes_<tabela>.go criados pelo bake.
 // protect exige login, como as actions fora de allowUnauthenticated() no Cake.
-var bakedRoutes []func(mux *http.ServeMux, views *view.View, db orm.Queryer, dialect orm.Dialect, protect func(http.Handler) http.Handler)
+var bakedRoutes []func(mux web.Mux, views *view.View, db orm.Queryer, dialect orm.Dialect, protect func(http.Handler) http.Handler)
 
 // sessionKey assina cookies auxiliares. Sem SESSION_KEY, a chave é sorteada no início.
 var sessionKey = func() []byte {

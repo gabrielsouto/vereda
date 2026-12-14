@@ -6,6 +6,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -29,13 +31,17 @@ func TestServidorDeDesenvolvimento(t *testing.T) {
 	defer reader.Close()
 	done := make(chan int, 1)
 	go func() {
-		code := app.Execute(ctx, []string{"server", "-H", "127.0.0.1", "-p=0"}, console.Streams{Out: writer})
+		code := app.Execute(ctx, []string{"server", "-H", "127.0.0.1", "-p=0", "-v"}, console.Streams{Out: writer})
 		writer.Close()
 		done <- code
 	}()
 	stopRead := context.AfterFunc(ctx, func() { reader.Close() })
 	defer stopRead()
-	line, err := bufio.NewReader(reader).ReadString('\n')
+	output := bufio.NewReader(reader)
+	if line, err := output.ReadString('\n'); err != nil || !strings.Contains(line, "webroot") {
+		t.Fatalf("raiz: %q (%v)", line, err)
+	}
+	line, err := output.ReadString('\n')
 	if err != nil || !strings.HasPrefix(line, "Servidor em http://127.0.0.1:") {
 		t.Fatalf("endereço: %q (%v)", line, err)
 	}
@@ -62,6 +68,12 @@ func TestServidorDeDesenvolvimento(t *testing.T) {
 
 func TestVersaoEOpcoesDeConsole(t *testing.T) {
 	run := program(t, command.Version)
+	if code, out, _ := run("", "version", "-q"); code != 0 || out != "" {
+		t.Fatalf("version -q: %d %q", code, out)
+	}
+	if code, out, _ := run("", "completion", "options", "version"); code != 0 || out != "--help -h --quiet -q --verbose -v\n" {
+		t.Fatalf("opções de version: %d %q", code, out)
+	}
 	code, out, errs := run("", "version", "-v")
 	if code != console.ExitOK || !strings.Contains(out, "\nGo: go") || errs != "" {
 		t.Fatalf("version -v: %d %q %q", code, out, errs)
@@ -71,6 +83,31 @@ func TestVersaoEOpcoesDeConsole(t *testing.T) {
 	}
 	if code, out, _ := run("", "completion", "version", "-v"); code != console.ExitOK || out != "-v\n" {
 		t.Fatalf("completion version -v: %d %q", code, out)
+	}
+}
+
+func TestServidorExternoNaoAbreAplicacaoGo(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "runner inexistente")
+	t.Setenv("FRANKENPHP", missing)
+	t.Setenv("PHP", missing)
+	run := program(t, func(app *console.Program) error {
+		return command.Server(app, "127.0.0.1:0", func(context.Context) (http.Handler, error) {
+			t.Fatal("runner externo abriu o handler Go")
+			return nil, nil
+		})
+	})
+	if code, _, diagnostic := run("", "server", "-d", dir, "-I", "php.ini"); code != console.ExitError || !strings.Contains(diagnostic, "index.php") {
+		t.Fatalf("raiz sem index.php: %d %s", code, diagnostic)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.php"), []byte("<?php"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, flags := range [][]string{{"-I", "php.ini"}, {"-f"}, {"-f", "-I", "php.ini"}} {
+		code, out, diagnostic := run("", append([]string{"server", "-q", "-d", dir}, flags...)...)
+		if code != console.ExitError || out != "" || !strings.Contains(diagnostic, filepath.Base(missing)) {
+			t.Fatalf("%v: %d, %q, %q", flags, code, out, diagnostic)
+		}
 	}
 }
 

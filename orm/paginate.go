@@ -217,3 +217,13 @@ func phpInt(s string) int {
 	}
 	return n
 }
+
+// ExplicitIdentity envolve um INSERT que traz a coluna id. No SQL Server a
+// coluna IDENTITY só aceita valor com IDENTITY_INSERT ligado, como o Cake
+// faz ao carregar fixtures; nos demais bancos o comando segue igual.
+func (d Dialect) ExplicitIdentity(table, statement string) string {
+	if !d.outputIdentity {
+		return statement
+	}
+	return "SET IDENTITY_INSERT " + table + " ON; " + statement + "; SET IDENTITY_INSERT " + table + " OFF"
+}

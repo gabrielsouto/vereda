@@ -22,10 +22,16 @@
         [[- with index $.ParentByColumn .Name]]
                     {{.[[if .Key.Nullable]]OptionalSelect[[else]]Select[[end]] "[[.Key.Name]]" "[[.Key.Label]]" "[[if .Key.Nullable]]Sem vínculo[[else]]Selecione[[end]]" $.Data.[[.Field]]Options}}
         [[- end]]
-    [[- else if eq .GoType "string"]]
-                    {{.Text "[[.Name]]" "[[.Label]]" [[.MaxLength]]}}
-    [[- else]]
+    [[- else if .Temporal]]
                     {{.Input "[[.Name]]" "[[.Label]]"}}
+    [[- else if and (eq .GoType "string") (not .MaxLength)]]
+                    {{.Textarea "[[.Name]]" "[[.Label]]" [[.NotNull]]}}
+    [[- else if eq .GoType "string"]]
+                    {{.[[if .Nullable]]OptionalText[[else]]Text[[end]] "[[.Name]]" "[[.Label]]" [[.MaxLength]]}}
+    [[- else if eq .GoType "bool"]]
+                    {{.Checkbox "[[.Name]]" "[[.Label]]"}}
+    [[- else]]
+                    {{.Number "[[.Name]]" "[[.Label]]" [[.NotNull]]}}
     [[- end]]
 [[- end]]
 [[- range .Many]]

@@ -79,7 +79,7 @@ func TestBakeRelacoes(t *testing.T) {
 		t.Fatal("faltou gerar as relações, os campos de seleção ou os links do pedido")
 	}
 	if strings.Contains(pedido["templates/Pedido/add.html"], `.Select "data"`) ||
-		!strings.Contains(pedido["templates/Pedido/add.html"], `.Text "data"`) {
+		!strings.Contains(pedido["templates/Pedido/add.html"], `.Input "data" "Data"`) {
 		t.Fatal("o campo sem FK precisa continuar sendo um controle de texto")
 	}
 

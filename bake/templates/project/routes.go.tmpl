@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/gabrielsouto/vereda/app"
+	"github.com/gabrielsouto/vereda/orm"
 	"github.com/gabrielsouto/vereda/view"
 	"github.com/gabrielsouto/vereda/web"
 )
@@ -22,6 +23,16 @@ type home struct {
 	App     string `json:"app"`
 	Message string `json:"message"`
 }
+
+// bakedRoutes recebe as rotas dos arquivos routes_<tabela>.go que o
+// "bake all" e o "bake controller" criam, como o fallbacks() do
+// config/routes.php. As Tables usam a conexão default da requisição.
+var bakedRoutes []func(mux web.Mux, views *view.View, db orm.Queryer, dialect orm.Dialect, protect func(http.Handler) http.Handler)
+
+// protectBaked envolve criar, editar e excluir nas rotas geradas. O
+// esqueleto não tem login, como o app do Cake sem o plugin Authentication;
+// troque pelo middleware de autenticação da aplicação.
+func protectBaked(h http.Handler) http.Handler { return h }
 
 func loadViews() (*view.View, error) {
 	return loadViewPage("")
@@ -39,13 +50,22 @@ func loadViewPage(page string) (*view.View, error) {
 
 // routes liga os caminhos às actions, como o config/routes.php do Cake.
 func routes(ctx context.Context, cfg Config, logger *slog.Logger) (http.Handler, error) {
-	views, err := loadViews()
+	handler, views, err := startRoutes(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
+	return (web.ErrorHandler{Views: views, Logger: logger}).Middleware(handler), nil
+}
+
+// O servidor e o console montam a mesma aplicação, inclusive as rotas de plugins.
+func startRoutes(ctx context.Context, cfg Config) (*app.Application, *view.View, error) {
+	views, err := loadViews()
+	if err != nil {
+		return nil, nil, err
+	}
 	assets, err := fs.Sub(files, "webroot")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	loadHome := func(_ *http.Request) (home, error) {
 		if !cfg.Debug {
@@ -77,12 +97,17 @@ func routes(ctx context.Context, cfg Config, logger *slog.Logger) (http.Handler,
 		notFound(w, r)
 	})
 	handler, err := app.New(cfg.Plugins...).StartWithRoutes(ctx, func(router *web.Router) {
-		router.Handle("home", "GET /{$}", showHome)
+		router.HandleRoute("home", "GET /{$}", web.RouteOptions{
+			Destination: web.Destination{Controller: "Pages", Action: "display"},
+			Pass:        []string{"home"},
+		}, showHome)
 		router.Handle("pages:home", "GET /pages/home", showHome)
-		router.Scope("/", "").Handle("", "GET /{asset...}", static)
+		root := router.Scope("/", "")
+		dialect, _ := driverDialect(datasourceProfiles(cfg)["default"].Driver)
+		for _, register := range bakedRoutes {
+			register(root.Mux(), views, orm.ContextQueryer("default"), dialect, protectBaked)
+		}
+		root.Handle("", "GET /{asset...}", static)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return (web.ErrorHandler{Views: views, Logger: logger}).Middleware(handler), nil
+	return handler, views, err
 }

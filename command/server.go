@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -37,12 +39,19 @@ func ServerWithSetup(app *console.Program, address string, setup func(context.Co
 			{Name: "host", Short: "H", Default: host, Help: "Endereço de escuta"},
 			{Name: "port", Short: "p", Default: port, Help: "Porta de escuta, ou 0 para seleção automática"},
 			{Name: "document_root", Short: "d", Help: "Diretório de arquivos públicos para esta execução"},
+			{Name: "ini_path", Short: "I", Help: "Serve uma raiz PHP com o php.ini indicado"},
+			{Name: "frankenphp", Short: "f", Boolean: true, Help: "Serve a raiz pública com FrankenPHP"},
 			{Name: "quiet", Short: "q", Help: "Oculta o endereço de escuta", Boolean: true},
+			{Name: "verbose", Short: "v", Help: "Mostra a raiz dos arquivos públicos", Boolean: true},
 		},
 		Run: func(ctx context.Context, i *console.Invocation) (err error) {
 			port, err := strconv.ParseUint(i.Option("port"), 10, 16)
 			if err != nil {
 				return fmt.Errorf("--port exige uma porta entre 0 e 65535: %w", err)
+			}
+			addr := net.JoinHostPort(i.Option("host"), strconv.FormatUint(port, 10))
+			if i.Bool("frankenphp") || i.Option("ini_path") != "" {
+				return servePHP(ctx, i, addr)
 			}
 			var root *os.Root
 			if dir := i.Option("document_root"); dir != "" {
@@ -62,13 +71,21 @@ func ServerWithSetup(app *console.Program, address string, setup func(context.Co
 			if root != nil {
 				h = documentRoot(root.FS(), h)
 			}
-			addr := net.JoinHostPort(i.Option("host"), strconv.FormatUint(port, 10))
 			listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 			if err != nil {
 				return err
 			}
 			defer listener.Close()
 			if !i.Bool("quiet") {
+				if i.Bool("verbose") {
+					dir := i.Option("document_root")
+					if dir == "" {
+						dir = "webroot da aplicação"
+					}
+					if _, err := fmt.Fprintln(i.Out(), "Arquivos públicos:", dir); err != nil {
+						return err
+					}
+				}
 				if _, err := fmt.Fprintf(i.Out(), "Servidor em http://%s/\n", listener.Addr()); err != nil {
 					return err
 				}
@@ -76,6 +93,47 @@ func ServerWithSetup(app *console.Program, address string, setup func(context.Co
 			return serve(ctx, listener, h)
 		},
 	})
+}
+
+// servePHP atende uma raiz PHP explícita sem iniciar os serviços Go.
+// Como no Cake, -f prevalece sobre -I. Cada argumento vai direto ao processo.
+func servePHP(ctx context.Context, i *console.Invocation, addr string) error {
+	dir := i.Option("document_root")
+	if dir == "" {
+		dir = "webroot"
+	}
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	if info, err := os.Stat(root); err != nil {
+		return err
+	} else if !info.IsDir() {
+		return fmt.Errorf("--document_root exige um diretório")
+	}
+	name, key := "php", "PHP"
+	args := []string{"-S", addr, "-t", root, "-c", i.Option("ini_path"), filepath.Join(root, "index.php")}
+	if i.Bool("frankenphp") {
+		name, key = "frankenphp", "FRANKENPHP"
+		args = []string{"php-server", "-a", "-l", addr, "-r", root}
+	} else if _, err := os.Stat(filepath.Join(root, "index.php")); err != nil {
+		return fmt.Errorf("servidor PHP: %w", err)
+	}
+	binary := os.Getenv(key)
+	if binary == "" {
+		binary = name
+	}
+	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd.Stdout, cmd.Stderr = i.Out(), i.Err()
+	if !i.Bool("quiet") {
+		if _, err := fmt.Fprintf(i.Out(), "Servidor %s em http://%s/\n", name, addr); err != nil {
+			return err
+		}
+	}
+	if err := cmd.Run(); err != nil && ctx.Err() == nil {
+		return fmt.Errorf("servidor %s: %w", name, err)
+	}
+	return nil
 }
 
 func documentRoot(root fs.FS, next http.Handler) http.Handler {

@@ -12,14 +12,14 @@ import (
 	"github.com/gabrielsouto/vereda/web"
 )
 
-func routesGenerate(routes func() ([]*http.ServeMux, error)) console.Command {
+func routesGenerate(routes func(context.Context) ([]*http.ServeMux, error)) console.Command {
 	return console.Command{
 		Name: "routes generate", Summary: "Gera uma URL por nome de rota ou destino.",
 		Arguments: []console.Argument{{
 			Name: "parameters", Required: true, Repeated: true,
 			Help: "Pares chave:valor e parâmetros posicionais, como controller:Articles action:view primeira-pauta",
 		}},
-		Run: func(_ context.Context, i *console.Invocation) error {
+		Run: func(ctx context.Context, i *console.Invocation) error {
 			params := make(map[string]string)
 			var positional []string
 			for _, word := range i.Repeated() {
@@ -46,7 +46,7 @@ func routesGenerate(routes func() ([]*http.ServeMux, error)) console.Command {
 			if take("_full") == "true" && options.Scheme == "" {
 				options.Scheme = "http"
 			}
-			muxes, err := routes()
+			muxes, err := routes(ctx)
 			if err != nil {
 				return err
 			}
@@ -61,7 +61,7 @@ func routesGenerate(routes func() ([]*http.ServeMux, error)) console.Command {
 				if fragment != "" {
 					target += (&url.URL{Fragment: fragment}).String()
 				}
-				_, err = fmt.Fprintf(i.Out(), "> %s\n", target)
+				_, err = fmt.Fprintf(maintenanceOutput(i), "> %s\n", target)
 				return err
 			}
 			return fmt.Errorf("nenhuma rota aceita os parâmetros: %w", web.ErrNoRoute)

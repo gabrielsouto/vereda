@@ -74,6 +74,7 @@ func (t Templates) Project(o ProjectOptions) ([]File, error) {
 		{"project/session_test.go.tmpl", "session_test.go"},
 		{"project/routes.go.tmpl", "routes.go"},
 		{"project/routes_test.go.tmpl", "routes_test.go"},
+		{"project/helpers_test.go.tmpl", "helpers_test.go"},
 		{"project/layout.html.tmpl", "templates/layout/default.html"},
 		{"project/ajax.html.tmpl", "templates/layout/ajax.html"},
 		{"project/error.html.tmpl", "templates/layout/error.html"},

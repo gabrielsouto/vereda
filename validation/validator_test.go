@@ -50,3 +50,25 @@ func TestValidatorReuneErrosAninhadosESinalizaNomeDesconhecido(t *testing.T) {
 		t.Fatalf("conjunto desconhecido devolveu %v", err)
 	}
 }
+
+func TestFieldBooleanComoCake(t *testing.T) {
+	for _, tc := range []struct {
+		raw            string
+		value, invalid bool
+	}{{"1", true, false}, {"0", false, false}, {"true", true, false}, {"false", false, false}, {"on", false, true}} {
+		var f validation.Field[bool]
+		f.SetFormValue(tc.raw)
+		if f.Value != tc.value || f.Invalid != tc.invalid {
+			t.Errorf("formulário %q: %+v", tc.raw, f)
+		}
+	}
+	for _, tc := range []struct {
+		raw            string
+		value, invalid bool
+	}{{`true`, true, false}, {`0`, false, false}, {`1`, true, false}, {`"1"`, true, false}, {`"true"`, false, true}, {`2`, false, true}} {
+		var f validation.Field[bool]
+		if err := f.UnmarshalJSON([]byte(tc.raw)); err != nil || f.Value != tc.value || f.Invalid != tc.invalid {
+			t.Errorf("JSON %s: %+v %v", tc.raw, f, err)
+		}
+	}
+}

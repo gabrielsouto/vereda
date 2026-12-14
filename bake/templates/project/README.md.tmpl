@@ -10,10 +10,63 @@ go run . server -H 127.0.0.1 -p 8765
 go run ./[[.Commands]] hello      # comando de console
 go run ./[[.Commands]] version -v # versão do framework e runtime Go
 go tool vereda bake command "report daily"
+go run . migrations migrate       # aplica as migrations em migrations/
+go run . bake all tags            # CRUD de uma tabela, como bin/cake bake all
+go run . bake model               # lista as tabelas
+go run . bake all --everything    # todas as tabelas
 ```
+
+O bake lê o esquema pela conexão `default` (ou `--connection`). Cada tabela
+ganha model, controller, rotas, templates, fixture e um teste que percorre o
+CRUD sobre um SQLite temporário com as migrations aplicadas (`bakedApp`, em
+`helpers_test.go`). As rotas geradas se registram em `bakedRoutes`; criar,
+editar e excluir passam por `protectBaked`, que deixa tudo aberto até a
+aplicação ter login.
 
 `go tool vereda check ./cmd/...` limita a verificação a esses pacotes.
 `go tool vereda check --fix` aplica a formatação e depois roda a análise e os testes.
+
+## Console e servidor
+
+Use `go run . completion commands` para listar os comandos, `completion subcommands bake`
+para as variantes do Bake e `completion options server` para as opções do servidor.
+Em desenvolvimento, `go run . benchmark http://127.0.0.1:8080/ --n 3 --t 5` mede
+três requisições em até cinco segundos. O relatório exige pelo menos duas amostras.
+
+Por padrão, `server` usa o handler Go. A opção `-d` seleciona outra pasta de arquivos
+públicos. Para servir uma aplicação PHP separada, use `-d pasta -I caminho/do/php.ini`
+com o servidor embutido do PHP ou `-d pasta -f` com FrankenPHP. Esses dois modos
+executam o programa externo indicado por `PHP` ou `FRANKENPHP` e dispensam as rotas
+Go. Escolha uma pasta pública de confiança e use o servidor apenas em desenvolvimento.
+
+Registre em `counterModels` os métodos de recomputação por modelo e associação.
+Cada método recebe contexto, limite e página. Para atualizar apenas a segunda página,
+use `go run . counter_cache Articles -a Users -l 100 -p 2` após registrar essa associação.
+No ORM, `CounterCache.BindingKey` escolhe a coluna do dono. O padrão é `id`.
+
+## Manutenção
+
+```sh
+go run . routes
+go run . routes check /pages/home
+go run . routes generate controller:Pages action:display home
+go run . cache list
+go run . cache clear default
+go run . schema_cache build -c default -v
+go run . schema_cache clear -c default
+go run . i18n extract --paths . --exclude-plugins --no-location
+go run . i18n init pt_BR
+```
+
+As rotas incluem os plugins ativos no ambiente escolhido. O cache de esquema
+usa o perfil da conexão nomeada. Configure a base antes de executar os dois
+comandos `schema_cache`. A limpeza preserva as demais conexões.
+
+Os catálogos ficam em `resources/locales`. Para limitar a extração, informe
+`--files` ou `--exclude` com itens separados por vírgulas. A opção `--merge yes`
+reúne os domínios em `default.pot`. Tanto `extract` quanto `init` aceitam
+`-p Nome` para usar o plugin registrado em `plugins/Nome`. Ajuste a resolução
+de diretórios em `main.go` se as fontes estiverem em outro local.
 
 ## Plugins
 
@@ -50,6 +103,23 @@ página. As variantes HTML e texto de e-mail seguem `templates/email` e
 `config/schema/<dialeto>/` contém scripts opcionais para as tabelas `sessions`
 e `i18n`. Escolha `sqlite`, `mysql`, `sqlserver` ou `postgres` conforme a base da aplicação.
 O servidor não executa esses scripts automaticamente.
+
+Para traduzir registros, execute `i18n.sql` na conexão `default`. Em uma
+action, use o alias do model, o ID e o idioma original do registro.
+
+```go
+fields, err := translatedFields(r.Context(), "Articles", article.ID, "en_US")
+if err != nil {
+    return err
+}
+if title, ok := fields["title"]; ok {
+    article.Title = title
+}
+```
+
+O locale da requisição seleciona as linhas de `i18n`. No idioma original
+não há consulta. Campos ausentes ou nulos preservam o valor original e
+uma tradução vazia substitui o texto. Os catálogos da interface são independentes.
 
 A sessão padrão fica em memória. Para compartilhar sessões entre instâncias,
 aplique o `sessions.sql` do banco escolhido e configure `config/app_local.json`.
@@ -221,3 +291,11 @@ esse arquivo.
 Para experimentar variáveis de ambiente localmente, copie `config/.env.example`
 para `config/.env`. O arquivo aceita `APP_GREETING` e `APP_DEBUG`. As variáveis
 já definidas no processo têm prioridade. `config/.env` também fica fora do Git.
+
+Como no loader do Cake, `export` é opcional. Use `${NOME}` para interpolar
+uma chave definida antes no arquivo e `${NOME:-padrão}` para substituí-la
+se estiver vazia ou ausente. Aspas simples preservam a referência literal.
+Sem aspas, `true` e `yes` viram `1`, `false`, `no` e `null` viram uma string
+vazia e números podem perder zeros iniciais. Use aspas para preservar
+códigos como `'001'`. Um comentário ao fim do valor começa com espaço e `#`.
+A leitura não altera o ambiente do processo.

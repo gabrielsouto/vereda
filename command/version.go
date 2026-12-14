@@ -15,8 +15,14 @@ const moduleName = "github.com/gabrielsouto/vereda"
 func Version(app *console.Program) error {
 	return app.Register(console.Command{
 		Name: "version", Summary: "Mostra a versão do Vereda.",
-		Options: []console.Option{{Name: "verbose", Short: "v", Boolean: true, Help: "Mostra também o runtime Go"}},
+		Options: []console.Option{
+			{Name: "verbose", Short: "v", Boolean: true, Help: "Mostra também o runtime Go"},
+			{Name: "quiet", Short: "q", Boolean: true, Help: "Oculta a saída normal"},
+		},
 		Run: func(_ context.Context, i *console.Invocation) error {
+			if i.Bool("quiet") {
+				return nil
+			}
 			version := "(devel)"
 			if build, ok := debug.ReadBuildInfo(); ok {
 				version = frameworkVersion(build)
