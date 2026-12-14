@@ -157,25 +157,35 @@ func PluginAssets(program *console.Program, plugins []app.Plugin, webroot string
 		if err := program.Register(console.Command{
 			Name:      "plugin assets " + op,
 			Summary:   "Gerencia arquivos públicos de um plugin.",
-			Arguments: []console.Argument{{Name: "name", Help: "Nome do plugin", Required: true, Choices: names}},
+			Arguments: []console.Argument{{Name: "name", Help: "Nome do plugin; vazio processa todos os registrados com assets", Choices: names}},
+			Options: assetOptions(op),
 			Run: func(ctx context.Context, i *console.Invocation) error {
-				plugin, ok := available[i.Argument("name")]
-				if !ok {
-					return fmt.Errorf("plugin %q não tem assets registrados", i.Argument("name"))
+				selected:=names
+				if name:=i.Argument("name");name!=""{
+					if _,ok:=available[name];!ok{return fmt.Errorf("plugin %q não tem assets registrados",name)}
+					selected=[]string{name}
 				}
-				if op == "remove" {
-					return app.RemovePublishedAssets(ctx, webroot, plugin)
+				for _,name:=range selected{
+					plugin:=available[name]
+					if op=="remove"{if err:=app.RemovePublishedAssets(ctx,webroot,plugin);err!=nil{return err};continue}
+					method,err:=app.PublishAssetsWithOptions(ctx,webroot,plugin,app.AssetPublishOptions{
+						Symlink:op=="symlink",Relative:i.Bool("relative"),Overwrite:i.Bool("overwrite"),SkipExisting:true,
+					})
+					if err!=nil{return err}
+					if _,err=fmt.Fprintf(i.Out(),"%s\t%s\n",name,method);err!=nil{return err}
 				}
-				method, err := app.PublishAssets(ctx, webroot, plugin, op == "symlink")
-				if err != nil {
-					return err
-				}
-				_, err = fmt.Fprintf(i.Out(), "%s\t%s\n", plugin.Name, method)
-				return err
+				return nil
 			},
 		}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func assetOptions(op string)[]console.Option{
+ if op=="remove"{return nil}
+ options:=[]console.Option{{Name:"overwrite",Boolean:true,Help:"Substitui publicação gerenciada existente"}}
+ if op=="symlink"{options=append(options,console.Option{Name:"relative",Boolean:true,Help:"Cria link relativo quando suportado"})}
+ return options
 }

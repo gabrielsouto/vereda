@@ -22,6 +22,9 @@ on:
       - 'nested/**'
       - 'i18n/**'
       - 'text/**'
+      - 'app/**'
+      - 'command/**'
+      - 'console/**'
       - 'examples/cms/migrations/**'
       - 'go.mod'
       - 'go.sum'
@@ -44,7 +47,7 @@ jobs:
             go.sum
             examples/cms/go.sum
       - name: Unit tests
-        run: go test ./schema ./orm ./collection ./diagnostics ./logging ./telemetry ./cache ./mailer ./view ./web ./httpclient ./testsuite ./container ./event ./validation ./calendar ./nested ./i18n ./text
+        run: go test ./schema ./orm ./collection ./diagnostics ./logging ./telemetry ./cache ./mailer ./view ./web ./httpclient ./testsuite ./container ./event ./validation ./calendar ./nested ./i18n ./text ./app ./command ./console
       - name: Diagnostics concurrency
         run: go test -race ./diagnostics ./telemetry
       - name: Repeat SMTP authentication regression
