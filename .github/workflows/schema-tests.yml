@@ -6,6 +6,8 @@ on:
       - 'migrate/**'
       - 'orm/**'
       - 'collection/**'
+      - 'diagnostics/**'
+      - 'logging/**'
       - 'examples/cms/migrations/**'
       - 'go.mod'
       - 'go.sum'
@@ -28,6 +30,6 @@ jobs:
             go.sum
             examples/cms/go.sum
       - name: Unit tests
-        run: go test ./schema ./orm ./collection
+        run: go test ./schema ./orm ./collection ./diagnostics ./logging
       - name: SQLite integration tests
         run: go -C examples/cms test ./migrations

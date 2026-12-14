@@ -10,7 +10,7 @@ import (
 // RequestChannel é o canal das linhas de requisição.
 const RequestChannel = "request"
 
-// Requests dá a cada requisição um identificador novo, publicado em
+// Requests reutiliza o identificador confiável do contexto ou cria um novo, publicado em
 // X-Request-ID e guardado no contexto, e registra método, caminho, query,
 // status e duração no canal request quando a resposta termina. Os registros
 // feitos com o contexto da requisição, inclusive SQL e erros, recebem o mesmo
@@ -19,7 +19,8 @@ const RequestChannel = "request"
 func Requests(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := rand.Text()
+			id := RequestID(r.Context())
+			if id == "" { id = rand.Text() }
 			w.Header().Set("X-Request-ID", id)
 			r = r.WithContext(WithRequestID(r.Context(), id))
 			recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}

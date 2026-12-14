@@ -1,0 +1,190 @@
+package diagnostics
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"html/template"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gabrielsouto/vereda/logging"
+	"github.com/gabrielsouto/vereda/orm"
+)
+
+const DebugPath = "/_vereda/debug"
+
+// QueryMetric deliberately excludes statements, parameter values and error messages.
+type QueryMetric struct {
+	Connection, Operation string
+	Duration time.Duration
+	Failed bool
+}
+
+type RequestMetric struct {
+	ID, Method string
+	Started time.Time
+	Status int
+	Duration time.Duration
+	Queries []QueryMetric
+	TotalQueries int
+	SQLDuration time.Duration
+}
+
+type History struct {
+	mu sync.Mutex
+	records []RequestMetric
+	maxRequests, maxQueries int
+}
+
+func NewHistory(maxRequests, maxQueries int) (*History,error) {
+	if maxRequests == 0 { maxRequests = 50 }
+	if maxQueries == 0 { maxQueries = 50 }
+	if maxRequests < 1 || maxRequests > 500 || maxQueries < 1 || maxQueries > 200 {
+		return nil, fmt.Errorf("diagnostics: limites de requests (1–500) e queries (1–200) inválidos")
+	}
+	return &History{maxRequests:maxRequests,maxQueries:maxQueries},nil
+}
+
+type metricKey struct{}
+type requestTrace struct {
+	mu sync.Mutex
+	history *History
+	metric RequestMetric
+	closed bool
+}
+
+func (h *History) Observe(name string, db orm.Queryer) orm.Queryer {
+	if len(name)>128 { name=name[:128] }
+	return orm.ObserveQueries(db,func(ctx context.Context, m orm.QueryObservation){
+		t,_ := ctx.Value(metricKey{}).(*requestTrace)
+		if t==nil || t.history!=h {return}
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.closed {return}
+		t.metric.TotalQueries++
+		t.metric.SQLDuration+=m.Duration
+		if len(t.metric.Queries)<h.maxQueries {
+			t.metric.Queries=append(t.metric.Queries,QueryMetric{name,m.Operation,m.Duration,m.Failed})
+		}
+	})
+}
+
+// Records returns independent snapshots, newest first.
+func (h *History) Records() []RequestMetric {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	result:=make([]RequestMetric,len(h.records))
+	for i,m:=range h.records {
+		m.Queries=slices.Clone(m.Queries)
+		result[len(result)-1-i]=m
+	}
+	return result
+}
+
+func (h *History) store(m RequestMetric) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.records)==h.maxRequests {
+		copy(h.records,h.records[1:])
+		h.records[len(h.records)-1]=m
+	} else {h.records=append(h.records,m)}
+}
+
+func localRequest(r *http.Request) bool {
+	remote,_,err:=net.SplitHostPort(r.RemoteAddr)
+	if err!=nil || !net.ParseIP(remote).IsLoopback(){return false}
+	host:=r.Host
+	if name,_,err:=net.SplitHostPort(host);err==nil {host=name}
+	host=strings.TrimPrefix(strings.TrimSuffix(host,"]"),"[")
+	if !strings.EqualFold(host,"localhost") && !net.ParseIP(host).IsLoopback(){return false}
+	for key:=range r.Header {
+		lower:=strings.ToLower(key)
+		if lower=="forwarded" || lower=="x-real-ip" || strings.HasPrefix(lower,"x-forwarded-"){return false}
+	}
+	return r.Header.Get("Sec-Fetch-Site")!="cross-site"
+}
+
+type metricWriter struct {
+	http.ResponseWriter
+	status int
+}
+func (w *metricWriter) Unwrap() http.ResponseWriter {return w.ResponseWriter}
+func (w *metricWriter) WriteHeader(code int) {
+	if w.status==0 && (code>=200 || code==101){w.status=code}
+	w.ResponseWriter.WriteHeader(code)
+}
+func (w *metricWriter) Write(p []byte)(int,error){
+	if w.status==0 {w.status=200}
+	return w.ResponseWriter.Write(p)
+}
+func (w *metricWriter) FlushError() error {
+	if w.status==0 {w.status=200}
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+// Middleware serves the inspector on direct local requests only. Do not
+// enable behind a reverse proxy. The application must enable it explicitly
+// in development; remote application traffic is not recorded.
+func (h *History) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		local:=localRequest(r)
+		if r.URL.Path==DebugPath || strings.HasPrefix(r.URL.Path,DebugPath+"/") {
+			if !local {http.NotFound(w,r);return}
+			h.inspect(w,r)
+			return
+		}
+		if !local {next.ServeHTTP(w,r);return}
+		method:=r.Method
+		switch method {case "GET","HEAD","POST","PUT","PATCH","DELETE","OPTIONS","CONNECT","TRACE":default:method="OTHER"}
+		t:=&requestTrace{history:h,metric:RequestMetric{ID:rand.Text(),Method:method,Started:time.Now()}}
+		ctx:=logging.WithRequestID(r.Context(),t.metric.ID)
+		ctx=context.WithValue(ctx,metricKey{},t)
+		w.Header().Set("X-Request-ID",t.metric.ID)
+		rec:=&metricWriter{ResponseWriter:w}
+		completed:=false
+		defer func(){
+			t.mu.Lock()
+			t.closed=true
+			t.metric.Duration=time.Since(t.metric.Started)
+			t.metric.Status=rec.status
+			if t.metric.Status==0 {if completed {t.metric.Status=200}else{t.metric.Status=500}}
+			m:=t.metric
+			t.mu.Unlock()
+			h.store(m)
+		}()
+		next.ServeHTTP(rec,r.WithContext(ctx))
+		completed=true
+	})
+}
+
+var panel=template.Must(template.New("debug").Parse(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Vereda Debug</title></head><body>
+<h1>Vereda Debug</h1><p><a href="/_vereda/debug">Histórico de requisições</a></p>
+{{if .Detail}}<h2>Request {{.Detail.ID}}</h2>
+<p>{{.Detail.Method}} · HTTP {{.Detail.Status}} · Tempo {{.Detail.Duration}} · SQL {{.Detail.SQLDuration}} · {{.Detail.TotalQueries}} operações</p>
+<h2>SQL</h2><p>Somente métricas; SQL e parâmetros não são armazenados.</p>
+<table><thead><tr><th>Conexão</th><th>Operação</th><th>Tempo</th><th>Falhou</th></tr></thead><tbody>
+{{range .Detail.Queries}}<tr><td>{{.Connection}}</td><td>{{.Operation}}</td><td>{{.Duration}}</td><td>{{.Failed}}</td></tr>{{end}}
+</tbody></table>{{else}}<h2>Histórico</h2><table><thead><tr><th>Request</th><th>Método</th><th>Status</th><th>Tempo</th><th>SQL</th></tr></thead><tbody>
+{{range .Records}}<tr><td><a href="/_vereda/debug/{{.ID}}">{{.ID}}</a></td><td>{{.Method}}</td><td>{{.Status}}</td><td>{{.Duration}}</td><td>{{.TotalQueries}}</td></tr>{{else}}<tr><td colspan="5">Nenhuma requisição registrada.</td></tr>{{end}}
+</tbody></table>{{end}}</body></html>`))
+
+func (h *History) inspect(w http.ResponseWriter,r *http.Request){
+	w.Header().Set("Cache-Control","no-store")
+	w.Header().Set("Content-Security-Policy","default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	w.Header().Set("X-Content-Type-Options","nosniff")
+	w.Header().Set("X-Frame-Options","DENY")
+	if r.Method!="GET" && r.Method!="HEAD" {w.Header().Set("Allow","GET, HEAD");http.Error(w,"Method not allowed",405);return}
+	data:=struct{Records []RequestMetric; Detail *RequestMetric}{Records:h.Records()}
+	if r.URL.Path!=DebugPath && r.URL.Path!=DebugPath+"/" {
+		id:=strings.TrimPrefix(r.URL.Path,DebugPath+"/")
+		for i:=range data.Records {if data.Records[i].ID==id {data.Detail=&data.Records[i];break}}
+		if data.Detail==nil {http.NotFound(w,r);return}
+	}
+	w.Header().Set("Content-Type","text/html; charset=utf-8")
+	if r.Method!="HEAD" {_=panel.Execute(w,data)}
+}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gabrielsouto/vereda/cache"
+	"github.com/gabrielsouto/vereda/diagnostics"
 	"github.com/gabrielsouto/vereda/logging"
 	"github.com/gabrielsouto/vereda/migrate"
 	"github.com/gabrielsouto/vereda/orm"
@@ -33,6 +34,12 @@ func sessionEngines() map[string]SessionEngine {
 }
 
 func application(ctx context.Context, cfg Config) (http.Handler, func() error, error) {
+	var history *diagnostics.History
+	if cfg.Debug && cfg.DebugKit.Enabled {
+		var err error
+		history, err = diagnostics.NewHistory(cfg.DebugKit.MaxRequests,cfg.DebugKit.MaxQueries)
+		if err != nil { return nil,nil,err }
+	}
 	seconds := cfg.Session.CleanupSeconds
 	if seconds < 0 || seconds > math.MaxInt64/int64(time.Second) {
 		return nil, nil, fmt.Errorf("intervalo de limpeza de sessões fora do intervalo suportado")
@@ -62,6 +69,13 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	if err != nil {
 		return nil, nil, errors.Join(err, closeLogs())
 	}
+	if history != nil {
+		for name, connection := range databases {
+			connection.Queries = history.Observe(name,connection.Queries)
+			if connection.Schema != nil { connection.Schema.DB = connection.Queries }
+			databases[name]=connection
+		}
+	}
 	session, closeStore, err := openSession(ctx, cfg, databases)
 	if err != nil {
 		return nil, nil, errors.Join(err, closeDatabases(), closeLogs())
@@ -75,6 +89,7 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 		app = logging.Requests(logger)(app)
 	}
 	app = withLocale(locale, withDatabases(databases, withCaches(registry, withEmail(email, app))))
+	if history != nil { app = history.Middleware(app) }
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		app.ServeHTTP(w, r.WithContext(logging.WithLogger(r.Context(), logger)))
 	}), func() error {

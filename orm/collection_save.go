@@ -98,6 +98,9 @@ func inTransaction(db Queryer) bool {
 		case loggedQueries:
 			db = d.db
 			continue
+		case observedQueries:
+			db = d.db
+			continue
 		case *sql.Tx:
 			return d != nil
 		}

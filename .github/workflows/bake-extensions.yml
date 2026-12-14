@@ -6,6 +6,8 @@ on:
       - 'web/**'
       - 'view/**'
       - 'orm/**'
+      - 'diagnostics/**'
+      - 'logging/**'
       - 'app/**'
       - 'mailer/**'
       - 'validation/**'
