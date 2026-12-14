@@ -66,6 +66,7 @@ type selectJoin struct {
 
 type selectUnion struct {
 	query SelectStatement
+	kind string
 	all   bool
 }
 
@@ -92,6 +93,8 @@ type SelectQuery[T any] struct {
 	ctes     []selectCTE
 	quoted   bool
 	quote    func(string) string
+	dialect Dialect
+	dialectSet bool
 }
 
 // Select inicia uma consulta. targets informa os destinos de Scan na mesma
@@ -137,11 +140,21 @@ func (q SelectQuery[T]) OrderBy(field Expr, descending bool) SelectQuery[T] {
 func (q SelectQuery[T]) QuoteIdentifiers(d Dialect) SelectQuery[T] {
 	q.quoted = true
 	q.quote = d.quoteIdentifier
+	return q.ForDialect(d)
+}
+
+// ForDialect enables dialect-specific capabilities without forcing quoting.
+// Use MySQL or PostgreSQL for INTERSECT ALL and EXCEPT ALL.
+func(q SelectQuery[T]) ForDialect(d Dialect) SelectQuery[T] {
+	q.dialect=d
+	q.dialectSet=true
+	if q.quoted {q.quote=d.quoteIdentifier}
 	return q
 }
 
 func (q SelectQuery[T]) compiler() selectSQL {
-	b := selectSQL{quote:q.quote}
+	b := selectSQL{quote:q.quote,setAll:q.dialect.setAll}
+	if q.dialectSet && q.dialect.limit==nil {b.fail("dialeto inválido para SELECT")}
 	if q.quoted && q.quote == nil {
 		b.fail("dialeto inválido para quoting de identificadores")
 	}
@@ -196,18 +209,30 @@ func (q SelectQuery[T]) compileBody(b *selectSQL) string {
 	if len(q.having) > 0 {
 		statement.WriteString(" HAVING " + b.predicates(q.having, " AND "))
 	}
-	for _, union := range q.unions {
+	for i, union := range q.unions {
 		if union.query == nil || union.query.arity() != q.arity() {
-			b.fail("UNION exige projeções com a mesma quantidade de campos")
+			b.fail("operação de conjunto exige projeções com a mesma quantidade de campos")
 			break
 		}
-		statement.WriteString(" UNION ")
+		if union.all && union.kind!="UNION" && !b.setAll {
+			b.fail("INTERSECT ALL/EXCEPT ALL exige dialeto compatível: PostgreSQL ou MySQL")
+			break
+		}
+		// SQL engines disagree about INTERSECT precedence. Preserve the
+		// builder's explicit left-to-right order when it follows another
+		// kind of set operation, just as nested right operands are grouped.
+		if i>0 && union.kind=="INTERSECT" && q.unions[i-1].kind!="INTERSECT" {
+			left:=statement.String()
+			statement.Reset()
+			statement.WriteString("SELECT * FROM ("+left+") AS "+b.identifier("vereda_set_left",false))
+		}
+		statement.WriteString(" "+union.kind+" ")
 		if union.all {
 			statement.WriteString("ALL ")
 		}
 		operand := b.subquery(union.query)
 		if union.query.compound() {
-			operand = "SELECT * FROM (" + operand + ") AS vereda_union"
+			operand = "SELECT * FROM (" + operand + ") AS "+b.identifier("vereda_union",false)
 		}
 		statement.WriteString(operand)
 	}
@@ -274,6 +299,7 @@ type selectSQL struct {
 	args []any
 	err  error
 	quote func(string) string
+	setAll bool
 }
 
 func (b *selectSQL) fail(message string) {

@@ -16,6 +16,7 @@ type Dialect struct {
 	outputIdentity    bool
 	returningIdentity bool
 	quoteIdentifier   func(string) string
+	setAll            bool
 }
 
 var (

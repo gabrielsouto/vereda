@@ -143,6 +143,18 @@ func TestDatabaseMatrix(t *testing.T) {
 	if err := conn.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+child.Name).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("ON DELETE: %d (%v)", count, err)
 	}
+	// Real INTERSECT/EXCEPT, plus multiset operations on MySQL 8.4.
+	setBase:=orm.Select[int](conn.Queries,child.Name,func(n *int)[]any{return []any{n}},orm.Value(1).As("v")).ForDialect(conn.Dialect)
+	setRight:=setBase.Where(orm.Gte(orm.Col("score"),orm.Value(10)))
+	intersected,err:=setBase.Intersect(setRight).All(ctx)
+	if err!=nil||!reflect.DeepEqual(intersected,[]int{1}){t.Fatal(intersected,err)}
+	excluded,err:=setBase.Except(setRight).All(ctx)
+	if err!=nil||len(excluded)!=0{t.Fatal(excluded,err)}
+	if driver=="mysql"{
+		for _,q:=range []orm.SelectQuery[int]{setBase.IntersectAll(setRight),setBase.ExceptAll(setRight)}{
+			rows,err:=q.All(ctx);if err!=nil||!reflect.DeepEqual(rows,[]int{1}){t.Fatal(rows,err)}
+		}
+	}
 	// Verify actual quoting and pagination on both database adapters.
 	// Reserved identifiers are intentionally used in a CTE and projection.
 	inner := orm.Select[int](nil,child.Name,nil,orm.Col("score"))

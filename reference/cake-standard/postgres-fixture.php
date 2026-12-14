@@ -117,7 +117,14 @@ try {
         $quotedAssoc[$strategy]=array_map(fn($entity)=>[(int)$entity->id,array_map(fn($item)=>$item->get('Select'),$entity->items)],$entities);
     }
     $connection->getDriver()->disableAutoQuoting();
+    $setResults=[];
+    foreach(['intersect','except','intersectAll','exceptAll'] as $operation){
+        $left=$connection->selectQuery()->select(['team'])->from('query_sales');
+        $right=$connection->selectQuery()->select(['team'])->from('query_sales')->where(['id >='=>3]);
+        $setResults[$operation]=array_column($left->{$operation}($right)->orderBy(['team'=>'ASC'])->execute()->fetchAll('assoc'),'team');
+    }
     echo json_encode([
+        'sets'=>$setResults,
         'quotedTable'=>['rows'=>$quotedTable,'remaining'=>$remaining],
         'quotedAssoc'=>$quotedAssoc,
         'quoted'=>array_map(fn(array $r): int => (int)$r['Result'], $quoted),

@@ -314,7 +314,15 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 		for _,item:=range p.Items[0].Items{labels=append(labels,item.Label)}
 		quotedAssoc[name]=[][]any{{float64(p.Items[0].ID),labels}}
 	}
+	sets:=map[string][]string{}
+	baseSet:=orm.Select[string](conn.Queries,"query_sales",func(v *string)[]any{return []any{v}},orm.Col("team")).ForDialect(conn.Dialect)
+	rightSet:=baseSet.Where(orm.Gte(orm.Col("id"),orm.Value(3)))
+	for name,q:=range map[string]orm.SelectQuery[string]{"intersect":baseSet.Intersect(rightSet),"except":baseSet.Except(rightSet),"intersectAll":baseSet.IntersectAll(rightSet),"exceptAll":baseSet.ExceptAll(rightSet)}{
+		rows,err:=q.OrderBy(orm.Col("team"),false).All(ctx);if err!=nil{t.Fatal(name,err)}
+		sets[name]=rows
+	}
 	type comparison struct {
+		Sets map[string][]string `json:"sets"`
 		QuotedAssoc map[string][][]any `json:"quotedAssoc"`
 		QuotedTable struct{Rows [][]any `json:"rows"`; Remaining int `json:"remaining"`} `json:"quotedTable"`
 		Quoted []int `json:"quoted"`
@@ -338,7 +346,7 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 			Columns []string `json:"columns"`
 		} `json:"evolved"`
 	}
-	got := comparison{Book: found, Count: page.Paging.TotalCount, Advanced: advancedRows, Tuples: tupleRows, Quoted:quoted, QuotedTable:quotedTable, QuotedAssoc:quotedAssoc}
+	got := comparison{Book: found, Count: page.Paging.TotalCount, Advanced: advancedRows, Tuples: tupleRows, Quoted:quoted, QuotedTable:quotedTable, QuotedAssoc:quotedAssoc,Sets:sets}
 	got.Typed.UUID = string(savedUUID)
 	got.Typed.Number = string(doc["n"])
 	got.Typed.Null = string(doc["empty"])

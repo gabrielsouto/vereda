@@ -11,10 +11,10 @@ import (
 
 // MySQL usa LIMIT/OFFSET, como o SQLite. O driver do MySQL não aceita
 // parâmetros nomeados; abra a conexão com Positional.
-var MySQL = Dialect{limit: SQLite.limit, quoteIdentifier: func(s string) string { return "`" + s + "`" }}
+var MySQL = Dialect{limit: SQLite.limit, setAll:true, quoteIdentifier: func(s string) string { return "`" + s + "`" }}
 
 // PostgreSQL usa LIMIT/OFFSET e RETURNING para devolver a identidade.
-var PostgreSQL = Dialect{limit: SQLite.limit, returningIdentity: true, quoteIdentifier: SQLite.quoteIdentifier}
+var PostgreSQL = Dialect{limit: SQLite.limit, returningIdentity: true, setAll:true, quoteIdentifier: SQLite.quoteIdentifier}
 
 // Positional adapta uma conexão cujo driver só aceita "?" (o go-sql-driver/mysql).
 // O ORM escreve @title e passa sql.Named("title", ...); aqui cada @nome vira ?
