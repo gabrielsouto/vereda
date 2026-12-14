@@ -40,7 +40,9 @@ func (c CSRF) Middleware(next http.Handler) http.Handler {
 			sent := r.Header.Get("X-CSRF-Token")
 			if !c.HeaderOnly && sent == "" {
 				var err error
+				previouslyParsed:=r.MultipartForm!=nil
 				sent, err = submittedToken(w, r)
+				if !previouslyParsed&&r.MultipartForm!=nil{defer r.MultipartForm.RemoveAll()}
 				if err != nil {
 					http.Error(w, "Formulário inválido", http.StatusBadRequest)
 					return

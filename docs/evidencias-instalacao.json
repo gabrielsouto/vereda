@@ -203,12 +203,14 @@
       "capability": "validation-catalog",
       "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Validation",
       "paths": [
-        "validation/catalog_test.go"
+        "validation/catalog_test.go",
+        "reference/cake-standard/acceptance-fixture.php",
+        "testdata/acceptance/acceptance_test.go"
       ],
-      "command": "go test ./validation -run TestCatalog",
-      "commit": "212cecac964956fa27ca1961aef1fb5644195bd5",
-      "run": 49194230137,
-      "kind": "teste-go",
+      "command": "VEREDA_ACCEPTANCE_FIXTURE=<json> go test -v -count=1 ./testdata/acceptance",
+      "commit": "0e7b620343e73c1344d07ea9648e1c86bb2e68c3",
+      "run": 49195807785,
+      "kind": "comparacao-parcial",
       "status": "parcial",
       "limitation": "Validação tipada; falta comparar coerções e demais regras."
     },
@@ -217,12 +219,14 @@
       "capability": "civil-date-arithmetic",
       "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/I18n",
       "paths": [
-        "calendar/arithmetic_test.go"
+        "calendar/arithmetic_test.go",
+        "reference/cake-standard/acceptance-fixture.php",
+        "testdata/acceptance/acceptance_test.go"
       ],
-      "command": "go test ./calendar",
-      "commit": "212cecac964956fa27ca1961aef1fb5644195bd5",
-      "run": 49194230137,
-      "kind": "teste-go",
+      "command": "VEREDA_ACCEPTANCE_FIXTURE=<json> go test -v -count=1 ./testdata/acceptance",
+      "commit": "0e7b620343e73c1344d07ea9648e1c86bb2e68c3",
+      "run": 49195807785,
+      "kind": "comparacao-parcial",
       "status": "parcial",
       "limitation": "Equivalente de calendário; Chronos está fixado no lock, confronto direto pendente."
     },
@@ -231,12 +235,14 @@
       "capability": "nested-remove-flatten",
       "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Utility",
       "paths": [
-        "nested/modify_test.go"
+        "nested/modify_test.go",
+        "reference/cake-standard/acceptance-fixture.php",
+        "testdata/acceptance/acceptance_test.go"
       ],
-      "command": "go test ./nested",
-      "commit": "212cecac964956fa27ca1961aef1fb5644195bd5",
-      "run": 49194230137,
-      "kind": "teste-go",
+      "command": "VEREDA_ACCEPTANCE_FIXTURE=<json> go test -v -count=1 ./testdata/acceptance",
+      "commit": "0e7b620343e73c1344d07ea9648e1c86bb2e68c3",
+      "run": 49195807785,
+      "kind": "comparacao-parcial",
       "status": "parcial",
       "limitation": "Caminhos de Hash tipados; falta confronto PHP e outras famílias."
     },
@@ -245,12 +251,14 @@
       "capability": "container-tags-events",
       "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Event",
       "paths": [
-        "event/result_test.go"
+        "event/result_test.go",
+        "reference/cake-standard/acceptance-fixture.php",
+        "testdata/acceptance/acceptance_test.go"
       ],
-      "command": "go test ./container ./event",
-      "commit": "bc7f4d70e42e3af4edf28e03eda2fc211235a432",
-      "run": 49194081072,
-      "kind": "teste-go",
+      "command": "VEREDA_ACCEPTANCE_FIXTURE=<json> go test -v -count=1 ./testdata/acceptance",
+      "commit": "0e7b620343e73c1344d07ea9648e1c86bb2e68c3",
+      "run": 49195807785,
+      "kind": "comparacao-parcial",
       "status": "parcial",
       "limitation": "Tags/transient/result; composição e extensões avançadas pendentes."
     },
@@ -305,11 +313,26 @@
         ".github/workflows/installation-parity.yml"
       ],
       "command": "python3 scripts/validar-modulo.py --revision HEAD --console-cake <cake-fixado>",
-      "commit": "ad306916e9aac917cd55eced6c2a3b3d968b1265",
-      "run": 49195071878,
+      "commit": "14a961bc36c6ee8a95ee6f25b5fa444e7e62ba28",
+      "run": 49195398790,
       "kind": "instalacao",
       "status": "parcial",
-      "limitation": "Instalação versionada e inventário passaram, comparação completa interrompida por ausência de bancos de laboratório."
+      "limitation": "Instalação sem replace e comparadores existentes passaram; faltam comparações de todas as superfícies e serviços."
+    },
+    {
+      "item": "IP-33",
+      "capability": "collection-comparison",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Collection",
+      "paths": [
+        "reference/cake-standard/collection-fixture.php",
+        "collection/parity_test.go"
+      ],
+      "command": "VEREDA_CAKE_COLLECTION_FIXTURE=<json> go test ./collection -run TestCakeCollectionParity",
+      "commit": "0e7b620343e73c1344d07ea9648e1c86bb2e68c3",
+      "run": 49195807785,
+      "kind": "comparacao-parcial",
+      "status": "parcial",
+      "limitation": "Casos de operações centrais passaram; demais variantes e operações aninhadas pendentes."
     }
   ]
 }

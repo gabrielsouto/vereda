@@ -32,7 +32,7 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 | IP-03 | Verificado | O console fornece `server`, `version`, `benchmark` em desenvolvimento e `counter_cache`. Os aceites cobrem ajuda, argumentos, autocompletar, saída, falhas e encerramento dos servidores Go, PHP e FrankenPHP. [Aceites executados](#ip-03--console-da-instalação). |
 | IP-04 | Em andamento | Completar `routes generate` e `i18n init`; fechar a comparação de `routes`, `routes check`, `cache list/clear/clear_all/clear_group`, `schema_cache build/clear` e `i18n extract`, incluindo opções, falhas, saída e seleção de configuração. [Aceites já executados](#ip-04--comandos-de-manutenção). |
 | IP-05 | Em andamento | Registro no projeto gerado, `plugin list/loaded/load/unload`, configuração persistente, dependências, comandos e rotas por ambiente. Restam as variantes de hooks, descoberta, instalação e comparação da CLI de referência. [Aceite executado](#ip-05-e-ip-06--plugins). |
-| IP-06 | Em andamento | Assets de plugins compilados são atendidos por `app.Plugin.Assets`. Completar `copy/remove/symlink`, fallback, remoção seletiva e validação dos caminhos de publicação. [Aceite executado](#ip-05-e-ip-06--plugins). |
+| IP-06 | Verificado | Publicação de todos ou de um plugin, copy/remove/symlink, overwrite gerenciado, link relativo, fallback de assets embarcados e remoção seletiva. Comparação direta com os comandos CakePHP e testes de proteção de caminhos. Destino deliberadamente `webroot/plugins/<nome>` e recusa de diretórios não gerenciados. [Aceite executado](#ip-06--opções-de-publicação). |
 
 ### HTTP, controllers e apresentação
 
@@ -474,3 +474,11 @@ A CLI passa a aceitar ausência de nome (todos os plugins registrados com assets
 ### IP-06, IP-24, IP-32, IP-33, IP-34 e IP-35 · Comparadores de aceite
 
 `reference/cake-standard/acceptance-fixture.php` usa o CakePHP fixado para publicar JSON de casos de validação, Chronos, Hash, eventos, serviços e comandos reais de assets (cópia de todos, repetição, overwrite, symlink relativo e remoção seletiva). `go test ./testdata/acceptance` compara os mesmos casos com a API Go. A fixture de coleção anterior também passa a rodar no workflow de instalação. A comparação ignora diferenças deliberadas de localização dos assets, mas exige os mesmos conteúdos e efeitos. Execução pendente; as outras superfícies de validação, i18n, coleções, utilitários e serviços ainda não estão integralmente aceitas.
+
+Aceite IP-06: a etapa de comparação direta da [execução 49195807785](https://github.com/gabrielsouto/vereda/actions/runs/49195807785) passou, bem como CLI/segurança no [Schema tests 49195807680](https://github.com/gabrielsouto/vereda/actions/runs/49195807680), commit `0e7b620`. A equivalência é de efeitos e conteúdo, não formato de saída textual ou destino físico. Com isso os critérios declarados de publicação, fallback, remoção e validação de caminhos de IP-06 ficam aceitos.
+
+A [execução de instalação 49195398790](https://github.com/gabrielsouto/vereda/actions/runs/49195398790) passou integralmente no commit `14a961b` (`v0.0.0-20261214015954-14a961bc36c6`): instalação versionada, 99 arquivos de esqueleto, 1.401 arquivos de API/extensão, 63 comandos dev e 35 prod, comparadores existentes e schemas MySQL/SQL Server. IP-44 permanece aberto para a comparação de todas as superfícies e serviços do roteiro.
+
+### IP-09 e IP-10 · Cookies criptografados e CSRF em sessão
+
+`web.EncryptedCookie[T]` usa AES-256-GCM com nonce aleatório do Go, dados associados ao nome, validade temporal e limite de 4096 bytes; chave exclusiva de 32 bytes. Não é interoperável com o formato CakePHP. `web.SessionCSRF` armazena token no servidor por meio de `ServerSession[string]` dedicado (cookie carrega somente ID); exige token em header/form e recusa sessão revogada. Os middlewares CSRF removem multipart temporário quando foram responsáveis pelo parsing. Testes de round-trip, adulteração, troca de nome/chave, validade, revogação e limite adicionados; integração padrão e comparação com CakePHP pendentes.
