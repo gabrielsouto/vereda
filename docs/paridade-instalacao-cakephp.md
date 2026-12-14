@@ -53,7 +53,7 @@ O escopo inclui a superfície de aplicação desses pacotes, inclusive capacidad
 
 | ID | Estado | Trabalho e critério de aceite |
 | --- | --- | --- |
-| IP-17 | Em andamento | PostgreSQL com driver pgx, parâmetros do ORM, identidade, DDL, migrations, inspeção, Bake e action HTTP em laboratório. Restam variantes de tipos e quoting no ORM, CRUD gerado via CLI e a regressão com os quatro bancos. [Aceite executado](#ip-17-e-ip-25--postgresql-e-evolução-de-esquema). |
+| IP-17 | Em andamento | PostgreSQL com driver pgx, parâmetros do ORM, identidade, DDL, migrations, inspeção, Bake e action HTTP em laboratório. CRUD gerado por CLI e regressão dirigida nos quatro bancos passaram. Restam variantes de tipos e quoting no ORM e cobertura integral da regressão. [Aceite executado](#ip-17-e-ip-25--postgresql-e-evolução-de-esquema). |
 | IP-18 | Conferir | Fechar conexões, pool, transações e esquema. Cobrir conexões nomeadas, URLs/DSNs, múltiplas bases, aliases, tipos customizados, conversão de lotes, savepoints, catálogos e constraints. Validar por dialeto os tipos booleanos, UUID/binário, temporal com precisão/fuso, decimal, JSON, enum e nulos. |
 | IP-19 | Conferir | Completar o construtor de consultas. Conferir operações de leitura e escrita, binds, expressões compostas, funções, projeções, joins, subconsultas, operações de conjuntos, CTEs, janelas, consultas correlacionadas, tuple comparisons, hints e bloqueios quando expostos pelo dialeto. Comparar tipos, resultados, alterações de estado e erros. |
 | IP-20 | Conferir | Completar o ciclo de Tables/Entities. Conferir descoberta e aliases, tabelas genéricas, `get`/finders nomeados, hidratação e seleção de colunas, valores virtuais/ocultos, alterações parciais, marshalling de campos permitidos e aninhados, ciclo de eventos e regras de aplicação. |
@@ -211,7 +211,7 @@ O workflow Database matrix cria serviços descartáveis MySQL 8.4 e SQL Server 2
 
 ### IP-17 · CRUD gerado por CLI em PostgreSQL
 
-O workflow PostgreSQL parity ganhou uma etapa que cria o schema fictício bake_fixture, executa o comando `bake all reviews` dentro do projeto gerado e testa as rotas HTTP sobre a conexão PostgreSQL (não o SQLite padrão dos testes Bake). O cenário confere listagem, criação, edição, validação, exclusão, formulário booleano e os valores persistidos. A execução desta etapa ainda está pendente. Não se trata de aceite integral do IP-17.
+O workflow PostgreSQL parity ganhou uma etapa que cria o schema fictício bake_fixture, executa o comando `bake all reviews` dentro do projeto gerado e testa as rotas HTTP sobre a conexão PostgreSQL (não o SQLite padrão dos testes Bake). O cenário confere listagem, criação, edição, validação, exclusão, formulário booleano e os valores persistidos. A etapa Bake and exercise generated CRUD on PostgreSQL passou na [execução 49191506946](https://github.com/gabrielsouto/vereda/actions/runs/49191506946), commit `e710c52`. Não se trata de aceite integral do IP-17.
 
 ### IP-17 e IP-25 · PostgreSQL e evolução de esquema
 
@@ -400,3 +400,7 @@ O CRUD de Tags do CMS continua com o HTML conferido pelo comparador `--bake`; mu
 python scripts/comparar-artigos.py --bake-controles --console-cake $dev --console-php $php
 go test ./bake ./view ./testsuite ./validation
 ```
+
+### IP-33 · Operações tipadas de coleção
+
+A API `collection` acrescenta Filter/Reject, Skip, Unique/UniqueBy, Append, FlatMap (expansão tipada de um nível), Chunk, Window (janelas completas com passo explícito), SortBy estável, Materialize, First/Last, Any/Every/Contains, Count/CountBy, SumOf, AvgOf/MedianOf, MinBy/MaxBy. A referência é CollectionTrait do CakePHP 5.4.5. As variantes Go usam callbacks tipados e `iter.Seq2[T,error]` em vez de caminhos PHP dinâmicos; os mapas não prometem ordem entre chaves; médias e medianas usam float64. Operações preguiçosas respeitam interrupção e erros, e materialização só publica resultado completo. Testes de vazios, estabilidade, duplicatas, consumo parcial, janelas e erros em `go test ./collection`, agora incluído no CI. Comparação direta com PHP e demais variantes pendentes.
