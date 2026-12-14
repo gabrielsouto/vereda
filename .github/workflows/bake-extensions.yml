@@ -8,6 +8,8 @@ on:
       - 'orm/**'
       - 'diagnostics/**'
       - 'logging/**'
+      - 'telemetry/**'
+      - 'cache/**'
       - 'app/**'
       - 'mailer/**'
       - 'validation/**'

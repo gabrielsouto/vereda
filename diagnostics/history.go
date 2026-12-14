@@ -14,6 +14,7 @@ import (
 
 	"github.com/gabrielsouto/vereda/logging"
 	"github.com/gabrielsouto/vereda/orm"
+	"github.com/gabrielsouto/vereda/telemetry"
 )
 
 const DebugPath = "/_vereda/debug"
@@ -33,12 +34,14 @@ type RequestMetric struct {
 	Queries []QueryMetric
 	TotalQueries int
 	SQLDuration time.Duration
+	Operations [telemetry.KindCount]OperationMetric
 }
 
 type History struct {
 	mu sync.Mutex
 	records []RequestMetric
 	maxRequests, maxQueries int
+	inventory Inventory
 }
 
 func NewHistory(maxRequests, maxQueries int) (*History,error) {
@@ -144,6 +147,7 @@ func (h *History) Middleware(next http.Handler) http.Handler {
 		t:=&requestTrace{history:h,metric:RequestMetric{ID:rand.Text(),Method:method,Started:time.Now()}}
 		ctx:=logging.WithRequestID(r.Context(),t.metric.ID)
 		ctx=context.WithValue(ctx,metricKey{},t)
+		ctx=telemetry.WithObserver(ctx,t.observe)
 		w.Header().Set("X-Request-ID",t.metric.ID)
 		rec:=&metricWriter{ResponseWriter:w}
 		completed:=false
@@ -163,15 +167,16 @@ func (h *History) Middleware(next http.Handler) http.Handler {
 }
 
 var panel=template.Must(template.New("debug").Parse(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Vereda Debug</title></head><body>
-<h1>Vereda Debug</h1><p><a href="/_vereda/debug">Histórico de requisições</a></p>
+<h1>Vereda Debug</h1><nav><a href="/_vereda/debug">Histórico de requisições</a> · <a href="/_vereda/debug/environment">Ambiente</a> · <a href="/_vereda/debug/routes">Rotas</a> · <a href="/_vereda/debug/plugins">Plugins</a> · <a href="/_vereda/debug/packages">Pacotes</a> · <a href="/_vereda/debug/files">Arquivos</a> · <a href="/_vereda/debug/configuration">Configuração</a></nav>
+{{if .Section}}<h2>{{.Section.Title}}</h2><table><thead><tr><th>Nome</th><th>Valor</th></tr></thead><tbody>{{range .Section.Rows}}<tr><td>{{.Name}}</td><td>{{.Value}}</td></tr>{{else}}<tr><td colspan="2">Nenhum registro.</td></tr>{{end}}</tbody></table>{{else}}
 {{if .Detail}}<h2>Request {{.Detail.ID}}</h2>
 <p>{{.Detail.Method}} · HTTP {{.Detail.Status}} · Tempo {{.Detail.Duration}} · SQL {{.Detail.SQLDuration}} · {{.Detail.TotalQueries}} operações</p>
 <h2>SQL</h2><p>Somente métricas; SQL e parâmetros não são armazenados.</p>
 <table><thead><tr><th>Conexão</th><th>Operação</th><th>Tempo</th><th>Falhou</th></tr></thead><tbody>
 {{range .Detail.Queries}}<tr><td>{{.Connection}}</td><td>{{.Operation}}</td><td>{{.Duration}}</td><td>{{.Failed}}</td></tr>{{end}}
-</tbody></table>{{else}}<h2>Histórico</h2><table><thead><tr><th>Request</th><th>Método</th><th>Status</th><th>Tempo</th><th>SQL</th></tr></thead><tbody>
+</tbody></table><h2>Operações</h2><p>Cache, e-mail, logs, sessões e renderização: somente métricas.</p><table><thead><tr><th>Operação</th><th>Total</th><th>Sem resultado</th><th>Falhas</th><th>Tempo acumulado</th></tr></thead><tbody>{{range .Operations}}<tr><td>{{.Name}}</td><td>{{.Count}}</td><td>{{.Misses}}</td><td>{{.Failures}}</td><td>{{.Duration}}</td></tr>{{end}}</tbody></table>{{else}}<h2>Histórico</h2><table><thead><tr><th>Request</th><th>Método</th><th>Status</th><th>Tempo</th><th>SQL</th></tr></thead><tbody>
 {{range .Records}}<tr><td><a href="/_vereda/debug/{{.ID}}">{{.ID}}</a></td><td>{{.Method}}</td><td>{{.Status}}</td><td>{{.Duration}}</td><td>{{.TotalQueries}}</td></tr>{{else}}<tr><td colspan="5">Nenhuma requisição registrada.</td></tr>{{end}}
-</tbody></table>{{end}}</body></html>`))
+</tbody></table>{{end}}{{end}}</body></html>`))
 
 func (h *History) inspect(w http.ResponseWriter,r *http.Request){
 	w.Header().Set("Cache-Control","no-store")
@@ -179,11 +184,16 @@ func (h *History) inspect(w http.ResponseWriter,r *http.Request){
 	w.Header().Set("X-Content-Type-Options","nosniff")
 	w.Header().Set("X-Frame-Options","DENY")
 	if r.Method!="GET" && r.Method!="HEAD" {w.Header().Set("Allow","GET, HEAD");http.Error(w,"Method not allowed",405);return}
-	data:=struct{Records []RequestMetric; Detail *RequestMetric}{Records:h.Records()}
+	data:=struct{Records []RequestMetric; Detail *RequestMetric; Section *Panel; Operations []OperationRow}{Records:h.Records()}
 	if r.URL.Path!=DebugPath && r.URL.Path!=DebugPath+"/" {
 		id:=strings.TrimPrefix(r.URL.Path,DebugPath+"/")
-		for i:=range data.Records {if data.Records[i].ID==id {data.Detail=&data.Records[i];break}}
-		if data.Detail==nil {http.NotFound(w,r);return}
+		if section,ok:=h.section(id);ok {
+			data.Section=&section
+		} else {
+			for i:=range data.Records {if data.Records[i].ID==id {data.Detail=&data.Records[i];break}}
+			if data.Detail==nil {http.NotFound(w,r);return}
+			data.Operations=operationRows(data.Detail.Operations)
+		}
 	}
 	w.Header().Set("Content-Type","text/html; charset=utf-8")
 	if r.Method!="HEAD" {_=panel.Execute(w,data)}

@@ -8,6 +8,11 @@ on:
       - 'collection/**'
       - 'diagnostics/**'
       - 'logging/**'
+      - 'telemetry/**'
+      - 'cache/**'
+      - 'mailer/**'
+      - 'view/**'
+      - 'web/**'
       - 'examples/cms/migrations/**'
       - 'go.mod'
       - 'go.sum'
@@ -30,6 +35,6 @@ jobs:
             go.sum
             examples/cms/go.sum
       - name: Unit tests
-        run: go test ./schema ./orm ./collection ./diagnostics ./logging
+        run: go test ./schema ./orm ./collection ./diagnostics ./logging ./telemetry ./cache ./mailer ./view ./web
       - name: SQLite integration tests
         run: go -C examples/cms test ./migrations

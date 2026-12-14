@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"github.com/gabrielsouto/vereda/telemetry"
 	"context"
 	"errors"
 	"fmt"
@@ -29,7 +30,9 @@ type Counter interface {
 
 // Add grava value só se key não existir, como Cache::add(). Devolve false
 // quando a chave já existia.
-func (c *Cache) Add(ctx context.Context, key string, value any) (bool, error) {
+func (c *Cache) Add(ctx context.Context, key string, value any) (added bool, err error) {
+	finish := telemetry.Begin(ctx, telemetry.CacheAdd)
+	defer func() { finish(telemetry.Lookup(added, err)) }()
 	full, err := c.key(ctx, key)
 	if err != nil {
 		return false, err
@@ -50,7 +53,9 @@ func (c *Cache) Add(ctx context.Context, key string, value any) (bool, error) {
 
 // Increment soma offset ao contador e devolve o novo valor, como
 // Cache::increment(). Read em um *int (ou outro inteiro) lê o contador.
-func (c *Cache) Increment(ctx context.Context, key string, offset int64) (int64, error) {
+func (c *Cache) Increment(ctx context.Context, key string, offset int64) (value int64, err error) {
+	finish := telemetry.Begin(ctx, telemetry.CacheCounter)
+	defer func() { finish(telemetry.Result(err)) }()
 	if offset < 0 {
 		return 0, ErrNegativeOffset
 	}
@@ -58,7 +63,9 @@ func (c *Cache) Increment(ctx context.Context, key string, offset int64) (int64,
 }
 
 // Decrement subtrai offset do contador, como Cache::decrement().
-func (c *Cache) Decrement(ctx context.Context, key string, offset int64) (int64, error) {
+func (c *Cache) Decrement(ctx context.Context, key string, offset int64) (value int64, err error) {
+	finish := telemetry.Begin(ctx, telemetry.CacheCounter)
+	defer func() { finish(telemetry.Result(err)) }()
 	if offset < 0 {
 		return 0, ErrNegativeOffset
 	}

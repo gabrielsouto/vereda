@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/gabrielsouto/vereda/telemetry"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -130,7 +131,9 @@ func RequestSession[T any](r *http.Request) (ServerSession[T], bool) {
 	return s, ok
 }
 
-func (s ServerSession[T]) Write(w http.ResponseWriter, r *http.Request, value T) error {
+func (s ServerSession[T]) Write(w http.ResponseWriter, r *http.Request, value T) (err error) {
+	finish := telemetry.Begin(r.Context(), telemetry.SessionWrite)
+	defer func() { finish(telemetry.Result(err)) }()
 	if s.Store == nil {
 		return errors.New("web: configuração de sessão no servidor inválida")
 	}
@@ -159,7 +162,9 @@ func (s ServerSession[T]) Write(w http.ResponseWriter, r *http.Request, value T)
 
 // Renew troca apenas o identificador de uma sessão ativa. O valor e o prazo
 // de expiração no servidor são preservados. Sem sessão, retorna false.
-func (s ServerSession[T]) Renew(w http.ResponseWriter, r *http.Request) (bool, error) {
+func (s ServerSession[T]) Renew(w http.ResponseWriter, r *http.Request) (renewed bool, err error) {
+	finish := telemetry.Begin(r.Context(), telemetry.SessionRenew)
+	defer func() { finish(telemetry.Lookup(renewed, err)) }()
 	old := s.id(r)
 	if old == "" {
 		return false, nil
@@ -182,7 +187,9 @@ func (s ServerSession[T]) Renew(w http.ResponseWriter, r *http.Request) (bool, e
 	return true, nil
 }
 
-func (s ServerSession[T]) Read(r *http.Request) (T, bool, error) {
+func (s ServerSession[T]) Read(r *http.Request) (value T, found bool, err error) {
+	finish := telemetry.Begin(r.Context(), telemetry.SessionRead)
+	defer func() { finish(telemetry.Lookup(found, err)) }()
 	if key := s.id(r); key != "" && s.Store != nil {
 		return s.Store.Get(r.Context(), key)
 	}
@@ -200,7 +207,9 @@ func (s ServerSession[T]) FormBinding(r *http.Request) (string, error) {
 }
 
 // Clear revoga a sessão antes de apagar a referência no navegador.
-func (s ServerSession[T]) Clear(w http.ResponseWriter, r *http.Request) error {
+func (s ServerSession[T]) Clear(w http.ResponseWriter, r *http.Request) (err error) {
+	finish := telemetry.Begin(r.Context(), telemetry.SessionClear)
+	defer func() { finish(telemetry.Result(err)) }()
 	if err := s.ValidateCookie(); err != nil {
 		return err
 	}

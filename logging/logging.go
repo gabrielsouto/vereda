@@ -6,6 +6,7 @@
 package logging
 
 import (
+	"github.com/gabrielsouto/vereda/telemetry"
 	"context"
 	"log/slog"
 	"regexp"
@@ -69,7 +70,15 @@ func (r *Router) Enabled(ctx context.Context, level slog.Level) bool {
 	return false
 }
 
-func (r *Router) Handle(ctx context.Context, record slog.Record) error {
+func (r *Router) Handle(ctx context.Context, record slog.Record) (err error) {
+	kind := telemetry.LogDebug
+	switch {
+	case record.Level >= slog.LevelError: kind = telemetry.LogError
+	case record.Level >= slog.LevelWarn: kind = telemetry.LogWarn
+	case record.Level >= slog.LevelInfo: kind = telemetry.LogInfo
+	}
+	finish := telemetry.Begin(ctx, kind)
+	defer func() { finish(telemetry.Result(err)) }()
 	channel := r.channel
 	clean := slog.NewRecord(record.Time, record.Level, Mask(record.Message), record.PC)
 	hasID := false

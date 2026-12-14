@@ -6,6 +6,7 @@
 package cache
 
 import (
+	"github.com/gabrielsouto/vereda/telemetry"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -88,7 +89,9 @@ func (c *Cache) key(ctx context.Context, key string) (string, error) {
 }
 
 // Read decodifica em dst o valor guardado em key e informa se ele existia.
-func (c *Cache) Read(ctx context.Context, key string, dst any) (bool, error) {
+func (c *Cache) Read(ctx context.Context, key string, dst any) (found bool, err error) {
+	finish := telemetry.Begin(ctx, telemetry.CacheRead)
+	defer func() { finish(telemetry.Lookup(found, err)) }()
 	full, err := c.key(ctx, key)
 	if err != nil {
 		return false, err
@@ -108,7 +111,9 @@ func (c *Cache) Read(ctx context.Context, key string, dst any) (bool, error) {
 }
 
 // Write grava value com a duração da configuração.
-func (c *Cache) Write(ctx context.Context, key string, value any) error {
+func (c *Cache) Write(ctx context.Context, key string, value any) (err error) {
+	finish := telemetry.Begin(ctx, telemetry.CacheWrite)
+	defer func() { finish(telemetry.Result(err)) }()
 	full, err := c.key(ctx, key)
 	if err != nil {
 		return err
@@ -142,7 +147,9 @@ func encode(value any) ([]byte, error) {
 }
 
 // Delete remove key.
-func (c *Cache) Delete(ctx context.Context, key string) error {
+func (c *Cache) Delete(ctx context.Context, key string) (err error) {
+	finish := telemetry.Begin(ctx, telemetry.CacheDelete)
+	defer func() { finish(telemetry.Result(err)) }()
 	full, err := c.key(ctx, key)
 	if err != nil {
 		return err
@@ -151,7 +158,9 @@ func (c *Cache) Delete(ctx context.Context, key string) error {
 }
 
 // ClearGroup invalida todas as chaves gravadas sob group nesta configuração.
-func (c *Cache) ClearGroup(ctx context.Context, group string) error {
+func (c *Cache) ClearGroup(ctx context.Context, group string) (err error) {
+	finish := telemetry.Begin(ctx, telemetry.CacheClear)
+	defer func() { finish(telemetry.Result(err)) }()
 	if err := c.check(group); err != nil {
 		return err
 	}
@@ -170,7 +179,9 @@ func (c *Cache) ClearGroup(ctx context.Context, group string) error {
 }
 
 // Clear remove todas as chaves da configuração, inclusive versões de grupos.
-func (c *Cache) Clear(ctx context.Context) error {
+func (c *Cache) Clear(ctx context.Context) (err error) {
+	finish := telemetry.Begin(ctx, telemetry.CacheClear)
+	defer func() { finish(telemetry.Result(err)) }()
 	if c == nil || c.Store == nil {
 		return errors.New("cache: configuração sem backend")
 	}

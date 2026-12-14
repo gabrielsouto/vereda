@@ -60,9 +60,22 @@ func application(ctx context.Context, cfg Config) (http.Handler, func() error, e
 	if err != nil {
 		return nil, nil, err
 	}
-	app, err := routes(ctx, cfg, logger)
+	applicationRoutes, views, err := startRoutes(ctx, cfg)
 	if err != nil {
 		return nil, nil, errors.Join(err, closeLogs())
+	}
+	var app http.Handler = (web.ErrorHandler{Views:views, Logger:logger}).Middleware(applicationRoutes)
+	if history != nil {
+		inventory := diagnostics.Inventory{}
+		for _, route := range web.Routes(applicationRoutes.ServeMux()) {
+			inventory.Routes = append(inventory.Routes, diagnostics.InfoRow{Name:route.Name,Value:route.Method+" "+route.Path})
+		}
+		for _, name := range applicationRoutes.Plugins() { inventory.Plugins=append(inventory.Plugins, diagnostics.InfoRow{Name:name,Value:"Ativo"}) }
+		inventory.Files, err = diagnostics.EmbeddedFiles(files)
+		if err != nil { return nil,nil,errors.Join(err,closeLogs()) }
+		inventory.Configuration = []diagnostics.InfoRow{{Name:"Sessão",Value:cfg.Session.Engine},{Name:"Locale",Value:cfg.Locale.Language},{Name:"Fuso horário",Value:cfg.Locale.Timezone}}
+		for _, name := range registry.Names() { inventory.Configuration=append(inventory.Configuration,diagnostics.InfoRow{Name:"Cache",Value:name}) }
+		history.SetInventory(inventory)
 	}
 	modelCache, _ := registry.Get("_vereda_model_")
 	databases, closeDatabases, err := openDatabases(ctx, cfg, logger, modelCache)

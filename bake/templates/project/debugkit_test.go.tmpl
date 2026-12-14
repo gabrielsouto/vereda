@@ -35,6 +35,11 @@ func TestDebugKitDevelopmentOnly(t *testing.T) {
 			panel:=request("/_vereda/debug","127.0.0.1:12345")
 			if enabled {
 				if panel.Code!=200 || !strings.Contains(panel.Body.String(),home.Header().Get("X-Request-ID")) || home.Header().Get("X-Request-ID")==""{t.Fatalf("debug: %d %s",panel.Code,panel.Body)}
+			
+				for path,fragment:=range map[string]string{"environment":"Ambiente Go","routes":"pages:home","files":"templates/layout/default.html","plugins":"Plugins ativos","packages":"Módulos compilados","configuration":"Sessão"} {
+					w:=request("/_vereda/debug/"+path,"127.0.0.1:12345")
+					if w.Code!=200 || !strings.Contains(w.Body.String(),fragment) {t.Fatalf("%s: %d %s",path,w.Code,w.Body)}
+				}
 			}else if panel.Code!=404 {t.Fatalf("produção: %d",panel.Code)}
 			if w:=request("/_vereda/debug","192.0.2.2:12345");w.Code!=404{t.Fatalf("remoto: %d",w.Code)}
 		}()

@@ -8,6 +8,8 @@
 package view
 
 import (
+	"context"
+	"github.com/gabrielsouto/vereda/telemetry"
 	"fmt"
 	"html/template"
 	"io"
@@ -233,7 +235,11 @@ func (v *View) Render(w io.Writer, r *http.Request, name string, data any, flash
 }
 
 // RenderTheme seleciona um tema para esta renderização. O nome vazio usa a base.
-func (v *View) RenderTheme(w io.Writer, r *http.Request, theme, name string, data any, flashes ...Flash) error {
+func (v *View) RenderTheme(w io.Writer, r *http.Request, theme, name string, data any, flashes ...Flash) (err error) {
+	var ctx context.Context
+	if r != nil { ctx = r.Context() }
+	finish := telemetry.Begin(ctx, telemetry.ViewRender)
+	defer func() { finish(telemetry.Result(err)) }()
 	pages := v.pages
 	if theme != "" {
 		var ok bool
