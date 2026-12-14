@@ -320,6 +320,7 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 	rightSet:=baseSet.Where(orm.Gte(orm.Col("id"),orm.Value(3)))
 	for name,q:=range map[string]orm.SelectQuery[string]{"intersect":baseSet.Intersect(rightSet),"except":baseSet.Except(rightSet),"intersectAll":baseSet.IntersectAll(rightSet),"exceptAll":baseSet.ExceptAll(rightSet)}{
 		rows,err:=q.OrderBy(orm.Col("team"),false).All(ctx);if err!=nil{t.Fatal(name,err)}
+		if !slices.IsSorted(rows){t.Fatal("compound ordering",name,rows)}
 		sets[name]=rows
 	}
 	type comparison struct {
