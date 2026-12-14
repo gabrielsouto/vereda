@@ -70,6 +70,7 @@ func Register(program *console.Program, cli CLI) error {
 			},
 		},
 	}
+	commands = append(commands, extensionCommands()...)
 	if cli.Introspect != nil {
 		commands = append(commands, cli.tableCommands()...)
 	}
@@ -167,6 +168,7 @@ func (cli CLI) tableCommands() []console.Command {
 		{"controller", "Gera o controller e as rotas de uma tabela.", []Part{Controller}, nil},
 		{"template", "Gera os templates index, view, add e edit de uma tabela.", []Part{Template}, nil},
 		{"fixture", "Gera a fixture de testes de uma tabela.", []Part{Fixture}, []console.Option{countOption}},
+		{"test", "Gera o teste HTTP do CRUD de uma tabela.", []Part{Test}, nil},
 	}
 	commands := make([]console.Command, 0, len(kinds))
 	for _, kind := range kinds {

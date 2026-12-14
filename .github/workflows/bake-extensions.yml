@@ -1,0 +1,36 @@
+name: Bake extensions
+on:
+  pull_request:
+    paths:
+      - 'bake/**'
+      - 'web/**'
+      - 'view/**'
+      - 'orm/**'
+      - 'app/**'
+      - 'mailer/**'
+      - 'validation/**'
+      - '.github/workflows/bake-extensions.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  extensions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: examples/cms/go.mod
+          cache-dependency-path: go.sum
+      - name: Generator tests
+        run: go test -short ./bake
+      - name: Generate and test every extension
+        run: |
+          go run ./cmd/vereda bake project "$RUNNER_TEMP/bake-extensions" --module example.com/bake-extensions --replace "$GITHUB_WORKSPACE"
+          cd "$RUNNER_TEMP/bake-extensions"
+          go mod tidy
+          for kind in behavior cell command_helper component enum form helper mailer middleware plugin; do
+            go tool vereda bake "$kind" sample
+          done
+          go test ./...
