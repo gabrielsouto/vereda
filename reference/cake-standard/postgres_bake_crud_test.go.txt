@@ -1,0 +1,89 @@
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"testing"
+	"testing/fstest"
+)
+
+func TestPostgresBakeCRUD(t *testing.T) {
+	ctx := t.Context()
+	dsn := os.Getenv("APP_DB_DSN")
+	target, err := url.Parse(dsn)
+	if err != nil || target.Query().Get("search_path") != "bake_fixture" {
+		t.Fatal("fixture exige schema descartável bake_fixture")
+	}
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	var namespace string
+	if err := db.QueryRowContext(ctx, "SELECT current_schema()").Scan(&namespace); err != nil || namespace != "bake_fixture" {
+		t.Fatal("schema de teste incorreto")
+	}
+	cfg, err := loadConfig(fstest.MapFS{"app.json": {Data: []byte(`{"debug": true}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Database = DatabaseConfig{}
+	cfg.Datasources = map[string]DatabaseConfig{"default": {Driver: "postgres", DSN: dsn}}
+	h, closeApp, err := application(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeApp() })
+
+	get := func(path string, want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != want {
+			t.Fatalf("GET %s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	post := func(page, path string, values url.Values, want int) {
+		t.Helper()
+		w, _ := csrfPost(h, page, path, values)
+		if w.Code != want {
+			t.Fatalf("POST %s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	get("/reviews", http.StatusOK)
+	get("/reviews/add", http.StatusOK)
+	post("/reviews/add", "/reviews/add", url.Values{"title": {"Postgres"}, "active": {"1"}, "score": {"7"}}, http.StatusFound)
+	var id int
+	var title string
+	var active bool
+	var score int
+	read := func(wantTitle string, wantActive bool, wantScore int) {
+		t.Helper()
+		if err := db.QueryRowContext(ctx, "SELECT id,title,active,score FROM reviews").Scan(&id, &title, &active, &score); err != nil {
+			t.Fatal(err)
+		}
+		if title != wantTitle || active != wantActive || score != wantScore {
+			t.Fatalf("registro: %d %q %t %d", id, title, active, score)
+		}
+	}
+	read("Postgres", true, 7)
+	viewPath, editPath := fmt.Sprintf("/reviews/view/%d", id), fmt.Sprintf("/reviews/edit/%d", id)
+	get(viewPath, http.StatusOK)
+	get(editPath, http.StatusOK)
+	post(editPath, editPath, url.Values{"title": {"Edited"}, "active": {"0"}, "score": {"9"}}, http.StatusFound)
+	read("Edited", false, 9)
+	post("/reviews/add", "/reviews/add", url.Values{"title": {""}, "active": {"1"}, "score": {"7"}}, http.StatusOK)
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM reviews").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("validação: %d (%v)", count, err)
+	}
+	post(viewPath, fmt.Sprintf("/reviews/delete/%d", id), nil, http.StatusFound)
+	get(viewPath, http.StatusNotFound)
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM reviews").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("exclusão: %d (%v)", count, err)
+	}
+}

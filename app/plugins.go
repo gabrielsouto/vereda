@@ -15,6 +15,13 @@ type PluginSettings struct {
 	Enabled     bool   `json:"enabled"`
 	Environment string `json:"environment,omitempty"`
 	EntryPoint  string `json:"entry_point,omitempty"`
+	Optional bool `json:"optional,omitempty"`
+	NoBootstrap bool `json:"no_bootstrap,omitempty"`
+	NoConsole bool `json:"no_console,omitempty"`
+	NoMiddleware bool `json:"no_middleware,omitempty"`
+	NoRoutes bool `json:"no_routes,omitempty"`
+	NoServices bool `json:"no_services,omitempty"`
+	NoEvents bool `json:"no_events,omitempty"`
 }
 
 // PluginConfig guarda a ativação persistente de cada plugin compilado.
@@ -72,11 +79,17 @@ func SelectPlugins(available []Plugin, config PluginConfig, debug, cli bool) ([]
 		known[plugin.Name] = true
 		cfg := config[plugin.Name]
 		if cfg.Enabled && cfg.matches(debug, cli) {
+			if cfg.NoBootstrap { plugin.Bootstrap=nil }
+			if cfg.NoBootstrap || cfg.NoEvents { plugin.Events=nil }
+			if cfg.NoServices { plugin.Services=nil }
+			if cfg.NoConsole { plugin.Commands=nil }
+			if cfg.NoMiddleware { plugin.Middleware=nil }
+			if cfg.NoRoutes { plugin.Routes=nil;plugin.ScopedRoutes=nil }
 			selected = append(selected, plugin)
 		}
 	}
 	for name, cfg := range config {
-		if !known[name] {
+		if !known[name] && !cfg.Optional {
 			return nil, fmt.Errorf("app: plugin %q não está registrado na aplicação", name)
 		}
 		switch cfg.Environment {

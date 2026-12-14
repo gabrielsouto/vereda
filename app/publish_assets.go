@@ -16,18 +16,29 @@ import (
 
 const assetMarker = ".vereda-plugin-assets"
 
+// AssetPublishOptions permite escolher cópia ou link e substituir apenas publicações gerenciadas.
+type AssetPublishOptions struct {
+	Symlink, Relative, Overwrite, SkipExisting bool
+}
+
 // PublishAssets publica um plugin sob webroot/plugins. Um pedido de link
 // usa cópia quando não há uma origem em disco ou o sistema recusa o link.
 func PublishAssets(ctx context.Context, webroot string, plugin Plugin, symlink bool) (string, error) {
+	return PublishAssetsWithOptions(ctx,webroot,plugin,AssetPublishOptions{Symlink:symlink})
+}
+
+func PublishAssetsWithOptions(ctx context.Context,webroot string,plugin Plugin,options AssetPublishOptions)(string,error){
+	if options.Relative&&!options.Symlink{return "",errors.New("app: link relativo exige symlink")}
 	return withAssetTarget(ctx, webroot, plugin, func(root *os.Root, target string) (string, error) {
 		existing, err := managedAssets(root, target, plugin)
 		if err != nil {
 			return "", err
 		}
-		if existing {
+		if existing&&!options.Overwrite {
+			if options.SkipExisting{return "unchanged",nil}
 			return "", fmt.Errorf("app: remova a publicação anterior do plugin %q antes de publicar de novo", plugin.Name)
 		}
-		if symlink && plugin.AssetDirectory != "" {
+		if options.Symlink && plugin.AssetDirectory != "" {
 			source, err := filepath.Abs(plugin.AssetDirectory)
 			if err != nil {
 				return "", err
@@ -39,7 +50,20 @@ func PublishAssets(ctx context.Context, webroot string, plugin Plugin, symlink b
 			if !info.IsDir() {
 				return "", fmt.Errorf("app: assets de %q exigem um diretório", plugin.Name)
 			}
-			if err := os.Symlink(source, filepath.Join(root.Name(), target)); err == nil {
+			link:=source
+			if options.Relative {
+				parent,absErr:=filepath.Abs(root.Name())
+				if absErr!=nil{return "",absErr}
+				link,err=filepath.Rel(parent,source)
+				if err!=nil{return "",err}
+			}
+			stage,err:=os.MkdirTemp(root.Name(),".vereda-link-")
+			if err!=nil{return "",err}
+			stage=filepath.Base(stage)
+			if err=root.Remove(stage);err!=nil{return "",err}
+			if err := os.Symlink(link, filepath.Join(root.Name(),stage)); err == nil {
+				defer root.Remove(stage)
+				if err:=replacePublication(root,stage,target,existing);err!=nil{return "",err}
 				return "symlink", nil
 			}
 		}
@@ -70,7 +94,7 @@ func PublishAssets(ctx context.Context, webroot string, plugin Plugin, symlink b
 		if err := root.Chmod(stage, 0o755); err != nil {
 			return "", err
 		}
-		if err := root.Rename(stage, target); err != nil {
+		if err := replacePublication(root,stage,target,existing); err != nil {
 			return "", err
 		}
 		return "copy", nil
@@ -150,6 +174,9 @@ func managedAssets(root *os.Root, target string, plugin Plugin) (bool, error) {
 			return false, err
 		}
 		destination, err := root.Readlink(target)
+		if !filepath.IsAbs(destination){destination=filepath.Join(root.Name(),destination)}
+		destination,absErr:=filepath.Abs(destination)
+		if absErr!=nil{return false,absErr}
 		if err == nil && filepath.Clean(destination) == source {
 			return true, nil
 		}
@@ -199,4 +226,21 @@ func copyAssets(ctx context.Context, root *os.Root, stage string, source fs.FS) 
 		_, err = io.Copy(out, in)
 		return errors.Join(err, out.Close())
 	})
+}
+
+// replacePublication moves the old managed publication aside only after the
+// replacement has been prepared. On rename failure, restore it.
+func replacePublication(root *os.Root,stage,target string,existing bool)error{
+ if !existing{return root.Rename(stage,target)}
+ dir,err:=os.MkdirTemp(root.Name(),".vereda-backup-")
+ if err!=nil{return err}
+ backup:=filepath.Base(dir)
+ previous:=filepath.Join(backup,"previous")
+ if err=root.Rename(target,previous);err!=nil{_ = root.RemoveAll(backup);return err}
+ if err=root.Rename(stage,target);err!=nil{
+  restore:=root.Rename(previous,target)
+  if restore==nil{_ = root.RemoveAll(backup)}
+  return errors.Join(err,restore)
+ }
+ return root.RemoveAll(backup)
 }

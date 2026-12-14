@@ -125,8 +125,8 @@ func (s *Server) authenticate(c *textproto.Conn, arg string) string {
 	mechanism, initial, _ := strings.Cut(arg, " ")
 	mechanism = strings.ToUpper(mechanism)
 	if s.Credentials == nil || !s.accepts(mechanism) {
-		c.PrintfLine("504 5.5.4 mecanismo %s não suportado", mechanism)
 		s.record(mechanism + " recusado")
+		c.PrintfLine("504 5.5.4 mecanismo %s não suportado", mechanism)
 		return ""
 	}
 	read := func(prompt string) (string, bool) {
@@ -167,8 +167,8 @@ func (s *Server) authenticate(c *textproto.Conn, arg string) string {
 			}
 		}
 	default:
-		c.PrintfLine("504 5.5.4 mecanismo %s não suportado", mechanism)
 		s.record(mechanism + " recusado")
+		c.PrintfLine("504 5.5.4 mecanismo %s não suportado", mechanism)
 		return ""
 	}
 	if want, ok := s.Credentials[user]; !ok || want != secret || user == "" {
@@ -176,12 +176,12 @@ func (s *Server) authenticate(c *textproto.Conn, arg string) string {
 			// Como o Gmail: um desafio com o erro em JSON, depois 535.
 			read(base64.StdEncoding.EncodeToString([]byte(`{"status":"401"}`)))
 		}
-		c.PrintfLine("535 5.7.8 credenciais inválidas")
 		s.record(mechanism + " " + user + " falhou")
+		c.PrintfLine("535 5.7.8 credenciais inválidas")
 		return ""
 	}
-	c.PrintfLine("235 2.7.0 autenticado")
 	s.record(mechanism + " " + user + " ok")
+	c.PrintfLine("235 2.7.0 autenticado")
 	return mechanism + " " + user
 }
 

@@ -96,3 +96,12 @@ func (b Timestamp) fill(columns []Column, names ...string) []Column {
 	}
 	return result
 }
+
+// TouchAll applies a configured timestamp event to an explicit predicate,
+// with a single clock sample for the entire update.
+func(t Table[T])TouchAll(ctx context.Context,where Predicate,event TimestampEvent)(int64,error){
+ if t.Timestamp==nil||len(t.Timestamp.fields(event))==0{return 0,fmt.Errorf("orm: evento de Timestamp sem campos %q",event)}
+ columns,err:=t.Timestamp.Apply(event)
+ if err!=nil{return 0,err}
+ return t.UpdateAll(ctx,where,columns...)
+}

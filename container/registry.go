@@ -21,6 +21,8 @@ const (
 	Shared Lifetime = iota
 	// PerRequest pertence a um Scope, normalmente criado para uma requisição.
 	PerRequest
+	// Transient cria uma instância a cada resolução.
+	Transient
 )
 
 var (
@@ -37,6 +39,7 @@ type definition struct {
 	lifetime Lifetime
 	build    func(context.Context) (any, error)
 	alias    string
+	tags []string
 }
 
 // Registry é a configuração editável no bootstrap e nos testes. O valor zero
@@ -46,7 +49,7 @@ type Registry struct{ definitions map[string]definition }
 type boxed[T any] struct{ value T }
 
 func define[T any](lifetime Lifetime, factory Factory[T]) (definition, error) {
-	if (lifetime != Shared && lifetime != PerRequest) || factory == nil {
+	if (lifetime != Shared && lifetime != PerRequest && lifetime != Transient) || factory == nil {
 		return definition{}, errors.New("container: informe um escopo e uma fábrica válidos")
 	}
 	return definition{typ: reflect.TypeFor[T](), lifetime: lifetime, build: func(ctx context.Context) (any, error) {
@@ -93,6 +96,7 @@ func Replace[T any](r *Registry, key Key[T], lifetime Lifetime, factory Factory[
 	if err != nil {
 		return err
 	}
+	entry.tags = slices.Clone(old.tags)
 	r.definitions[string(key)] = entry
 	return nil
 }
@@ -117,12 +121,15 @@ type provider struct {
 }
 
 // Container armazena as definições resolvidas e as instâncias da aplicação.
-type Container struct{ providers map[string]*provider }
+type Container struct{
+ providers map[string]*provider
+ tags map[string][]string
+}
 
 // Build verifica os aliases. Fábricas Shared recebem o contexto da aplicação
 // informado aqui. Cada fábrica executa uma vez por escopo, mesmo se falhar.
 func (r *Registry) Build(ctx context.Context) (*Container, error) {
-	built := &Container{providers: make(map[string]*provider, len(r.definitions))}
+	built := &Container{providers: make(map[string]*provider, len(r.definitions)), tags: make(map[string][]string)}
 	visiting := make(map[string]bool)
 	var resolve func(string) (*provider, error)
 	resolve = func(name string) (*provider, error) {
@@ -158,6 +165,7 @@ func (r *Registry) Build(ctx context.Context) (*Container, error) {
 		if _, err := resolve(name); err != nil {
 			return nil, err
 		}
+		for _,tag := range r.definitions[name].tags { built.tags[tag]=append(built.tags[tag],name) }
 	}
 	return built, nil
 }
@@ -185,8 +193,9 @@ func Resolve[T any](scope *Scope, key Key[T]) (T, error) {
 		return zero, fmt.Errorf("%w: %q", ErrType, key)
 	}
 	get := p.shared
-	if p.lifetime == PerRequest {
-		get = scope.instance(p)
+	switch p.lifetime {
+	case PerRequest: get = scope.instance(p)
+	case Transient: get = func()(any,error){return p.build(scope.ctx)}
 	}
 	value, err := get()
 	if err != nil {

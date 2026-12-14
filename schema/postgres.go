@@ -8,15 +8,15 @@ import (
 
 func inspectPostgreSQL(ctx context.Context, db Queryer, t *Table) error {
 	args := []any{t.Name}
-	err := each(ctx, db, `SELECT column_name, data_type, character_maximum_length, numeric_precision, numeric_scale,
+	err := each(ctx, db, `SELECT column_name, data_type, character_maximum_length, numeric_precision, numeric_scale, datetime_precision,
 	is_nullable = 'YES', (is_identity = 'YES' OR COALESCE(column_default LIKE 'nextval(%', false))
 FROM information_schema.columns
 WHERE table_schema = current_schema() AND table_name = $1
 ORDER BY ordinal_position`, args, func(rows *sql.Rows) error {
 		var c Column
 		var kind string
-		var length, precision, scale sql.NullInt64
-		if err := rows.Scan(&c.Name, &kind, &length, &precision, &scale, &c.Null, &c.Identity); err != nil {
+		var length, precision, scale, timePrecision sql.NullInt64
+		if err := rows.Scan(&c.Name, &kind, &length, &precision, &scale, &timePrecision, &c.Null, &c.Identity); err != nil {
 			return err
 		}
 		switch kind {
@@ -51,6 +51,9 @@ ORDER BY ordinal_position`, args, func(rows *sql.Rows) error {
 			c.Type = JSONB
 		default:
 			return fmt.Errorf("schema: tipo PostgreSQL %q em %s", kind, c.Name)
+		}
+		if (c.Type==DateTime||c.Type==DateTimeTZ)&&timePrecision.Valid {
+			c.TimePrecision=catalogTemporalPrecision("postgres",c.Type,int(timePrecision.Int64))
 		}
 		t.Columns = append(t.Columns, c)
 		return nil
@@ -94,7 +97,7 @@ ORDER BY idx.relname, k.position`, args, func(rows *sql.Rows) error {
 
 	keys := make(map[string]int)
 	return each(ctx, db, `SELECT fk.conname, source_column.attname,
-	target.relname, target_column.attname, fk.confdeltype::text
+	target.relname, target_column.attname, fk.confdeltype::text, fk.confupdtype::text
 FROM pg_constraint fk
 JOIN pg_class source ON source.oid = fk.conrelid
 JOIN pg_namespace source_ns ON source_ns.oid = source.relnamespace
@@ -106,29 +109,34 @@ JOIN pg_attribute target_column ON target_column.attrelid = target.oid AND targe
 WHERE fk.contype = 'f' AND source_ns.nspname = current_schema() AND source.relname = $1
   AND target_ns.nspname = current_schema()
 ORDER BY fk.conname, k.position`, args, func(rows *sql.Rows) error {
-		var name, column, target, referenced, action string
-		if err := rows.Scan(&name, &column, &target, &referenced, &action); err != nil {
+		var name, column, target, referenced, action, update string
+		if err := rows.Scan(&name, &column, &target, &referenced, &action, &update); err != nil {
 			return err
 		}
 		pos, exists := keys[name]
 		if !exists {
-			rule := NoAction
-			switch action {
-			case "c":
-				rule = Cascade
-			case "n":
-				rule = SetNull
-			case "r":
-				rule = Restrict
-			case "d":
-				rule = SetDefault
-			}
 			pos = len(t.ForeignKeys)
 			keys[name] = pos
-			t.ForeignKeys = append(t.ForeignKeys, ForeignKey{Name: name, References: target, OnDelete: rule})
+			t.ForeignKeys = append(t.ForeignKeys, ForeignKey{Name: name, References: target, OnDelete: postgresAction(action), OnUpdate: updateAction(postgresAction(update))})
 		}
 		t.ForeignKeys[pos].Columns = append(t.ForeignKeys[pos].Columns, column)
 		t.ForeignKeys[pos].ReferencedColumns = append(t.ForeignKeys[pos].ReferencedColumns, referenced)
 		return nil
 	})
+}
+
+// postgresAction traduz os códigos do catálogo pg_constraint.
+func postgresAction(action string) Action {
+	switch action {
+	case "c":
+		return Cascade
+	case "n":
+		return SetNull
+	case "r":
+		return Restrict
+	case "d":
+		return SetDefault
+	default:
+		return NoAction
+	}
 }

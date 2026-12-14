@@ -1,0 +1,76 @@
+name: Bake extensions
+on:
+  pull_request:
+    paths:
+      - 'bake/**'
+      - 'web/**'
+      - 'view/**'
+      - 'orm/**'
+      - 'diagnostics/**'
+      - 'logging/**'
+      - 'telemetry/**'
+      - 'cache/**'
+      - 'app/**'
+      - 'mailer/**'
+      - 'validation/**'
+      - '.github/workflows/bake-extensions.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  extensions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: examples/cms/go.mod
+          cache-dependency-path: go.sum
+      - name: Generator tests
+        run: go test -short ./bake
+      - name: Generate and test every extension
+        run: |
+          go run ./cmd/vereda bake project "$RUNNER_TEMP/bake-extensions" --module example.com/bake-extensions --replace "$GITHUB_WORKSPACE"
+          cd "$RUNNER_TEMP/bake-extensions"
+          go mod tidy
+          for kind in behavior cell command_helper component enum form helper mailer middleware plugin; do
+            go tool vereda bake "$kind" sample
+          done
+          go test ./...
+      - name: Generate and execute migrations, snapshots, diffs and seeds
+        run: |
+          cd "$RUNNER_TEMP/bake-extensions"
+          export APP_DB_DRIVER=sqlite
+          export APP_DB_DSN="file:$RUNNER_TEMP/bake-source.db"
+          go tool vereda bake migration create_notes --table notes --columns title:string:30 --version 1
+          go tool vereda bake seed notes --sql "INSERT INTO notes (title) VALUES ('example')"
+          go run . migrations migrate
+          go run . seeds run Notes --quiet
+          go run . seeds status --format json
+          # A fonte é um banco já migrado; guarde o snapshot em outro projeto.
+          go run . bake migration_snapshot baseline --version 2
+          # Aplique uma alteração de schema diretamente apenas na fixture.
+          python3 - "$RUNNER_TEMP/bake-source.db" <<'PY'
+          import sqlite3, sys
+          with sqlite3.connect(sys.argv[1]) as conn:
+              conn.execute("ALTER TABLE notes ADD COLUMN extra TEXT NULL")
+          PY
+          go run . bake migration_diff add_extra --from baseline --version 3
+          # Retire a migration inicial: baseline representa o mesmo schema.
+          rm migrations/m1_create_notes.go
+          export APP_DB_DSN="file:$RUNNER_TEMP/bake-destination.db"
+          go run . migrations migrate
+          go run . seeds run Notes --quiet
+          python3 - "$RUNNER_TEMP/bake-destination.db" <<'PY'
+          import sqlite3, sys
+          with sqlite3.connect(sys.argv[1]) as conn:
+              assert conn.execute("SELECT title,extra FROM notes").fetchall() == [('example',None)]
+          PY
+          go run . migrations rollback
+          python3 - "$RUNNER_TEMP/bake-destination.db" <<'PY'
+          import sqlite3, sys
+          with sqlite3.connect(sys.argv[1]) as conn:
+              assert [r[1] for r in conn.execute("PRAGMA table_info(notes)")] == ['id','title']
+              assert conn.execute("SELECT title FROM notes").fetchall() == [('example',)]
+          PY

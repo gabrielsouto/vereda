@@ -66,6 +66,7 @@ type selectJoin struct {
 
 type selectUnion struct {
 	query SelectStatement
+	kind string
 	all   bool
 }
 
@@ -89,6 +90,11 @@ type SelectQuery[T any] struct {
 	order    []sortTerm
 	distinct bool
 	unions   []selectUnion
+	ctes     []selectCTE
+	quoted   bool
+	quote    func(string) string
+	dialect Dialect
+	dialectSet bool
 }
 
 // Select inicia uma consulta. targets informa os destinos de Scan na mesma
@@ -127,9 +133,37 @@ func (q SelectQuery[T]) OrderBy(field Expr, descending bool) SelectQuery[T] {
 	return q
 }
 
+// QuoteIdentifiers enables identifier quoting for the entire SELECT,
+// including aliases, CTEs and nested SELECTs. Names remain restricted to
+// identifiers, not arbitrary SQL. Values must still use Value.
+// Without this option Build preserves the historical unquoted SQL.
+func (q SelectQuery[T]) QuoteIdentifiers(d Dialect) SelectQuery[T] {
+	q.quoted = true
+	q.quote = d.quoteIdentifier
+	return q.ForDialect(d)
+}
+
+// ForDialect enables dialect-specific capabilities without forcing quoting.
+// Use MySQL or PostgreSQL for INTERSECT ALL and EXCEPT ALL.
+func(q SelectQuery[T]) ForDialect(d Dialect) SelectQuery[T] {
+	q.dialect=d
+	q.dialectSet=true
+	if q.quoted {q.quote=d.quoteIdentifier}
+	return q
+}
+
+func (q SelectQuery[T]) compiler() selectSQL {
+	b := selectSQL{quote:q.quote,setAll:q.dialect.setAll}
+	if q.dialectSet && q.dialect.limit==nil {b.fail("dialeto inválido para SELECT")}
+	if q.quoted && q.quote == nil {
+		b.fail("dialeto inválido para quoting de identificadores")
+	}
+	return b
+}
+
 // Build devolve o SQL e os parâmetros. No MySQL, use a conexão Positional.
 func (q SelectQuery[T]) Build() (string, []any, error) {
-	b := selectSQL{}
+	b := q.compiler()
 	statement := q.compile(&b)
 	if b.err != nil {
 		return "", nil, b.err
@@ -140,8 +174,14 @@ func (q SelectQuery[T]) Build() (string, []any, error) {
 func (q SelectQuery[T]) arity() int     { return len(q.fields) }
 func (q SelectQuery[T]) ordered() bool  { return len(q.order) > 0 }
 func (q SelectQuery[T]) compound() bool { return len(q.unions) > 0 }
+func (q SelectQuery[T]) hasCTEs() bool  { return len(q.ctes) > 0 }
 
 func (q SelectQuery[T]) compile(b *selectSQL) string {
+	prefix := q.compileCTEs(b)
+	return prefix + q.compileBody(b)
+}
+
+func (q SelectQuery[T]) compileBody(b *selectSQL) string {
 	if len(q.fields) == 0 {
 		b.fail("SELECT sem campos")
 		return ""
@@ -169,18 +209,30 @@ func (q SelectQuery[T]) compile(b *selectSQL) string {
 	if len(q.having) > 0 {
 		statement.WriteString(" HAVING " + b.predicates(q.having, " AND "))
 	}
-	for _, union := range q.unions {
+	for i, union := range q.unions {
 		if union.query == nil || union.query.arity() != q.arity() {
-			b.fail("UNION exige projeções com a mesma quantidade de campos")
+			b.fail("operação de conjunto exige projeções com a mesma quantidade de campos")
 			break
 		}
-		statement.WriteString(" UNION ")
+		if union.all && union.kind!="UNION" && !b.setAll {
+			b.fail("INTERSECT ALL/EXCEPT ALL exige dialeto compatível: PostgreSQL ou MySQL")
+			break
+		}
+		// SQL engines disagree about INTERSECT precedence. Preserve the
+		// builder's explicit left-to-right order when it follows another
+		// kind of set operation, just as nested right operands are grouped.
+		if i>0 && union.kind=="INTERSECT" && q.unions[i-1].kind!="INTERSECT" {
+			left:=statement.String()
+			statement.Reset()
+			statement.WriteString("SELECT * FROM ("+left+") AS "+b.identifier("vereda_set_left",false))
+		}
+		statement.WriteString(" "+union.kind+" ")
 		if union.all {
 			statement.WriteString("ALL ")
 		}
 		operand := b.subquery(union.query)
 		if union.query.compound() {
-			operand = "SELECT * FROM (" + operand + ") AS vereda_union"
+			operand = "SELECT * FROM (" + operand + ") AS "+b.identifier("vereda_union",false)
 		}
 		statement.WriteString(operand)
 	}
@@ -246,6 +298,8 @@ func (q SelectQuery[T]) Iter(ctx context.Context) iter.Seq2[T, error] {
 type selectSQL struct {
 	args []any
 	err  error
+	quote func(string) string
+	setAll bool
 }
 
 func (b *selectSQL) fail(message string) {
@@ -260,13 +314,16 @@ func (b *selectSQL) identifier(name string, qualified bool) string {
 		b.fail(fmt.Sprintf("alias inválido %q", name))
 		return ""
 	}
-	for _, part := range parts {
+	for i, part := range parts {
 		if !identifier.MatchString(part) {
 			b.fail(fmt.Sprintf("identificador inválido %q", name))
 			return ""
 		}
+		if b.quote != nil {
+			parts[i] = b.quote(part)
+		}
 	}
-	return name
+	return strings.Join(parts, ".")
 }
 
 func (b *selectSQL) expr(e Expr) string {

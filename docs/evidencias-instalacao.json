@@ -1,0 +1,612 @@
+{
+  "version": 1,
+  "reference": "cakephp/app 5.4.0; cakephp/cakephp 5.4.5; demais versões no composer.lock",
+  "entries": [
+    {
+      "item": "IP-07",
+      "capability": "redirect-named",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Routing/Route",
+      "paths": [
+        "web/redirect_route_test.go"
+      ],
+      "command": "go test ./web -run TestRedirectRouteRoundTrip",
+      "commit": "30f57163c62d822071ad30c9cf03b0ee8d00fe87",
+      "run": 49194608364,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Regressão Go; defaults opcionais e classes de rota ainda não confrontados."
+    },
+    {
+      "item": "IP-08",
+      "capability": "component-priority",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Controller",
+      "paths": [
+        "web/response_test.go"
+      ],
+      "command": "go test ./web -run TestControllerPriorityAndRedirect",
+      "commit": "9ae8fa46242a14cca32a3e53ec16384b44123184",
+      "run": 49194371855,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Prioridade e redirect; demais callbacks e seleção por convenção pendentes."
+    },
+    {
+      "item": "IP-09",
+      "capability": "download-range",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Http",
+      "paths": [
+        "web/response_test.go"
+      ],
+      "command": "go test ./web -run TestDownloadRangeAndHost",
+      "commit": "9ae8fa46242a14cca32a3e53ec16384b44123184",
+      "run": 49194371855,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Ranges/HEAD, Content-Disposition; demais variantes HTTP pendentes."
+    },
+    {
+      "item": "IP-10",
+      "capability": "host-allowlist",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Http/Middleware",
+      "paths": [
+        "web/response_test.go"
+      ],
+      "command": "go test ./web -run TestDownloadRangeAndHost",
+      "commit": "9ae8fa46242a14cca32a3e53ec16384b44123184",
+      "run": 49194371855,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Opt-in; falta integrar à pilha padrão e comparar configuração."
+    },
+    {
+      "item": "IP-12",
+      "capability": "http-payloads",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Http/Client",
+      "paths": [
+        "httpclient/payload_test.go"
+      ],
+      "command": "go test ./httpclient",
+      "commit": "211b3625b20290516dd7a0190437bc308207939f",
+      "run": 49194002786,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Payloads, cookies, limite, autenticação; sem confronto PHP direto."
+    },
+    {
+      "item": "IP-13",
+      "capability": "fragment-theme",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/View",
+      "paths": [
+        "view/element_grouped_test.go"
+      ],
+      "command": "go test ./view -run TestRenderElementTheme",
+      "commit": "30f57163c62d822071ad30c9cf03b0ee8d00fe87",
+      "run": 49194608364,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Fragmento temático; falta matriz de resolução app/plugin/tema."
+    },
+    {
+      "item": "IP-14",
+      "capability": "grouped-select",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/View/Helper",
+      "paths": [
+        "view/element_grouped_test.go"
+      ],
+      "command": "go test ./view -run TestGroupedSelectEscapesAndSelects",
+      "commit": "30f57163c62d822071ad30c9cf03b0ee8d00fe87",
+      "run": 49194608364,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Select agrupado e escape; comparar DOM do Cake."
+    },
+    {
+      "item": "IP-16",
+      "capability": "bounded-json",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Error",
+      "paths": [
+        "web/response_test.go"
+      ],
+      "command": "go test ./web -run TestJSONRequiresSingleBoundedValue",
+      "commit": "9ae8fa46242a14cca32a3e53ec16384b44123184",
+      "run": 49194371855,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Erro 400/413, action não executada; outros tipos/CLI pendentes."
+    },
+    {
+      "item": "IP-18",
+      "capability": "postgres-types-savepoints",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database",
+      "paths": [
+        "reference/cake-standard/postgres_compare_test.go.txt"
+      ],
+      "command": "python3 scripts/comparar-artigos.py --postgres-padrao <projeto-gerado> --console-cake <cake-fixado>",
+      "commit": "6582aa93c8f9e93e4d36ba92492c42982e01e87c",
+      "run": 49194782795,
+      "kind": "comparacao-parcial",
+      "status": "parcial",
+      "limitation": "Comparação de tipos PostgreSQL e teste de savepoint; variantes de cada driver pendentes."
+    },
+    {
+      "item": "IP-19",
+      "capability": "postgres-cte-window-tuple",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database/Query",
+      "paths": [
+        "reference/cake-standard/postgres_compare_test.go.txt"
+      ],
+      "command": "python3 scripts/comparar-artigos.py --postgres-padrao <projeto-gerado> --console-cake <cake-fixado>",
+      "commit": "6582aa93c8f9e93e4d36ba92492c42982e01e87c",
+      "run": 49194782795,
+      "kind": "comparacao-parcial",
+      "status": "parcial",
+      "limitation": "Comparação de CTE, janela, tupla; demais recursos e bloqueios pendentes."
+    },
+    {
+      "item": "IP-20",
+      "capability": "named-finders",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/ORM",
+      "paths": [
+        "examples/cms/migrations/orm_batch_test.go"
+      ],
+      "command": "go -C examples/cms test ./migrations -run TestORMBatchAndNamedFinders",
+      "commit": "6582aa93c8f9e93e4d36ba92492c42982e01e87c",
+      "run": 49194782788,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Finders explícitos; marshalling/virtual/hidden não aceitos integralmente."
+    },
+    {
+      "item": "IP-21",
+      "capability": "direct-relationship-loaders",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/ORM/Association",
+      "paths": [
+        "reference/cake-standard/association-fixture.php",
+        "examples/cms/migrations/association_acceptance_test.go"
+      ],
+      "command": "go -C examples/cms test ./migrations; go test ./orm",
+      "commit": "6f8e9b32681e07efd2ccb67127d4286803767a75",
+      "run": 49196384818,
+      "kind": "comparacao",
+      "status": "parcial",
+      "limitation": "Associações aninhadas, chaves e contagem de queries exercitadas; restantes variantes do IP-21 abertas."
+    },
+    {
+      "item": "IP-22",
+      "capability": "atomic-batches-append",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/ORM",
+      "paths": [
+        "examples/cms/migrations/orm_batch_test.go"
+      ],
+      "command": "go -C examples/cms test ./migrations -run 'TestORMBatchAndNamedFinders|TestAppendCollectionSQLite'",
+      "commit": "6582aa93c8f9e93e4d36ba92492c42982e01e87c",
+      "run": 49194782788,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Lote atômico e append; não comprova todas as estratégias/cascatas."
+    },
+    {
+      "item": "IP-23",
+      "capability": "timestamp-bulk",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/ORM/Behavior",
+      "paths": [
+        "examples/cms/migrations/orm_batch_test.go"
+      ],
+      "command": "go -C examples/cms test ./migrations -run TestORMBatchAndNamedFinders",
+      "commit": "6582aa93c8f9e93e4d36ba92492c42982e01e87c",
+      "run": 49194782788,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "TouchAll; Tree/Translate/CounterCache permanecem em conferência detalhada."
+    },
+    {
+      "item": "IP-24",
+      "capability": "validation-catalog",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Validation",
+      "paths": [
+        "validation/catalog_test.go",
+        "reference/cake-standard/acceptance-fixture.php",
+        "testdata/acceptance/acceptance_test.go"
+      ],
+      "command": "VEREDA_ACCEPTANCE_FIXTURE=<json> go test -v -count=1 ./testdata/acceptance",
+      "commit": "0e7b620343e73c1344d07ea9648e1c86bb2e68c3",
+      "run": 49195807785,
+      "kind": "comparacao-parcial",
+      "status": "parcial",
+      "limitation": "Casos tipados confrontados com Validation; faltam coerções, regras de locale e demais tipos."
+    },
+    {
+      "item": "IP-32",
+      "capability": "civil-date-arithmetic",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/I18n",
+      "paths": [
+        "calendar/arithmetic_test.go",
+        "reference/cake-standard/acceptance-fixture.php",
+        "testdata/acceptance/acceptance_test.go"
+      ],
+      "command": "VEREDA_ACCEPTANCE_FIXTURE=<json> go test -v -count=1 ./testdata/acceptance",
+      "commit": "0e7b620343e73c1344d07ea9648e1c86bb2e68c3",
+      "run": 49195807785,
+      "kind": "comparacao-parcial",
+      "status": "parcial",
+      "limitation": "Aritmética de meses e dias inteiros comparada com Chronos; parsing/localização e variantes DST restantes."
+    },
+    {
+      "item": "IP-34",
+      "capability": "nested-remove-flatten",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Utility",
+      "paths": [
+        "nested/modify_test.go",
+        "reference/cake-standard/acceptance-fixture.php",
+        "testdata/acceptance/acceptance_test.go"
+      ],
+      "command": "VEREDA_ACCEPTANCE_FIXTURE=<json> go test -v -count=1 ./testdata/acceptance",
+      "commit": "0e7b620343e73c1344d07ea9648e1c86bb2e68c3",
+      "run": 49195807785,
+      "kind": "comparacao-parcial",
+      "status": "parcial",
+      "limitation": "Extract/flatten/remove confrontados em fixture; demais famílias e chaves PHP pendentes."
+    },
+    {
+      "item": "IP-35",
+      "capability": "container-tags-events",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Event",
+      "paths": [
+        "event/result_test.go",
+        "reference/cake-standard/acceptance-fixture.php",
+        "testdata/acceptance/acceptance_test.go"
+      ],
+      "command": "VEREDA_ACCEPTANCE_FIXTURE=<json> go test -v -count=1 ./testdata/acceptance",
+      "commit": "0e7b620343e73c1344d07ea9648e1c86bb2e68c3",
+      "run": 49195807785,
+      "kind": "comparacao-parcial",
+      "status": "parcial",
+      "limitation": "Compartilhado/transiente e ordem/resultado/stop comparados; tags, extensões e providers ainda exigem evidência."
+    },
+    {
+      "item": "IP-38",
+      "capability": "bake-theme",
+      "upstream": "reference/cake-standard/composer.lock#cakephp/bake",
+      "paths": [
+        "bake/theme_test.go"
+      ],
+      "command": "go test -short ./bake -run TestBakeThemePriority",
+      "commit": "30f57163c62d822071ad30c9cf03b0ee8d00fe87",
+      "run": 49194608311,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Tema/local/embutido; opções e comparação com Bake fixado no lock pendentes."
+    },
+    {
+      "item": "IP-40",
+      "capability": "test-browser-payloads",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/TestSuite",
+      "paths": [
+        "testsuite/payload_test.go"
+      ],
+      "command": "go test ./testsuite",
+      "commit": "211b3625b20290516dd7a0190437bc308207939f",
+      "run": 49194002786,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Requisições e asserções; demais contratos TestSuite pendentes."
+    },
+    {
+      "item": "IP-43",
+      "capability": "audit-installation-evidence",
+      "upstream": "reference/cake-standard/composer.lock",
+      "paths": [
+        "scripts/auditar-paridade-instalacao.py"
+      ],
+      "command": "python3 scripts/auditar-paridade-instalacao.py",
+      "commit": "ad306916e9aac917cd55eced6c2a3b3d968b1265",
+      "run": 49195071878,
+      "kind": "auditoria",
+      "status": "parcial",
+      "limitation": "Auditoria executada; ainda faltam evidências por símbolo e verificação de todas as variantes."
+    },
+    {
+      "item": "IP-44",
+      "capability": "clean-versioned-installation",
+      "upstream": "reference/cake-standard/composer.lock",
+      "paths": [
+        "scripts/validar-modulo.py",
+        ".github/workflows/installation-parity.yml"
+      ],
+      "command": "python3 scripts/validar-modulo.py --revision HEAD --console-cake <cake-fixado>",
+      "commit": "14a961bc36c6ee8a95ee6f25b5fa444e7e62ba28",
+      "run": 49195398790,
+      "kind": "instalacao",
+      "status": "parcial",
+      "limitation": "Instalação sem replace e comparadores existentes passaram; faltam comparações de todas as superfícies e serviços."
+    },
+    {
+      "item": "IP-33",
+      "capability": "collection-comparison",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Collection",
+      "paths": [
+        "reference/cake-standard/collection-fixture.php",
+        "collection/parity_test.go",
+        "collection/nested_test.go",
+        "collection/sequence_test.go",
+        "examples/cms/migrations/collection_cursor_test.go"
+      ],
+      "command": "VEREDA_CAKE_COLLECTION_FIXTURE=<json> go test ./collection -run TestCakeCollectionParity",
+      "commit": "2ebd8ea320dae666e928ecff458a3fd9f90d783e",
+      "run": 49197536244,
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Operações do roteiro comparadas, cursores/janelas/erros testados em Go. Coleções tipadas usam mapas/pares e callbacks, não chaves PHP dinâmicas.",
+      "covers": [
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::filter()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::reject()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::unique()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::chunk()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::append()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::sortBy()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::groupBy()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::indexBy()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::combine()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::countBy()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::sumOf()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::avg()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::median()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::first()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::last()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::every()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::any()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::contains()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::zip()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::zipWith()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::takeLast()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::stopWhen()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::firstMatch()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::min()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::max()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::count()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::transpose()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::nest()",
+        "api:vendor/cakephp/cakephp/src/Collection/CollectionTrait.php:Cake\\Collection\\CollectionTrait::listNested()"
+      ]
+    },
+    {
+      "item": "IP-06",
+      "capability": "plugin-assets-publication",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Command",
+      "paths": [
+        "reference/cake-standard/acceptance-fixture.php",
+        "testdata/acceptance/acceptance_test.go",
+        "app/publish_options_test.go",
+        "command/plugin_assets_test.go"
+      ],
+      "command": "VEREDA_ACCEPTANCE_FIXTURE=<json> go test ./testdata/acceptance -run TestCakeAcceptance/assets; go test ./app ./command",
+      "commit": "0e7b620343e73c1344d07ea9648e1c86bb2e68c3",
+      "run": 49195807785,
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Aceite dos efeitos e conteúdo; Go preserva destino webroot/plugins e recusa sobrescrever diretórios manuais; fallback testado em Go."
+    },
+    {
+      "item": "IP-12",
+      "capability": "http-client-acceptance",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Http/Client",
+      "paths": [
+        "reference/cake-standard/http-client-fixture.php",
+        "httpclient/contract_test.go"
+      ],
+      "command": "VEREDA_CAKE_REFERENCE=/path/to/cake go test -v -count=1 ./httpclient",
+      "commit": "7ad5579f7f7321cbcec309f5d6930bbece643910",
+      "run": 49196574622,
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Métodos e payloads comparados diretamente; proxy/TLS/streams/cancelamento via contratos nativos Go, sem reprodução dos adaptadores PHP."
+    },
+    {
+      "item": "IP-04",
+      "capability": "maintenance-i18n-core-markers",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Command",
+      "paths": [
+        "command/i18n_core_parity_test.go"
+      ],
+      "command": "VEREDA_CAKE_REFERENCE=<instalacao> go test -count=1 ./command -run TestI18nCoreAndMarkersParity",
+      "commit": "08271766faa731fcfb3f95e417a79c165a7f4ce6",
+      "run": 49198575704,
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Complementa aceites de manutenção anteriores; módulo Go descartável para selecionar núcleo, catálogos internos não são literais idênticos."
+    },
+    {
+      "item": "IP-05",
+      "capability": "plugin-cli-hooks",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Command",
+      "paths": [
+        "command/plugin_cli_parity_test.go",
+        "reference/cake-standard/plugin-cli-fixture.php",
+        "bake/templates/project/plugins_test.go.tmpl"
+      ],
+      "command": "VEREDA_CAKE_REFERENCE=<instalacao> go test -count=1 ./command -run TestPluginCLIParity",
+      "commit": "08271766faa731fcfb3f95e417a79c165a7f4ce6",
+      "run": 49198575704,
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Registro explícito e módulos Go; --no-events é extensão Go; versão ligada via list --details, não composer-path."
+    },
+    {
+      "item": "IP-16",
+      "capability": "http-error-contract",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Error",
+      "paths": [
+        "web/error_contract_test.go",
+        "reference/cake-standard/errors-fixture.php",
+        "console/panic_test.go"
+      ],
+      "command": "VEREDA_CAKE_REFERENCE=<instalacao> go test -count=1 ./web -run TestErrorRendererAndCakeContract",
+      "commit": "08271766faa731fcfb3f95e417a79c165a7f4ce6",
+      "run": 49198575704,
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Status comparados; Go preserva sigilo de 5xx mesmo em debug, sem reprodução literal da página de diagnóstico PHP."
+    },
+    {
+      "item": "IP-16",
+      "capability": "bootstrap-panic-privacy",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Error",
+      "paths": [
+        "app/startup_panic_test.go",
+        "bake/templates/project/startup_error_test.go.tmpl",
+        "scripts/validar-modulo.py"
+      ],
+      "command": "python3 scripts/validar-modulo.py --revision ebd9b2fd10cc6d8107f578011db2bc135986a348",
+      "commit": "ebd9b2fd10cc6d8107f578011db2bc135986a348",
+      "run": 49198766767,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Etapa de instalação sem replace aprovada, inclui teste gerado; comportamento de debug deliberadamente privado, não comparação direta do bootstrap PHP."
+    },
+    {
+      "item": "IP-18",
+      "capability": "native-types-mysql-sqlserver",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database",
+      "paths": [
+        "schema/native_types_test.go",
+        "reference/cake-standard/database_matrix_test.go.txt"
+      ],
+      "command": "VEREDA_MATRIX_DRIVER=<mysql|sqlserver> VEREDA_MATRIX_DSN=<fixture> go test -v -count=1 -run '^TestDatabaseMatrix$' . (projeto gerado pela matrix)",
+      "commit": "bfb1a4aa33e876d1cb8b32e804a1f59e069a0fec",
+      "run": 49199836635,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Banco real: DDL, catálogo, diff vazio, JSON exato, UUID por projeção textual, datetimeoffset e NULL. Outros tipos/precisões e comparação Cake pendentes."
+    },
+    {
+      "item": "IP-25",
+      "capability": "sqlite-rowid-manual-keys",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database/Schema",
+      "paths": [
+        "schema/native_types_test.go",
+        "examples/cms/migrations/sqlite_identity_test.go"
+      ],
+      "command": "go -C examples/cms test ./migrations -run '^TestSQLite(IdentityCatalog|GeneratedManualKey)$'",
+      "commit": "2090893c3330c342d6e6e0852ab770add843f9e0",
+      "run": 49200188474,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Etapas unitárias e SQLite aprovadas: classificação de PK, chaves manuais e IDs 64 bits. Não cobre todas as alterações de schema."
+    },
+    {
+      "item": "IP-17",
+      "capability": "postgres-select-quoted-identifiers",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database",
+      "paths": [
+        "reference/cake-standard/postgres-fixture.php",
+        "reference/cake-standard/postgres_compare_test.go.txt",
+        "orm/select_quoting_test.go"
+      ],
+      "command": "python3 scripts/comparar-artigos.py --postgres-padrao <projeto-gerado> --console-cake <cake-fixado>",
+      "commit": "209e1f55bb962bb7fa225123c8e4914ea8ff4ee9",
+      "run": 49200059781,
+      "kind": "comparacao-parcial",
+      "status": "parcial",
+      "limitation": "SELECT com maiúsculas/reservados comparado. Table e associações não usam quoting automático."
+    },
+    {
+      "item": "IP-19",
+      "capability": "quoted-cte-pagination-matrix",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database/Query",
+      "paths": [
+        "orm/select_quoting_test.go",
+        "examples/cms/migrations/quoted_select_test.go",
+        "reference/cake-standard/database_matrix_test.go.txt"
+      ],
+      "command": "VEREDA_MATRIX_DRIVER=<mysql|sqlserver> VEREDA_MATRIX_DSN=<fixture> go test -v -count=1 -run '^TestDatabaseMatrix$' . (projeto gerado pela matrix)",
+      "commit": "2090893c3330c342d6e6e0852ab770add843f9e0",
+      "run": 49200188570,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Quoting em CTE, aliases e contagem paginada em bancos reais; API de escrita e demais variantes pendentes."
+    },
+    {
+      "item": "IP-17",
+      "capability": "postgres-installation-driver-crud-types-quoting",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database",
+      "commit": "9e3df5918464cf388efb365d31b1f9228ab734fa",
+      "run": 49202486572,
+      "paths": [
+        "reference/cake-standard/postgres-fixture.php",
+        "reference/cake-standard/postgres_compare_test.go.txt",
+        "reference/cake-standard/postgres_bake_crud_test.go.txt",
+        ".github/workflows/postgres-parity.yml"
+      ],
+      "command": "python3 scripts/comparar-artigos.py --postgres-padrao <projeto-gerado> --console-cake <cake-fixado>; workflow PostgreSQL parity",
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Aceite do driver PostgreSQL e operações do roteiro; contratos gerais de tipos/constraints e variantes de ORM permanecem nos IP-18 a IP-25. SQL raw explícito não é reescrito."
+    },
+    {
+      "item": "IP-18",
+      "capability": "temporal-precision-native-catalogs",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database",
+      "paths": [
+        "schema/temporal_test.go",
+        "reference/cake-standard/database_matrix_test.go.txt",
+        "reference/cake-standard/postgres_compare_test.go.txt"
+      ],
+      "command": "go test ./schema; Database matrix; PostgreSQL parity",
+      "commit": "09bfe1fe2b9af8b98641751e7b1438f70a08325c",
+      "run": 49201795872,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Precisão temporal DDL/catálogo/diff em MySQL e SQL Server; PostgreSQL também passou no workflow 49201795861. SQLite não impõe precisão."
+    },
+    {
+      "item": "IP-19",
+      "capability": "intersect-except-multisets",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database",
+      "commit": "9e3df5918464cf388efb365d31b1f9228ab734fa",
+      "run": 49202486572,
+      "paths": [
+        "orm/select_sets_test.go",
+        "examples/cms/migrations/select_sets_test.go",
+        "reference/cake-standard/postgres-fixture.php",
+        "reference/cake-standard/postgres_compare_test.go.txt",
+        "reference/cake-standard/database_matrix_test.go.txt"
+      ],
+      "command": "go test ./orm; go -C examples/cms test ./migrations -run TestSetOperationsSQLite; PostgreSQL parity; Database matrix",
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Multiconjuntos comparados sem ordem porque o Cake retornou ordem diferente; ORDER BY do resultado composto é testado separadamente no Go. ALL exige PostgreSQL ou MySQL compatível."
+    },
+    {
+      "item": "IP-21",
+      "capability": "quoted-association-select-subquery",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Database",
+      "commit": "9e3df5918464cf388efb365d31b1f9228ab734fa",
+      "run": 49202486572,
+      "paths": [
+        "examples/cms/migrations/quoted_table_test.go",
+        "reference/cake-standard/postgres-fixture.php",
+        "reference/cake-standard/postgres_compare_test.go.txt"
+      ],
+      "command": "PostgreSQL parity; go -C examples/cms test ./migrations -run TestQuotedTableCRUDAndAssociations",
+      "kind": "comparacao-parcial",
+      "status": "parcial",
+      "limitation": "HasMany select/subquery com quoting comparado, outras associações e junctions com quoting testadas em SQLite (49201470154). Variantes restantes do IP-21 abertas."
+    },
+    {
+      "item": "IP-37",
+      "capability": "dialect-specific-migration-generation",
+      "upstream": "https://github.com/cakephp/migrations/tree/5.2.6",
+      "paths": [
+        "bake/migrations_test.go",
+        "bake/templates/migration/create.go.tmpl",
+        ".github/workflows/postgres-parity.yml"
+      ],
+      "command": "go test ./bake -run TestDialectSpecificMigration; PostgreSQL parity (Generate and execute PostgreSQL-specific migration)",
+      "commit": "9e3df5918464cf388efb365d31b1f9228ab734fa",
+      "run": 49202486572,
+      "kind": "teste-go",
+      "status": "parcial",
+      "limitation": "Geração Go, aplicação real, catálogo e rollback. --dialect é extensão do Vereda, comparação de demais opções Bake/Migrations pendente."
+    }
+  ]
+}

@@ -15,15 +15,21 @@ type Dialect struct {
 	limit             func(statement string) string
 	outputIdentity    bool
 	returningIdentity bool
+	quoteIdentifier   func(string) string
+	setAll            bool
 }
 
 var (
 	// SQLite usa LIMIT/OFFSET.
-	SQLite = Dialect{limit: func(s string) string { return s + " LIMIT @limit OFFSET @offset" }}
+	SQLite = Dialect{
+		limit: func(s string) string { return s + " LIMIT @limit OFFSET @offset" },
+		quoteIdentifier: func(s string) string { return "\"" + s + "\"" },
+	}
 	// SQLServer usa OFFSET/FETCH, que exige ORDER BY na consulta.
 	SQLServer = Dialect{
 		limit:          func(s string) string { return s + " OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY" },
 		outputIdentity: true,
+		quoteIdentifier: func(s string) string { return "[" + s + "]" },
 	}
 )
 
@@ -120,7 +126,9 @@ func (q Query[T]) Paginate(ctx context.Context, req PageRequest) (Page[T], error
 		req.Sort, req.Direction = "", ""
 	}
 	if req.Sort != "" {
-		q.orderBy = q.table.Name + "." + req.Sort + " " + strings.ToUpper(req.Direction)
+		direction:="ASC"
+		if strings.EqualFold(req.Direction,"desc"){direction="DESC"}
+		q.orderBy = q.table.style().qualified(q.table.Name,req.Sort) + " " + direction
 	}
 
 	page.Items = make([]T, 0)

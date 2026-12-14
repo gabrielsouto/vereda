@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,6 +61,8 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 	}
 	t.Cleanup(func() { cleanup() })
 	conn := connections["default"]
+	testPostgresTemporalPrecision(t,conn.DB)
+	variants:=testPostgresTypeVariants(t,conn.DB)
 	m, err := schema.Migration(1, "books", migrate.PostgreSQL,
 		schema.CreateTable(schema.Table{Name: "authors", PrimaryKey: []string{"id"}, Columns: []schema.Column{
 			schema.ID(), {Name: "name", Type: schema.String, Length: 80},
@@ -71,7 +74,7 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 			{Name: "reference", Type: schema.UUID, Null: true}, {Name: "released_at", Type: schema.DateTimeTZ, Null: true},
 		}, Indexes: []schema.Index{{Name: "books_author_title", Columns: []string{"author_id", "title"}, Unique: true}},
 			ForeignKeys: []schema.ForeignKey{{Name: "books_author", Columns: []string{"author_id"}, References: "authors",
-				ReferencedColumns: []string{"id"}, OnDelete: schema.Cascade}},
+				ReferencedColumns: []string{"id"}, OnDelete: schema.Cascade, OnUpdate: schema.Cascade}},
 		}))
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +100,7 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 	table, err := conn.Schema.Inspect(ctx, "books")
 	if err != nil || !table.Columns[0].Identity || !slices.Equal(table.PrimaryKey, []string{"id"}) ||
 		len(table.Indexes) != 1 || !slices.Equal(table.Indexes[0].Columns, []string{"author_id", "title"}) ||
-		len(table.ForeignKeys) != 1 || table.ForeignKeys[0].OnDelete != schema.Cascade {
+		len(table.ForeignKeys) != 1 || table.ForeignKeys[0].OnDelete != schema.Cascade || table.ForeignKeys[0].OnUpdate != schema.Cascade {
 		t.Fatalf("esquema: %+v, %v", table, err)
 	}
 	baked, err := bake.Introspect(ctx, conn.DB, conn.Driver, "books")
@@ -140,6 +143,46 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 	}); !errors.Is(err, discard) {
 		t.Fatal(err)
 	}
+	// PostgreSQL marca a transação como abortada após um erro SQL. O
+	// rollback para savepoint precisa restaurá-la, sem perder a etapa externa.
+	if err := orm.Transaction(ctx, conn.Queries, func(tx orm.Queryer) error {
+		if _, err := tx.ExecContext(ctx, "CREATE TEMP TABLE savepoint_fixture (id integer PRIMARY KEY) ON COMMIT DROP"); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO savepoint_fixture VALUES (1)"); err != nil {
+			return err
+		}
+		if err := orm.WithSavepoint(ctx, tx, migrate.PostgreSQL, func(q orm.Queryer) error {
+			if _, err := q.ExecContext(ctx, "INSERT INTO savepoint_fixture VALUES (2)"); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(ctx, "INSERT INTO savepoint_fixture VALUES (1)")
+			return err
+		}); err == nil {
+			return errors.New("savepoint deveria falhar por chave duplicada")
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO savepoint_fixture VALUES (3)"); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT array_agg(id ORDER BY id)::text FROM savepoint_fixture")
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		var ids string
+		if !rows.Next() {
+			return errors.New("fixture sem resultado")
+		}
+		if err := rows.Scan(&ids); err != nil {
+			return err
+		}
+		if ids != "{1,3}" {
+			return fmt.Errorf("savepoint: %s", ids)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	page, err := books.Find().OrderByID().Paginate(ctx, orm.PageRequest{Page: 1, Limit: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +202,144 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &found) != nil {
 		t.Fatalf("HTTP %d: %s", response.Code, response.Body.String())
 	}
+	// Escreva pelos tipos do ORM e leia de volta pelo driver real, antes
+	// de comparar a representação com o mesmo fixture no CakePHP.
+	uuid, err := orm.ParseUUID("A0B1C2D3-4567-489A-8BCD-0123456789AB")
+	if err != nil {
+		t.Fatal(err)
+	}
+	details := orm.JSONValue(`{"n":9007199254740993,"empty":null}`)
+	moment := time.Date(2024, 2, 29, 23, 30, 0, 123456000, time.FixedZone("fixture", -3*3600))
+	if _, err := conn.Queries.ExecContext(ctx,
+		"UPDATE books SET payload=@payload, details=@details, reference=@ref, released_at=@released WHERE id=@id",
+		sql.Named("payload", []byte{0, 0x61, 0xff}), sql.Named("details", details),
+		sql.Named("ref", uuid), sql.Named("released", moment), sql.Named("id", id)); err != nil {
+		t.Fatal(err)
+	}
+	var savedUUID orm.UUID
+	var savedJSON orm.JSONValue
+	var payload []byte
+	var savedMoment time.Time
+	var savedPrice orm.Decimal
+	if err := conn.DB.QueryRowContext(ctx, "SELECT reference, details, payload, released_at, price FROM books WHERE id=$1", id).
+		Scan(&savedUUID, &savedJSON, &payload, &savedMoment, &savedPrice); err != nil {
+		t.Fatal(err)
+	}
+	if savedUUID != uuid || !savedMoment.Equal(moment) || savedPrice != "12.34" {
+		t.Fatalf("tipos do ORM: %v %v %v", savedUUID, savedMoment, savedPrice)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(savedJSON, &doc); err != nil || string(doc["n"]) != "9007199254740993" || string(doc["empty"]) != "null" {
+		t.Fatalf("JSONB: %s (%v)", savedJSON, err)
+	}
+	if _, err := conn.DB.ExecContext(ctx, "UPDATE authors SET id=42 WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	var updatedAuthor int
+	if err := conn.DB.QueryRowContext(ctx, "SELECT author_id FROM books WHERE id=$1", id).Scan(&updatedAuthor); err != nil || updatedAuthor != 42 {
+		t.Fatalf("ON UPDATE: %d (%v)", updatedAuthor, err)
+	}
+	if _, err := conn.DB.ExecContext(ctx, "UPDATE authors SET id=1 WHERE id=42"); err != nil {
+		t.Fatal(err)
+	}
+	// Use a API do SELECT do Vereda para o mesmo resultado obtido pelo
+	// construtor de consultas do CakePHP no fixture PHP.
+	if _, err := conn.DB.ExecContext(ctx, "CREATE TABLE query_sales (id integer PRIMARY KEY, team text, amount integer)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.DB.ExecContext(ctx, "INSERT INTO query_sales VALUES (1,'A',10),(2,'A',30),(3,'B',20),(4,'B',5),(5,'A',NULL)"); err != nil {
+		t.Fatal(err)
+	}
+	type advancedRow struct {
+		ID    int `json:"id"`
+		Rank  int `json:"rank"`
+		Total int `json:"total"`
+	}
+	saleID, team, amount := orm.Col("id"), orm.Col("team"), orm.Col("amount")
+	filtered := orm.Select[int](nil, "query_sales", nil, saleID, team, amount).
+		Where(orm.Between(amount, orm.Value(5), orm.Value(30)))
+	window := orm.WindowSpec{PartitionBy: []orm.Expr{team}, OrderBy: []orm.WindowSort{{Field: amount, Descending: true}}}
+	zero := 0
+	running := window
+	running.Rows = &orm.RowsFrame{End: &zero}
+	advanced := orm.Select[advancedRow](conn.Queries, "eligible", func(r *advancedRow) []any { return []any{&r.ID, &r.Rank, &r.Total} },
+		saleID, orm.RowNumber(window).As("rank"), orm.Over(orm.Sum(amount), running).As("total")).
+		WithCTE("eligible", filtered).OrderBy(saleID, false)
+	advancedRows, err := advanced.All(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	advancedPage, err := advanced.Paginate(ctx, orm.PostgreSQL, orm.PageRequest{Page: 2, Limit: 2})
+	if err != nil || advancedPage.Paging.TotalCount != 4 || !reflect.DeepEqual(advancedPage.Items, advancedRows[2:]) {
+		t.Fatalf("página avançada: %+v (%v)", advancedPage, err)
+	}
+	tupleRows, err := orm.Select[int](conn.Queries, "query_sales", func(i *int) []any { return []any{i} }, saleID).
+		Where(orm.TupleIn([]orm.Expr{team, amount}, []orm.Expr{orm.Value("A"), orm.Value(30)}, []orm.Expr{orm.Value("B"), orm.Value(5)})).
+		OrderBy(saleID, false).All(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _,stmt:=range []string{`CREATE TABLE "Order" ("ID" integer PRIMARY KEY, "Select" integer NOT NULL)`,`INSERT INTO "Order" VALUES (1,8),(2,7),(3,9)`}{
+		if _,err:=conn.DB.ExecContext(ctx,stmt);err!=nil{t.Fatal(err)}
+	}
+	quoted,err:=orm.Select[int](conn.Queries,"Order",func(n *int)[]any{return []any{n}},orm.Col("Order.Select").As("Result")).
+		Where(orm.Gt(orm.Col("Order.ID"),orm.Value(1))).OrderBy(orm.Col("Order.ID"),false).QuoteIdentifiers(orm.PostgreSQL).All(ctx)
+	if err!=nil{t.Fatal(err)}
+	if _,err:=conn.DB.ExecContext(ctx,`CREATE TABLE "Group" (id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, "Select" varchar(40) NOT NULL)`);err!=nil{t.Fatal(err)}
+	type groupRow struct{ID int64; Label string}
+	groups:=(orm.Table[groupRow]{DB:conn.Queries,Projection:orm.Projection[groupRow]{Name:"Group",Columns:[]string{"id","Select"},Targets:func(v *groupRow)[]any{return []any{&v.ID,&v.Label}}}}).QuoteIdentifiers(conn.Dialect)
+	first,err:=groups.InsertID(ctx,orm.Column{Name:"Select",Value:"first"});if err!=nil{t.Fatal(err)}
+	second,err:=groups.InsertID(ctx,orm.Column{Name:"Select",Value:"second"});if err!=nil{t.Fatal(err)}
+	if err=groups.UpdateByID(ctx,first,orm.Column{Name:"Select",Value:"updated"});err!=nil{t.Fatal(err)}
+	if _,err=groups.UpdateAll(ctx,orm.Eq(orm.Col("id"),orm.Value(second)),orm.Column{Name:"Select",Value:"changed"});err!=nil{t.Fatal(err)}
+	groupRows,err:=groups.Find().OrderByID().All(ctx);if err!=nil{t.Fatal(err)}
+	var quotedTable struct{Rows [][]any `json:"rows"`; Remaining int `json:"remaining"`}
+	for _,row:=range groupRows{quotedTable.Rows=append(quotedTable.Rows,[]any{float64(row.ID),row.Label})}
+	if err=groups.DeleteByID(ctx,second);err!=nil{t.Fatal(err)}
+	remaining,err:=groups.Find().OrderByID().Paginate(ctx,orm.PageRequest{Page:1,Limit:10});if err!=nil{t.Fatal(err)}
+	quotedTable.Remaining=remaining.Paging.TotalCount
+	for _,stmt:=range []string{`CREATE TABLE "OrderItems" (id integer PRIMARY KEY, "From" integer NOT NULL, "Select" varchar(40) NOT NULL)`,`INSERT INTO "OrderItems" VALUES (1,1,'one'),(2,1,'two'),(3,3,'three')`}{
+		if _,err:=conn.DB.ExecContext(ctx,stmt);err!=nil{t.Fatal(err)}
+	}
+	if _,err:=groups.InsertID(ctx,orm.Column{Name:"Select",Value:"another"});err!=nil{t.Fatal(err)}
+	type itemRow struct{ID,Owner int64;Label string}
+	type ownerRow struct{ID int64;Label string;Items []itemRow}
+	owners:=(orm.Table[ownerRow]{DB:conn.Queries,Projection:orm.Projection[ownerRow]{Name:"Group",Columns:[]string{"id","Select"},Targets:func(v *ownerRow)[]any{return []any{&v.ID,&v.Label}}}}).QuoteIdentifiers(conn.Dialect)
+	assoc:=orm.HasMany[ownerRow,itemRow]{Target:orm.Projection[itemRow]{Name:"OrderItems",Columns:[]string{"id","From","Select"},Targets:func(v *itemRow)[]any{return []any{&v.ID,&v.Owner,&v.Label}}},ForeignKey:"From",ID:func(v *ownerRow)int64{return v.ID},OwnerID:func(v *itemRow)int64{return v.Owner},Set:func(v *ownerRow,rows []itemRow){v.Items=rows}}
+	quotedAssoc:=map[string][][]any{}
+	for strategy,name:=range map[orm.AssociationStrategy]string{orm.AssociationSelect:"select",orm.AssociationSubquery:"subquery"}{
+		assoc.Strategy=strategy
+		p,err:=owners.Find().Contain(assoc).OrderByID().Paginate(ctx,orm.PageRequest{Page:1,Limit:1})
+		if err!=nil||p.Paging.TotalCount!=2||len(p.Items)!=1||len(p.Items[0].Items)!=2{t.Fatal(strategy,p,err)}
+		labels:=[]any{}
+		for _,item:=range p.Items[0].Items{labels=append(labels,item.Label)}
+		quotedAssoc[name]=[][]any{{float64(p.Items[0].ID),labels}}
+	}
+	sets:=map[string][]string{}
+	baseSet:=orm.Select[string](conn.Queries,"query_sales",func(v *string)[]any{return []any{v}},orm.Col("team")).ForDialect(conn.Dialect)
+	rightSet:=baseSet.Where(orm.Gte(orm.Col("id"),orm.Value(3)))
+	for name,q:=range map[string]orm.SelectQuery[string]{"intersect":baseSet.Intersect(rightSet),"except":baseSet.Except(rightSet),"intersectAll":baseSet.IntersectAll(rightSet),"exceptAll":baseSet.ExceptAll(rightSet)}{
+		rows,err:=q.OrderBy(orm.Col("team"),false).All(ctx);if err!=nil{t.Fatal(name,err)}
+		if !slices.IsSorted(rows){t.Fatal("compound ordering",name,rows)}
+		sets[name]=rows
+	}
 	type comparison struct {
+		Variants map[string]any `json:"variants"`
+		Sets map[string][]string `json:"sets"`
+		QuotedAssoc map[string][][]any `json:"quotedAssoc"`
+		QuotedTable struct{Rows [][]any `json:"rows"`; Remaining int `json:"remaining"`} `json:"quotedTable"`
+		Quoted []int `json:"quoted"`
+		Advanced []advancedRow `json:"advanced"`
+		Tuples []int `json:"tuples"`
+		Typed struct {
+			UUID string `json:"uuid"`
+			Number string `json:"number"`
+			Null string `json:"null"`
+			Binary string `json:"binary"`
+			UTC string `json:"utc"`
+			Decimal string `json:"decimal"`
+			Author int `json:"author"`
+		} `json:"typed"`
 		Columns []string `json:"columns"`
 		Book    book     `json:"book"`
 		Count   int      `json:"count"`
@@ -169,7 +349,14 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 			Columns []string `json:"columns"`
 		} `json:"evolved"`
 	}
-	got := comparison{Book: found, Count: page.Paging.TotalCount}
+	got := comparison{Book: found, Count: page.Paging.TotalCount, Advanced: advancedRows, Tuples: tupleRows, Quoted:quoted, QuotedTable:quotedTable, QuotedAssoc:quotedAssoc,Sets:sets, Variants:variants}
+	got.Typed.UUID = string(savedUUID)
+	got.Typed.Number = string(doc["n"])
+	got.Typed.Null = string(doc["empty"])
+	got.Typed.Binary = hex.EncodeToString(payload)
+	got.Typed.UTC = savedMoment.UTC().Format("2006-01-02T15:04:05.000000Z")
+	got.Typed.Decimal = string(savedPrice)
+	got.Typed.Author = updatedAuthor
 	for _, col := range table.Columns {
 		got.Columns = append(got.Columns, col.Name)
 	}
@@ -270,4 +457,73 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 	if _, err := schema.Inspect(ctx, conn.DB, migrate.PostgreSQL, "books"); !errors.Is(err, schema.ErrTableNotFound) {
 		t.Fatal(fmt.Errorf("tabela após reversão: %w", err))
 	}
+}
+
+func testPostgresTemporalPrecision(t *testing.T,db *sql.DB) {
+	t.Helper()
+	ctx:=t.Context()
+	d:=migrate.PostgreSQL
+	table:=schema.Table{Name:"precision_fixture",PrimaryKey:[]string{"id"},Columns:[]schema.Column{
+		schema.ID(),
+		{Name:"civil",Type:schema.DateTime,TimePrecision:3},
+		{Name:"zoned",Type:schema.DateTimeTZ,TimePrecision:schema.WholeSeconds},
+	}}
+	m,err:=schema.Migration(1,"precision",d,schema.CreateTable(table))
+	if err!=nil{t.Fatal(err)}
+	for _,s:=range m.Up{if _,err:=db.ExecContext(ctx,s);err!=nil{t.Fatal(s,err)}}
+	got,err:=schema.Inspect(ctx,db,d,table.Name)
+	if err!=nil||!reflect.DeepEqual(got.Columns,table.Columns){t.Fatal(got,err)}
+	after:=table
+	after.Columns=slices.Clone(table.Columns)
+	after.Columns[1].TimePrecision=4
+	after.Columns[2].TimePrecision=2
+	ops,err:=schema.DiffForDialect(d,[]schema.Table{got},[]schema.Table{after})
+	if err!=nil||len(ops)!=2{t.Fatal(ops,err)}
+	diff,err:=schema.Migration(2,"precision change",d,ops...)
+	if err!=nil{t.Fatal(err)}
+	for _,phase:=range []struct{sql []string;want []schema.Column}{{diff.Up,after.Columns},{diff.Down,table.Columns}}{
+		for _,s:=range phase.sql{if _,err:=db.ExecContext(ctx,s);err!=nil{t.Fatal(s,err)}}
+		got,err:=schema.Inspect(ctx,db,d,table.Name)
+		if err!=nil||!reflect.DeepEqual(got.Columns,phase.want){t.Fatal(got,err)}
+	}
+	if _,err:=db.ExecContext(ctx,"DROP TABLE precision_fixture");err!=nil{t.Fatal(err)}
+}
+
+func testPostgresTypeVariants(t *testing.T,db *sql.DB) map[string]any {
+	t.Helper()
+	ctx:=t.Context()
+	table:=schema.Table{Name:"type_variants",PrimaryKey:[]string{"id"},Columns:[]schema.Column{
+		schema.ID(),
+		{Name:"big",Type:schema.BigInteger},
+		{Name:"day",Type:schema.Date},
+		{Name:"civil",Type:schema.DateTime,TimePrecision:3},
+		{Name:"doc",Type:schema.JSON,Null:true},
+		{Name:"docb",Type:schema.JSONB,Null:true},
+		{Name:"ref",Type:schema.UUID,Null:true},
+		{Name:"data",Type:schema.Blob,Null:true},
+	}}
+	m,err:=schema.Migration(1,"type variants",migrate.PostgreSQL,schema.CreateTable(table))
+	if err!=nil{t.Fatal(err)}
+	for _,s:=range m.Up{if _,err:=db.ExecContext(ctx,s);err!=nil{t.Fatal(err)}}
+	got,err:=schema.Inspect(ctx,db,migrate.PostgreSQL,table.Name)
+	if err!=nil||!reflect.DeepEqual(got.Columns,table.Columns){t.Fatal(got,err)}
+	const big int64=9223372036854775806
+	day:=orm.Date("2024-02-29")
+	civil:=time.Date(2024,2,29,13,14,15,123000000,time.UTC)
+	doc:=orm.JSONValue(`{"n":9007199254740993}`)
+	if _,err:=db.ExecContext(ctx,"INSERT INTO type_variants(big,day,civil,doc,docb,ref,data) VALUES ($1,$2,$3,$4,$5,NULL,NULL)",big,day,civil,doc,orm.JSONValue("null"));err!=nil{t.Fatal(err)}
+	if _,err:=db.ExecContext(ctx,"INSERT INTO type_variants(big,day,civil,doc,docb,ref,data) VALUES ($1,$2,$3,NULL,NULL,NULL,NULL)",big,day,civil);err!=nil{t.Fatal(err)}
+	var savedBig int64
+	var savedDay orm.Date
+	var savedCivil time.Time
+	var savedDoc,savedDocb orm.JSONValue
+	var ref *orm.UUID
+	var data []byte
+	if err:=db.QueryRowContext(ctx,"SELECT big,day,civil,doc,docb,ref,data FROM type_variants WHERE id=1").Scan(&savedBig,&savedDay,&savedCivil,&savedDoc,&savedDocb,&ref,&data);err!=nil{t.Fatal(err)}
+	if savedBig!=big||savedDay!=day||!savedCivil.Equal(civil)||ref!=nil||data!=nil||string(savedDocb)!="null"{t.Fatal(savedBig,savedDay,savedCivil,savedDocb,ref,data)}
+	var parsed map[string]json.RawMessage
+	if err:=json.Unmarshal(savedDoc,&parsed);err!=nil||string(parsed["n"])!="9007199254740993"{t.Fatal(savedDoc,err)}
+	if err:=db.QueryRowContext(ctx,"SELECT doc,docb FROM type_variants WHERE id=2").Scan(&savedDoc,&savedDocb);err!=nil||savedDoc!=nil||savedDocb!=nil{t.Fatal(savedDoc,savedDocb,err)}
+	if _,err:=db.ExecContext(ctx,"DROP TABLE type_variants");err!=nil{t.Fatal(err)}
+	return map[string]any{"big":fmt.Sprint(savedBig),"day":string(savedDay),"civil":savedCivil.Format("2006-01-02T15:04:05.000"),"json":string(parsed["n"]),"jsonNull":"null","sqlNull":true}
 }

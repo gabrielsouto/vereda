@@ -42,12 +42,15 @@ type Table[T any] struct {
 	DB Queryer
 	// Dialect define o SQL da paginação e da captura do ID gerado.
 	Dialect Dialect
+	quoted bool
 	// Timestamp habilita o preenchimento de created e modified pela Table.
 	Timestamp *Timestamp
 	// KeyColumns declara a ordem das colunas da chave para os métodos por chave.
 	// Quando omitida, a chave é id.
 	KeyColumns []string
 	Events     *TableEvents[T]
+	// Finders are explicitly registered by the application, not reflection-based.
+	Finders map[string]Finder[T]
 	Projection[T]
 }
 
@@ -76,6 +79,7 @@ type Query[T any] struct {
 	orderBy   string // ordenação escolhida em Paginate; substitui a ordem por id
 	cache     *cache.Cache
 	cacheKey  string
+	err       error
 }
 
 func (t Table[T]) Find() Query[T] {
@@ -131,7 +135,7 @@ type Condition struct {
 
 // Where acrescenta uma condição à consulta, ligada às demais por AND.
 func (q Query[T]) Where(c Condition) Query[T] {
-	sqlText := strings.ReplaceAll(c.SQL, "{this}", q.table.Name)
+	sqlText := strings.ReplaceAll(c.SQL, "{this}", q.table.style().name(q.table.Name))
 	args := append([]any(nil), q.args...)
 	for _, a := range c.Args {
 		name := fmt.Sprintf("w%d", len(args))
@@ -151,22 +155,24 @@ func (q Query[T]) OrderByID() Query[T] {
 // from devolve a tabela principal com os JOINs escolhidos em Contain.
 func (q Query[T]) from() string {
 	t := q.table
-	from := t.Name
+	style:=t.style()
+	from := style.name(t.Name)
 	for _, r := range q.related {
-		from += " INNER JOIN " + r.Name
+		from += " INNER JOIN " + style.name(r.Name)
 		if r.Alias != "" {
-			from += " AS " + r.Alias
+			from += " AS " + style.name(r.Alias)
 		}
-		from += " ON " + t.Name + "." + r.ForeignKey + " = " + r.qualifier() + ".id"
+		from += " ON " + style.qualified(t.Name,r.ForeignKey) + " = " + style.qualified(r.qualifier(),"id")
 	}
 	return from
 }
 
 func (q Query[T]) statement(column string) string {
 	t := q.table
-	columns := t.columnsSQL()
+	style:=t.style()
+	columns := style.qualifiedColumns(t.Name,t.Columns)
 	for _, r := range q.related {
-		columns += ", " + r.qualifiedColumns(r.qualifier())
+		columns += ", " + style.qualifiedColumns(r.qualifier(),r.Columns)
 	}
 	statement := "SELECT " + columns + " FROM " + q.from() + q.whereSQL(column)
 	return statement + q.orderSQL()
@@ -177,7 +183,7 @@ func (q Query[T]) orderSQL() string {
 	case q.orderBy != "":
 		return " ORDER BY " + q.orderBy
 	case q.orderByID:
-		return " ORDER BY " + q.table.Name + ".id ASC"
+		return " ORDER BY " + q.table.style().qualified(q.table.Name,"id") + " ASC"
 	}
 	return ""
 }
@@ -186,7 +192,7 @@ func (q Query[T]) orderSQL() string {
 func (q Query[T]) whereSQL(column string) string {
 	conds := append([]string(nil), q.where...)
 	if column != "" {
-		conds = append(conds, q.table.Name+"."+column+" = @lookup")
+		conds = append(conds, q.table.style().qualified(q.table.Name,column)+" = @lookup")
 	}
 	if len(conds) == 0 {
 		return ""
@@ -241,14 +247,14 @@ func (t Table[T]) Insert(ctx context.Context, columns ...Column) error {
 func (t Table[T]) InsertID(ctx context.Context, columns ...Column) (int64, error) {
 	var output string
 	if t.Dialect.outputIdentity {
-		output = " OUTPUT INSERTED.id"
+		output = " OUTPUT INSERTED."+t.style().name("id")
 	}
 	statement, args, err := t.insertStatement(output, columns)
 	if err != nil {
 		return 0, err
 	}
 	if t.Dialect.returningIdentity {
-		statement += " RETURNING id"
+		statement += " RETURNING "+t.style().name("id")
 	}
 	if !t.Dialect.outputIdentity && !t.Dialect.returningIdentity {
 		result, err := t.DB.ExecContext(ctx, statement, args...)
@@ -276,6 +282,7 @@ func (t Table[T]) InsertID(ctx context.Context, columns ...Column) (int64, error
 }
 
 func (t Table[T]) insertStatement(output string, columns []Column) (string, []any, error) {
+	if err:=t.validateQuotedTable();err!=nil{return "",nil,err}
 	if t.Timestamp != nil {
 		var err error
 		columns, err = t.Timestamp.Apply(TimestampCreate, columns...)
@@ -290,11 +297,11 @@ func (t Table[T]) insertStatement(output string, columns []Column) (string, []an
 		if !identifier.MatchString(c.Name) {
 			return "", nil, fmt.Errorf("orm: coluna inválida %q", c.Name)
 		}
-		names[i] = c.Name
+		names[i] = t.style().name(c.Name)
 		params[i] = "@" + c.Name
 		args[i] = sql.Named(c.Name, c.Value)
 	}
-	statement := "INSERT INTO " + t.Name + " (" + strings.Join(names, ", ") + ")" + output +
+	statement := "INSERT INTO " + t.style().name(t.Name) + " (" + strings.Join(names, ", ") + ")" + output +
 		" VALUES (" + strings.Join(params, ", ") + ")"
 	return statement, args, nil
 }
@@ -303,6 +310,7 @@ func (t Table[T]) insertStatement(output string, columns []Column) (string, []an
 // UPDATE articles SET title = @title WHERE articles.id = @pk.
 // Como o save() do Cake, só as colunas alteradas devem ser passadas; sem colunas, não há comando.
 func (t Table[T]) UpdateByID(ctx context.Context, id any, columns ...Column) error {
+	if err:=t.validateQuotedTable();err!=nil{return err}
 	if len(columns) == 0 {
 		return nil
 	}
@@ -319,18 +327,19 @@ func (t Table[T]) UpdateByID(ctx context.Context, id any, columns ...Column) err
 		if !identifier.MatchString(c.Name) || c.Name == "pk" {
 			return fmt.Errorf("orm: coluna inválida %q", c.Name)
 		}
-		sets[i] = c.Name + " = @" + c.Name
+		sets[i] = t.style().name(c.Name) + " = @" + c.Name
 		args = append(args, sql.Named(c.Name, c.Value))
 	}
 	args = append(args, sql.Named("pk", id))
-	_, err := t.DB.ExecContext(ctx, "UPDATE "+t.Name+" SET "+strings.Join(sets, ", ")+" WHERE "+t.Name+".id = @pk", args...)
+	_, err := t.DB.ExecContext(ctx, "UPDATE "+t.style().name(t.Name)+" SET "+strings.Join(sets, ", ")+" WHERE "+t.style().qualified(t.Name,"id")+" = @pk", args...)
 	return err
 }
 
 // DeleteByID apaga a linha de id informado, como o delete() do Cake.
 // Devolve sql.ErrNoRows quando nenhuma linha foi apagada.
 func (t Table[T]) DeleteByID(ctx context.Context, id any) error {
-	res, err := t.DB.ExecContext(ctx, "DELETE FROM "+t.Name+" WHERE "+t.Name+".id = @pk", sql.Named("pk", id))
+	if err:=t.validateQuotedTable();err!=nil{return err}
+	res, err := t.DB.ExecContext(ctx, "DELETE FROM "+t.style().name(t.Name)+" WHERE "+t.style().qualified(t.Name,"id")+" = @pk", sql.Named("pk", id))
 	if err != nil {
 		return err
 	}
@@ -359,19 +368,28 @@ type Option struct {
 // RelatedList lista id e rótulo da tabela de destino da associação, ordenados
 // pelo rótulo: o find('list', valueField: ...) do Cake.
 func (t Table[T]) RelatedList(ctx context.Context, related BelongsTo[T], labelColumn string) ([]Option, error) {
-	return List(ctx, t.DB, related.Name, labelColumn, labelColumn)
+	return listOptions(ctx, t.DB, related.Name, labelColumn, labelColumn,t.style())
 }
 
 // List lista id e rótulo de uma tabela na ordem da coluna indicada, como o
 // find('list') do Cake. É o que preenche um <select> de associação.
 func List(ctx context.Context, db Queryer, table, labelColumn, orderColumn string) ([]Option, error) {
+	return listOptions(ctx,db,table,labelColumn,orderColumn,identifierStyle{})
+}
+
+// ListQuoted is List with dialect-aware identifier quoting.
+func ListQuoted(ctx context.Context, db Queryer,d Dialect,table,labelColumn,orderColumn string)([]Option,error){
+	return listOptions(ctx,db,table,labelColumn,orderColumn,identifierStyle{true,d})
+}
+
+func listOptions(ctx context.Context, db Queryer, table, labelColumn, orderColumn string,style identifierStyle) ([]Option, error) {
+	if err:=style.validate(table,labelColumn,orderColumn);err!=nil{return nil,err}
 	for _, name := range []string{table, labelColumn, orderColumn} {
 		if !identifier.MatchString(name) {
 			return nil, fmt.Errorf("orm: identificador inválido %q", name)
 		}
 	}
-	r := table
-	rows, err := db.QueryContext(ctx, "SELECT "+r+".id, "+r+"."+labelColumn+" FROM "+r+" ORDER BY "+r+"."+orderColumn+" ASC")
+	rows, err := db.QueryContext(ctx, "SELECT "+style.qualified(table,"id")+", "+style.qualified(table,labelColumn)+" FROM "+style.name(table)+" ORDER BY "+style.qualified(table,orderColumn)+" ASC")
 	if err != nil {
 		return nil, err
 	}
@@ -397,13 +415,15 @@ func (t Table[T]) exists(ctx context.Context, table, column string, value any) (
 }
 
 func (t Table[T]) existsExcept(ctx context.Context, table, column string, value any, exceptID *int64) (bool, error) {
-	if !identifier.MatchString(column) {
-		return false, fmt.Errorf("orm: coluna inválida %q", column)
+	if !identifier.MatchString(column) || !identifier.MatchString(table) {
+		return false, fmt.Errorf("orm: tabela ou coluna inválida")
 	}
-	statement := "SELECT 1 FROM " + table + " WHERE " + table + "." + column + " = @lookup"
+	style:=t.style()
+	if err:=style.validate(table,column);err!=nil{return false,err}
+	statement := "SELECT 1 FROM " + style.name(table) + " WHERE " + style.qualified(table,column) + " = @lookup"
 	args := []any{sql.Named("lookup", value)}
 	if exceptID != nil {
-		statement += " AND " + table + ".id <> @except"
+		statement += " AND " + style.qualified(table,"id") + " <> @except"
 		args = append(args, sql.Named("except", *exceptID))
 	}
 	rows, err := t.DB.QueryContext(ctx, statement, args...)
@@ -487,10 +507,10 @@ func (q Query[T]) parentKeys(lookup string, paginated bool, args []any) parentSe
 		if !identifier.MatchString(key) {
 			return "", nil, fmt.Errorf("orm: coluna da origem inválida %q", key)
 		}
-		statement := "SELECT " + q.table.Name + "." + key + " FROM " + q.from() + q.whereSQL(lookup)
+		statement := "SELECT " + q.table.style().qualified(q.table.Name,key) + " FROM " + q.from() + q.whereSQL(lookup)
 		if paginated {
 			statement = q.table.Dialect.limit(statement + q.orderSQL())
-			statement = "SELECT vereda_page." + key + " FROM (" + statement + ") AS vereda_page"
+			statement = "SELECT " + q.table.style().qualified("vereda_page",key) + " FROM (" + statement + ") AS " + q.table.style().name("vereda_page")
 		}
 		return rebind(statement, args)
 	}
@@ -506,7 +526,7 @@ func (q Query[T]) list(ctx context.Context, statement string, source parentSelec
 		return nil, err
 	}
 	for _, l := range q.many {
-		if err := l.load(ctx, q.table.DB, items, source); err != nil {
+		if err := l.load(ctx, q.table.DB, items, source,q.table.style()); err != nil {
 			return nil, err
 		}
 	}

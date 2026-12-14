@@ -123,10 +123,10 @@ func inspectSQLite(ctx context.Context, db Queryer, t *Table) error {
 		if err != nil {
 			return err
 		}
-		c.Null = notNull == 0 && pk == 0
+		c.Null = notNull == 0
 		if pk > 0 {
 			keys = append(keys, key{pk, name})
-			if c.Type == Integer {
+			if strings.EqualFold(strings.TrimSpace(declaredType), "INTEGER") {
 				integerKey = name
 			}
 		}
@@ -140,30 +140,37 @@ func inspectSQLite(ctx context.Context, db Queryer, t *Table) error {
 	for _, k := range keys {
 		t.PrimaryKey = append(t.PrimaryKey, k.name)
 	}
-	// INTEGER PRIMARY KEY é o alias do rowid: o banco gera o valor.
-	if len(keys) == 1 && integerKey != "" {
-		for i := range t.Columns {
-			t.Columns[i].Identity = t.Columns[i].Name == integerKey
-		}
-	}
 	type indexRow struct {
 		name   string
 		unique bool
 	}
 	var indexes []indexRow
+	separatePrimaryIndex := false
 	err = each(ctx, db, `SELECT name, "unique", origin FROM pragma_index_list(?)`, []any{t.Name}, func(rows *sql.Rows) error {
 		var name, origin string
 		var unique int
 		if err := rows.Scan(&name, &unique, &origin); err != nil {
 			return err
 		}
-		if origin != "pk" {
+		if origin == "pk" {
+			separatePrimaryIndex = true
+		} else {
 			indexes = append(indexes, indexRow{name, unique == 1})
 		}
 		return nil
 	})
 	if err != nil {
 		return err
+	}
+	// A single, exactly INTEGER primary key aliases rowid only if
+	// SQLite did not create a separate primary-key index.
+	if len(keys) == 1 && integerKey != "" && !separatePrimaryIndex {
+		for n := range t.Columns {
+			if t.Columns[n].Name == integerKey {
+				t.Columns[n].Identity = true
+				t.Columns[n].Null = false
+			}
+		}
 	}
 	for _, ix := range indexes {
 		index := Index{Name: ix.name, Unique: ix.unique}
@@ -193,15 +200,15 @@ func inspectSQLite(ctx context.Context, db Queryer, t *Table) error {
 	}
 	byID := make(map[int]*ForeignKey)
 	var order []int
-	err = each(ctx, db, `SELECT id, "table", "from", "to", on_delete FROM pragma_foreign_key_list(?) ORDER BY id, seq`, []any{t.Name}, func(rows *sql.Rows) error {
+	err = each(ctx, db, `SELECT id, "table", "from", "to", on_delete, on_update FROM pragma_foreign_key_list(?) ORDER BY id, seq`, []any{t.Name}, func(rows *sql.Rows) error {
 		var id int
-		var target, from, to, onDelete string
-		if err := rows.Scan(&id, &target, &from, &to, &onDelete); err != nil {
+		var target, from, to, onDelete, onUpdate string
+		if err := rows.Scan(&id, &target, &from, &to, &onDelete, &onUpdate); err != nil {
 			return err
 		}
 		fk, ok := byID[id]
 		if !ok {
-			fk = &ForeignKey{References: target, OnDelete: Action(onDelete)}
+			fk = &ForeignKey{References: target, OnDelete: Action(onDelete), OnUpdate: updateAction(Action(onUpdate))}
 			byID[id] = fk
 			order = append(order, id)
 		}
@@ -267,8 +274,17 @@ WHERE c.object_id = OBJECT_ID(@p1, 'U') ORDER BY c.column_id`, object, func(rows
 			c.Type, c.Precision, c.Scale = Decimal, precision, scale
 		case "date":
 			c.Type = Date
-		case "datetime2", "datetime", "smalldatetime":
+		case "datetime2":
 			c.Type = DateTime
+			c.TimePrecision=catalogTemporalPrecision(migrate.SQLServer,c.Type,scale)
+		case "datetime", "smalldatetime":
+			// Legacy SQL Server datetime has different rounding semantics.
+			c.Type = DateTime
+		case "datetimeoffset":
+			c.Type = DateTimeTZ
+			c.TimePrecision=catalogTemporalPrecision(migrate.SQLServer,c.Type,scale)
+		case "uniqueidentifier":
+			c.Type = UUID
 		default:
 			return fmt.Errorf("schema: tipo SQL Server %q em %s", typeName, name)
 		}
@@ -310,7 +326,7 @@ ORDER BY i.name, ic.key_ordinal`, object, func(rows *sql.Rows) error {
 	}
 	keys := make(map[string]*ForeignKey)
 	order = nil
-	err = each(ctx, db, `SELECT fk.name, pc.name, rt.name, rc.name, fk.delete_referential_action_desc
+	err = each(ctx, db, `SELECT fk.name, pc.name, rt.name, rc.name, fk.delete_referential_action_desc, fk.update_referential_action_desc
 FROM sys.foreign_keys fk
 JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
 JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id
@@ -318,12 +334,12 @@ JOIN sys.tables rt ON rt.object_id = fkc.referenced_object_id
 JOIN sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id
 WHERE fk.parent_object_id = OBJECT_ID(@p1, 'U')
 ORDER BY fk.name, fkc.constraint_column_id`, object, func(rows *sql.Rows) error {
-		var name, column, target, referenced, action string
-		if err := rows.Scan(&name, &column, &target, &referenced, &action); err != nil {
+		var name, column, target, referenced, action, update string
+		if err := rows.Scan(&name, &column, &target, &referenced, &action, &update); err != nil {
 			return err
 		}
 		if keys[name] == nil {
-			keys[name] = &ForeignKey{Name: name, References: target, OnDelete: Action(strings.ReplaceAll(action, "_", " "))}
+			keys[name] = &ForeignKey{Name: name, References: target, OnDelete: Action(strings.ReplaceAll(action, "_", " ")), OnUpdate: updateAction(Action(strings.ReplaceAll(update, "_", " ")))}
 			order = append(order, name)
 		}
 		keys[name].Columns = append(keys[name].Columns, column)
@@ -341,11 +357,11 @@ ORDER BY fk.name, fkc.constraint_column_id`, object, func(rows *sql.Rows) error 
 
 func inspectMySQL(ctx context.Context, db Queryer, t *Table) error {
 	name := []any{t.Name}
-	err := each(ctx, db, `SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, CHARACTER_MAXIMUM_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, IS_NULLABLE, EXTRA
+	err := each(ctx, db, `SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, CHARACTER_MAXIMUM_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, DATETIME_PRECISION, IS_NULLABLE, EXTRA
 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION`, name, func(rows *sql.Rows) error {
 		var column, dataType, columnType, nullable, extra string
-		var length, precision, scale sql.NullInt64
-		if err := rows.Scan(&column, &dataType, &columnType, &length, &precision, &scale, &nullable, &extra); err != nil {
+		var length, precision, scale, timePrecision sql.NullInt64
+		if err := rows.Scan(&column, &dataType, &columnType, &length, &precision, &scale, &timePrecision, &nullable, &extra); err != nil {
 			return err
 		}
 		c := Column{Name: column, Null: nullable == "YES", Identity: strings.Contains(extra, "auto_increment")}
@@ -371,6 +387,9 @@ FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME =
 			c.Type = Date
 		case "datetime", "timestamp":
 			c.Type = DateTime
+			if timePrecision.Valid {c.TimePrecision=catalogTemporalPrecision(migrate.MySQL,c.Type,int(timePrecision.Int64))}
+		case "json":
+			c.Type = JSON
 		default:
 			return fmt.Errorf("schema: tipo MySQL %q em %s", dataType, column)
 		}
@@ -408,14 +427,14 @@ WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY INDEX_NAME, SEQ_IN_I
 	}
 	keys := make(map[string]*ForeignKey)
 	order = nil
-	err = each(ctx, db, `SELECT k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME, r.DELETE_RULE
+	err = each(ctx, db, `SELECT k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME, r.DELETE_RULE, r.UPDATE_RULE
 FROM information_schema.KEY_COLUMN_USAGE k
 JOIN information_schema.REFERENTIAL_CONSTRAINTS r
   ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME
 WHERE k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = ? AND k.REFERENCED_TABLE_NAME IS NOT NULL
 ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION`, name, func(rows *sql.Rows) error {
-		var key, column, target, referenced, rule string
-		if err := rows.Scan(&key, &column, &target, &referenced, &rule); err != nil {
+		var key, column, target, referenced, rule, update string
+		if err := rows.Scan(&key, &column, &target, &referenced, &rule, &update); err != nil {
 			return err
 		}
 		if keys[key] == nil {
@@ -423,7 +442,10 @@ ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION`, name, func(rows *sql.Rows) erro
 			if rule == "RESTRICT" {
 				rule = string(NoAction)
 			}
-			keys[key] = &ForeignKey{Name: key, References: target, OnDelete: Action(rule)}
+			if update == "RESTRICT" {
+				update = string(NoAction)
+			}
+			keys[key] = &ForeignKey{Name: key, References: target, OnDelete: Action(rule), OnUpdate: updateAction(Action(update))}
 			order = append(order, key)
 		}
 		keys[key].Columns = append(keys[key].Columns, column)

@@ -1,6 +1,7 @@
 package mailer
 
 import (
+	"github.com/gabrielsouto/vereda/telemetry"
 	"bytes"
 	"context"
 	"errors"
@@ -73,7 +74,9 @@ func (m *Mailer) Render(msg *Message, name string, data any) error {
 }
 
 // Send completa Date e Message-ID e entrega a mensagem pelo transporte.
-func (m *Mailer) Send(ctx context.Context, msg *Message) error {
+func (m *Mailer) Send(ctx context.Context, msg *Message) (err error) {
+	finish := telemetry.Begin(ctx, telemetry.MailSend)
+	defer func() { finish(telemetry.Result(err)) }()
 	if m.Transport == nil {
 		return errors.New("mailer: perfil sem transporte")
 	}

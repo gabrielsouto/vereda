@@ -1,0 +1,125 @@
+name: Installation parity
+on:
+  pull_request:
+    paths:
+      - 'scripts/validar-modulo.py'
+      - 'scripts/comparar-artigos.py'
+      - 'scripts/auditar-paridade-instalacao.py'
+      - 'scripts/test_auditar_paridade.py'
+      - 'scripts/inventariar-cake-standard.py'
+      - 'docs/evidencias-instalacao.json'
+      - 'docs/paridade-instalacao-cakephp.md'
+      - 'testdata/compatibility/**'
+      - 'testdata/acceptance/**'
+      - 'app/**'
+      - 'orm/**'
+      - 'examples/cms/migrations/**'
+      - 'command/**'
+      - 'web/**'
+      - 'console/**'
+      - 'calendar/**'
+      - 'httpclient/**'
+      - 'collection/**'
+      - 'container/**'
+      - 'event/**'
+      - 'nested/**'
+      - 'validation/**'
+      - 'reference/cake-standard/**'
+      - 'bake/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/installation-parity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  clean-installation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: examples/cms/go.mod
+          cache-dependency-path: go.sum
+      - name: Audit installation evidence
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_auditar_paridade.py'
+          python3 scripts/auditar-paridade-instalacao.py --output "$RUNNER_TEMP/evidence.json"
+      - name: Install consumer and generator from versioned archive (no replace)
+        run: python3 scripts/validar-modulo.py --revision HEAD
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: intl, mbstring, pdo_pgsql, pdo_sqlite, dom, xml, curl
+          tools: composer:v2
+          coverage: none
+      - name: Install exact development and production reference
+        run: |
+          for profile in dev prod; do
+            target="$RUNNER_TEMP/cake-$profile"
+            composer create-project --no-install --no-scripts --no-interaction cakephp/app "$target" 5.4.0
+            cp reference/cake-standard/composer.json reference/cake-standard/composer.lock "$target/"
+            if [ "$profile" = prod ]; then
+              composer --working-dir="$target" install --no-dev --no-interaction --prefer-dist
+            else
+              composer --working-dir="$target" install --no-interaction --prefer-dist
+            fi
+          done
+      - name: Inventory reference and publish report
+        run: |
+          python3 scripts/inventariar-cake-standard.py "$RUNNER_TEMP/cake-dev" "$RUNNER_TEMP/cake-inventory.json" --producao "$RUNNER_TEMP/cake-prod"
+          python3 scripts/auditar-paridade-instalacao.py --inventory "$RUNNER_TEMP/cake-inventory.json" --output "$RUNNER_TEMP/evidence.json"
+      - name: Compare focused acceptance fixtures against locked PHP
+        run: |
+          (cd "$RUNNER_TEMP/cake-dev" && php "$GITHUB_WORKSPACE/reference/cake-standard/acceptance-fixture.php" "$RUNNER_TEMP/assets-fixture") > "$RUNNER_TEMP/acceptance.json"
+          VEREDA_ACCEPTANCE_FIXTURE="$RUNNER_TEMP/acceptance.json" go test -v -count=1 ./testdata/acceptance
+          (cd "$RUNNER_TEMP/cake-dev" && php "$GITHUB_WORKSPACE/reference/cake-standard/collection-fixture.php") > "$RUNNER_TEMP/collection.json"
+          VEREDA_CAKE_COLLECTION_FIXTURE="$RUNNER_TEMP/collection.json" go test -v -count=1 ./collection -run '^TestCakeCollectionParity$'
+      - name: Compare i18n extraction scope and marker diagnostics
+        run: VEREDA_CAKE_REFERENCE="$RUNNER_TEMP/cake-dev" go test -v -count=1 ./command -run '^TestI18nCoreAndMarkersParity$'
+      - name: Compare plugin CLI configuration and hooks
+        run: VEREDA_CAKE_REFERENCE="$RUNNER_TEMP/cake-dev" go test -v -count=1 ./command -run '^TestPluginCLIParity$'
+      - name: Compare HTTP error contract
+        run: VEREDA_CAKE_REFERENCE="$RUNNER_TEMP/cake-dev" go test -v -count=1 ./web -run '^TestErrorRendererAndCakeContract$'
+      - name: Compare HTTP client against local server
+        run: VEREDA_CAKE_REFERENCE="$RUNNER_TEMP/cake-dev" go test -v -count=1 ./httpclient
+      - name: Compare nested ORM associations against locked PHP
+        run: |
+          (cd "$RUNNER_TEMP/cake-dev" && php "$GITHUB_WORKSPACE/reference/cake-standard/association-fixture.php") > "$RUNNER_TEMP/associations.json"
+          VEREDA_ASSOCIATION_FIXTURE="$RUNNER_TEMP/associations.json" go -C examples/cms test -v -count=1 ./migrations -run '^TestAssociationAcceptance$'
+      - name: Start isolated schema laboratories
+        run: |
+          docker run -d --name vereda-mysql-1 -e MYSQL_ROOT_PASSWORD=fixture-root mysql:8.4
+          docker run -d --name vereda-sqlserver-1 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e 'MSSQL_SA_PASSWORD=VeredaFixture2026!' mcr.microsoft.com/mssql/server:2022-latest
+          for service in mysql sqlserver; do
+            ready=false
+            for attempt in $(seq 1 40); do
+              if [ "$service" = mysql ]; then
+                if docker exec vereda-mysql-1 sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -h127.0.0.1 -e "SELECT 1"'; then ready=true; break; fi
+              else
+                if docker exec vereda-sqlserver-1 sh -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -l 3 -Q "SELECT 1"'; then ready=true; break; fi
+              fi
+              sleep 3
+            done
+            if [ "$ready" != true ]; then docker logs "vereda-$service-1"; exit 1; fi
+          done
+      - name: Compare versioned installation against CakePHP reference
+        run: python3 scripts/validar-modulo.py --revision HEAD --console-cake "$RUNNER_TEMP/cake-dev"
+      - name: Remove isolated schema laboratories
+        if: always()
+        run: docker rm -f vereda-mysql-1 vereda-sqlserver-1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installation-evidence
+          path: |
+            ${{ runner.temp }}/evidence.json
+            ${{ runner.temp }}/cake-inventory.json
+            ${{ runner.temp }}/acceptance.json
+            ${{ runner.temp }}/collection.json
+            ${{ runner.temp }}/associations.json
+          if-no-files-found: warn

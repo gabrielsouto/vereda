@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"runtime/debug"
 	"slices"
 	"strings"
 )
@@ -53,6 +54,7 @@ type Program struct {
 	commands map[string]Command
 	groups   map[string]bool
 	defaults map[string]string
+	panicReporter func(context.Context,any,[]byte)
 }
 
 func New(name string) *Program {
@@ -162,7 +164,7 @@ func (p *Program) ExecuteCLI(ctx context.Context, args []string, streams Streams
 
 // Execute é a entrada programática. Erros de uso e falhas da ação têm códigos
 // de saída distintos. Execute preserva a saída dos comandos encadeados.
-func (p *Program) Execute(ctx context.Context, args []string, streams Streams) int {
+func (p *Program) Execute(ctx context.Context, args []string, streams Streams) (code int) {
 	if streams.In == nil {
 		streams.In = strings.NewReader("")
 	}
@@ -172,6 +174,7 @@ func (p *Program) Execute(ctx context.Context, args []string, streams Streams) i
 	if streams.Err == nil {
 		streams.Err = io.Discard
 	}
+	defer func(){if value:=recover();value!=nil{code=ExitError;fmt.Fprintln(streams.Err,"falha interna do comando");p.reportPanic(ctx,value)}}()
 	s := &session{bufio.NewReader(streams.In), streams.Out, streams.Err}
 	if err := p.invoke(ctx, s, args); err != nil {
 		fmt.Fprintln(s.err, err)
@@ -244,3 +247,12 @@ func (p *Program) children(group string) []string {
 	}
 	return slices.Sorted(maps.Keys(result))
 }
+
+ // OnPanic installs a private diagnostic sink during bootstrap. Recovered
+ // command panics produce only a generic message in the console.
+ func(p *Program) OnPanic(report func(context.Context,any,[]byte)){p.panicReporter=report}
+ func(p *Program) reportPanic(ctx context.Context,value any){
+  if p.panicReporter==nil{return}
+  defer func(){_ = recover()}()
+  p.panicReporter(ctx,value,debug.Stack())
+ }

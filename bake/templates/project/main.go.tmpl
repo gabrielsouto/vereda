@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -19,6 +20,7 @@ import (
 	"github.com/gabrielsouto/vereda/console"
 	"github.com/gabrielsouto/vereda/migrate"
 	"github.com/gabrielsouto/vereda/seed"
+	"github.com/gabrielsouto/vereda/schema"
 	"github.com/gabrielsouto/vereda/view"
 
 	"[[.Module]]/migrations"
@@ -52,6 +54,14 @@ func serverProgramWithPlugins(available []app.Plugin) (*console.Program, error) 
 		addr = "127.0.0.1:8080"
 	}
 	program := console.New("[[.Name]]")
+	program.OnPanic(func(ctx context.Context,value any,stack []byte){
+		cfg,err:=loadConfig(os.DirFS("config"))
+		if err!=nil{slog.ErrorContext(ctx,"falha de console; destino de diagnóstico indisponível");return}
+		logger,closeLogs,err:=openLogs(cfg)
+		if err!=nil{slog.ErrorContext(ctx,"falha de console; destino de diagnóstico indisponível");return}
+		defer closeLogs()
+		logger.ErrorContext(ctx,"falha de console","panic",value,"stack",string(stack))
+	})
 	if err := command.Version(program); err != nil {
 		return nil, err
 	}
@@ -222,6 +232,22 @@ func bakeCommands(program *console.Program) error {
 			}
 			defer db.Close()
 			return bake.Tables(ctx, db, dialect)
+		},
+		Snapshot: func(ctx context.Context, invocation *console.Invocation, names []string) (migrate.Dialect, []schema.Table, error) {
+			db, dialect, err := open(ctx, invocation)
+			d := migrate.Dialect(dialect)
+			if err != nil {
+				return d, nil, err
+			}
+			defer db.Close()
+			if len(names) == 0 {
+				names, err = bake.Tables(ctx, db, dialect)
+				if err != nil || len(names) == 0 {
+					return d, nil, err
+				}
+			}
+			tables, err := schema.Snapshot(ctx, db, d, names...)
+			return d, tables, err
 		},
 		AllOptions: []console.Option{{Name: "connection", Help: "Perfil de datasources lido pelo gerador", Default: "default"}},
 	})

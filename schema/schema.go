@@ -32,6 +32,16 @@ const (
 	JSONB      Type = "jsonb"
 )
 
+// TemporalPrecision specifies fractional second digits. Zero preserves the
+// existing dialect-specific default. WholeSeconds explicitly requests zero
+// fractional digits, including in PostgreSQL where the default is six.
+type TemporalPrecision int
+
+const (
+	DefaultTemporalPrecision TemporalPrecision = 0
+	WholeSeconds TemporalPrecision = -1
+)
+
 // Column descreve uma coluna. Identity gera a chave numérica do banco e exige
 // que a coluna seja a chave primária inteira da tabela.
 type Column struct {
@@ -40,6 +50,7 @@ type Column struct {
 	Length    int    `json:"length,omitempty"`
 	Precision int    `json:"precision,omitempty"`
 	Scale     int    `json:"scale,omitempty"`
+	TimePrecision TemporalPrecision `json:"time_precision,omitempty"`
 	Null      bool   `json:"null"`
 	Identity  bool   `json:"identity,omitempty"`
 }
@@ -51,7 +62,7 @@ type Index struct {
 	Unique  bool     `json:"unique"`
 }
 
-// Action é a regra de exclusão de uma chave estrangeira.
+// Action é a regra de exclusão ou atualização de uma chave estrangeira.
 type Action string
 
 const (
@@ -69,6 +80,7 @@ type ForeignKey struct {
 	References        string   `json:"references"`
 	ReferencedColumns []string `json:"referenced_columns"`
 	OnDelete          Action   `json:"on_delete"`
+	OnUpdate          Action   `json:"on_update,omitempty"`
 }
 
 // Table é a definição completa de uma tabela.
@@ -123,6 +135,10 @@ func (c Column) validate() error {
 	case Integer, BigInteger, Text, Blob, Boolean, Date, DateTime, DateTimeTZ, UUID, JSON, JSONB:
 	default:
 		return fmt.Errorf("schema: %s: tipo desconhecido %q", c.Name, c.Type)
+	}
+	if c.TimePrecision!=DefaultTemporalPrecision &&
+		((c.Type!=DateTime&&c.Type!=DateTimeTZ)||c.TimePrecision<WholeSeconds||c.TimePrecision>7){
+		return fmt.Errorf("schema: %s: precisão temporal inválida",c.Name)
 	}
 	if c.Identity && (c.Null || (c.Type != Integer && c.Type != BigInteger)) {
 		return fmt.Errorf("schema: %s: Identity exige coluna inteira e não nula", c.Name)
@@ -205,6 +221,11 @@ func (fk ForeignKey) validate(table string, known map[string]bool) error {
 	default:
 		return fmt.Errorf("schema: %s: regra de exclusão desconhecida %q", fk.Name, fk.OnDelete)
 	}
+	switch fk.OnUpdate {
+	case "", NoAction, Cascade, SetNull, Restrict, SetDefault:
+	default:
+		return fmt.Errorf("schema: %s: regra de atualização desconhecida %q", fk.Name, fk.OnUpdate)
+	}
 	return nil
 }
 
@@ -267,15 +288,26 @@ func columnType(d migrate.Dialect, c Column) string {
 	case Date:
 		return "DATE"
 	case DateTimeTZ:
-		return "TIMESTAMP WITH TIME ZONE"
-	case UUID, JSON, JSONB:
+		if d == migrate.SQLServer {
+			return fmt.Sprintf("DATETIMEOFFSET(%d)",temporalDigits(d,c))
+		}
+		return timestampType(d,c)+" WITH TIME ZONE"
+	case UUID:
+		if d == migrate.SQLServer {
+			return "UNIQUEIDENTIFIER"
+		}
+		return "UUID"
+	case JSON, JSONB:
 		return strings.ToUpper(string(c.Type))
 	default: // DateTime
 		if d == migrate.PostgreSQL {
-			return "TIMESTAMP"
+			return timestampType(d,c)
 		}
 		if d == migrate.SQLServer {
-			return "DATETIME2(0)"
+			return fmt.Sprintf("DATETIME2(%d)",temporalDigits(d,c))
+		}
+		if d==migrate.MySQL && temporalDigits(d,c)!=0 {
+			return fmt.Sprintf("DATETIME(%d)",temporalDigits(d,c))
 		}
 		return "DATETIME"
 	}
@@ -284,7 +316,11 @@ func columnType(d migrate.Dialect, c Column) string {
 // columnSQL monta a definição da coluna. inlineKey indica a chave primária
 // inteira do SQLite, que precisa ficar na própria coluna para gerar o rowid.
 func columnSQL(d migrate.Dialect, c Column, inlineKey bool) string {
-	sql := quote(d, c.Name) + " " + columnType(d, c)
+	return columnDefinition(d,c,inlineKey,columnType(d,c))
+}
+
+func columnDefinition(d migrate.Dialect,c Column,inlineKey bool,typ string) string {
+	sql := quote(d, c.Name) + " " + typ
 	switch {
 	case inlineKey:
 		return sql + " PRIMARY KEY"
@@ -309,8 +345,20 @@ func foreignKeySQL(d migrate.Dialect, fk ForeignKey) string {
 	if action == "" {
 		action = NoAction
 	}
-	return "CONSTRAINT " + quote(d, fk.Name) + " FOREIGN KEY (" + quoteAll(d, fk.Columns) + ") REFERENCES " +
+	sql := "CONSTRAINT " + quote(d, fk.Name) + " FOREIGN KEY (" + quoteAll(d, fk.Columns) + ") REFERENCES " +
 		quote(d, fk.References) + " (" + quoteAll(d, fk.ReferencedColumns) + ") ON DELETE " + string(action)
+	if fk.OnUpdate != "" && fk.OnUpdate != NoAction {
+		sql += " ON UPDATE " + string(fk.OnUpdate)
+	}
+	return sql
+}
+
+// updateAction normaliza o padrão do banco para preservar snapshots antigos.
+func updateAction(action Action) Action {
+	if action == NoAction {
+		return ""
+	}
+	return action
 }
 
 func createIndexSQL(d migrate.Dialect, table string, i Index) string {

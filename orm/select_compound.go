@@ -14,6 +14,7 @@ type SelectStatement interface {
 	arity() int
 	ordered() bool
 	compound() bool
+	hasCTEs() bool
 }
 
 // SelectFrom seleciona de uma consulta derivada com alias, na conexão externa.
@@ -49,6 +50,10 @@ func (b *selectSQL) subquery(query SelectStatement) string {
 		b.fail("subconsulta exige um SELECT sem ORDER BY")
 		return ""
 	}
+	if query.hasCTEs() {
+		b.fail("declare CTEs no SELECT externo para portabilidade")
+		return ""
+	}
 	return query.compile(b)
 }
 
@@ -60,13 +65,40 @@ func (q SelectQuery[T]) Distinct() SelectQuery[T] {
 // Union combina as linhas e elimina duplicatas. O ORDER BY do SELECT externo
 // ordena o resultado completo. As consultas anexadas entram sem ORDER BY.
 func (q SelectQuery[T]) Union(other SelectStatement) SelectQuery[T] {
-	q.unions = append(slices.Clone(q.unions), selectUnion{query: other})
+	q.unions = append(slices.Clone(q.unions), selectUnion{query: other,kind:"UNION"})
 	return q
 }
 
 // UnionAll combina as linhas preservando duplicatas.
 func (q SelectQuery[T]) UnionAll(other SelectStatement) SelectQuery[T] {
-	q.unions = append(slices.Clone(q.unions), selectUnion{query: other, all: true})
+	q.unions = append(slices.Clone(q.unions), selectUnion{query: other,kind:"UNION", all: true})
+	return q
+}
+
+// Intersect retains rows present in both SELECTs, discarding duplicates.
+func(q SelectQuery[T]) Intersect(other SelectStatement) SelectQuery[T] {
+	return q.setOperation(other,"INTERSECT",false)
+}
+
+// Except removes rows present in the right SELECT, discarding duplicates.
+func(q SelectQuery[T]) Except(other SelectStatement) SelectQuery[T] {
+	return q.setOperation(other,"EXCEPT",false)
+}
+
+// IntersectAll preserves the minimum multiplicity of matching rows.
+// The outer query must declare PostgreSQL or MySQL (8.0.31+).
+func(q SelectQuery[T]) IntersectAll(other SelectStatement) SelectQuery[T] {
+	return q.setOperation(other,"INTERSECT",true)
+}
+
+// ExceptAll subtracts multiplicities. The outer query must declare
+// PostgreSQL or MySQL (8.0.31+).
+func(q SelectQuery[T]) ExceptAll(other SelectStatement) SelectQuery[T] {
+	return q.setOperation(other,"EXCEPT",true)
+}
+
+func(q SelectQuery[T]) setOperation(other SelectStatement,kind string,all bool) SelectQuery[T] {
+	q.unions=append(slices.Clone(q.unions),selectUnion{query:other,kind:kind,all:all})
 	return q
 }
 
@@ -81,6 +113,9 @@ func (q SelectQuery[T]) Paginate(ctx context.Context, dialect Dialect, req PageR
 	if req.Page < 1 || req.Limit < 1 {
 		return page, errors.New("orm: PageRequest inválido; use PageSettings.Request")
 	}
+	// The pagination dialect also controls capability validation for
+	// the data and count SELECT. Quoting remains opt-in.
+	q=q.ForDialect(dialect)
 	statement, args, err := q.Build()
 	if err != nil {
 		return page, err
@@ -94,11 +129,13 @@ func (q SelectQuery[T]) Paginate(ctx context.Context, dialect Dialect, req PageR
 		}
 	}
 	q.order = nil
-	statement, args, err = q.Build()
-	if err != nil {
-		return page, err
+	b := q.compiler()
+	prefix := q.compileCTEs(&b)
+	statement = prefix + "SELECT COUNT(*) FROM (" + q.compileBody(&b) + ") AS vereda_count"
+	if b.err != nil {
+		return page, b.err
 	}
-	rows, err := q.db.QueryContext(ctx, "SELECT COUNT(*) FROM ("+statement+") AS vereda_count", args...)
+	rows, err := q.db.QueryContext(ctx, statement, b.args...)
 	if err != nil {
 		return page, err
 	}

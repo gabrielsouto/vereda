@@ -57,7 +57,13 @@ func createTable(t Table) operation {
 				if err := validateColumnDialect(d, c); err != nil {
 					return nil, err
 				}
-				parts = append(parts, columnSQL(d, c, inline && c.Name == t.PrimaryKey[0]))
+				typ := columnType(d,c)
+				// SQLite also aliases a table-level INTEGER PRIMARY KEY to
+				// rowid. INT has the same affinity but requires an explicit ID.
+				if d == migrate.SQLite && !c.Identity && c.Type == Integer && slices.Equal(t.PrimaryKey,[]string{c.Name}) {
+					typ = "INT"
+				}
+				parts = append(parts, columnDefinition(d,c,inline && c.Name == t.PrimaryKey[0],typ))
 			}
 			if len(t.PrimaryKey) > 0 && !inline {
 				parts = append(parts, "CONSTRAINT "+quote(d, "pk_"+t.Name)+" PRIMARY KEY ("+quoteAll(d, t.PrimaryKey)+")")
@@ -191,18 +197,34 @@ func addForeignKey(table string, fk ForeignKey) operation {
 }
 
 func validateColumnDialect(d migrate.Dialect, c Column) error {
-	switch c.Type {
-	case DateTimeTZ, UUID, JSON, JSONB:
-		if d != migrate.PostgreSQL {
-			return fmt.Errorf("schema: %s: tipo %q indisponível em %s", c.Name, c.Type, d)
-		}
+	// Only INTEGER PRIMARY KEY aliases SQLite's signed 64-bit rowid.
+	if d == migrate.SQLite && c.Identity && c.Type != Integer {
+		return fmt.Errorf("schema: SQLite exige INTEGER na identidade de %s (rowid de 64 bits)", c.Name)
 	}
-	return nil
+	var unsupportedType bool
+	switch c.Type {
+	case DateTimeTZ, UUID:
+		unsupportedType = d != migrate.PostgreSQL && d != migrate.SQLServer
+	case JSON:
+		unsupportedType = d != migrate.PostgreSQL && d != migrate.MySQL
+	case JSONB:
+		unsupportedType = d != migrate.PostgreSQL
+	}
+	if unsupportedType {
+		return fmt.Errorf("schema: %s: tipo %q indisponível em %s", c.Name, c.Type, d)
+	}
+	return validateTemporalPrecision(d,c)
 }
 
 func validateForeignKeyDialect(d migrate.Dialect, fk ForeignKey) error {
-	if (fk.OnDelete == Restrict || fk.OnDelete == SetDefault) && d != migrate.PostgreSQL {
-		return fmt.Errorf("schema: %s: regra %q indisponível em %s", fk.Name, fk.OnDelete, d)
+	for _, action := range []Action{fk.OnDelete, fk.OnUpdate} {
+		// SQL Server não oferece RESTRICT, e InnoDB não oferece SET DEFAULT.
+		// RESTRICT e NO ACTION do MySQL são equivalentes; use NoAction
+		// para preservar a representação normalizada pelo catálogo.
+		if (action == Restrict && (d == migrate.SQLServer || d == migrate.MySQL)) ||
+			(action == SetDefault && d == migrate.MySQL) {
+			return fmt.Errorf("schema: %s: regra %q indisponível em %s", fk.Name, action, d)
+		}
 	}
 	return nil
 }

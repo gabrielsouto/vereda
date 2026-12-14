@@ -23,13 +23,21 @@ type CollectionPlan[I, R any, K comparable] struct {
 // ReplaceCollection mantém uma coleção omitida (nil) intacta. Uma slice
 // vazia presente remove seus filhos. Use a conexão da transação de SaveGraph.
 func ReplaceCollection[I, R any, K comparable](ctx context.Context, tx Queryer, input []I, plan CollectionPlan[I, R, K]) error {
-	if input == nil {
-		return nil
-	}
+	return reconcileCollection(ctx,tx,input,plan,true)
+}
+
+// AppendCollection upserts submitted children without deleting omitted children.
+// Like ReplaceCollection, the caller owns the transaction and root lock.
+func AppendCollection[I,R any,K comparable](ctx context.Context,tx Queryer,input []I,plan CollectionPlan[I,R,K])error{
+	return reconcileCollection(ctx,tx,input,plan,false)
+}
+
+func reconcileCollection[I,R any,K comparable](ctx context.Context,tx Queryer,input []I,plan CollectionPlan[I,R,K],replace bool)error{
+	if input==nil||!replace&&len(input)==0{return nil}
 	if !inTransaction(tx) {
 		return ErrTransactionRequired
 	}
-	if plan.Current == nil || plan.InputKey == nil || plan.CurrentKey == nil || plan.Save == nil || plan.Delete == nil {
+	if plan.Current == nil || plan.InputKey == nil || plan.CurrentKey == nil || plan.Save == nil || (replace && plan.Delete == nil) {
 		return fmt.Errorf("orm: plano incompleto de gravação de coleção")
 	}
 	seen := make(map[K]bool, len(input))
@@ -46,13 +54,16 @@ func ReplaceCollection[I, R any, K comparable](ctx context.Context, tx Queryer, 
 	}
 	existing := make(map[K]*R, len(current))
 	for i := range current {
-		existing[plan.CurrentKey(current[i])] = &current[i]
+		key:=plan.CurrentKey(current[i])
+		if existing[key]!=nil{return ErrDuplicateAssociationKey}
+		existing[key] = &current[i]
 	}
 	for _, child := range input {
 		if err := plan.Save(ctx, tx, child, existing[plan.InputKey(child)]); err != nil {
 			return err
 		}
 	}
+	if !replace{return nil}
 	for _, row := range current {
 		if !seen[plan.CurrentKey(row)] {
 			if err := plan.Delete(ctx, tx, row); err != nil {
@@ -77,8 +88,8 @@ func (t Table[T]) LockByKey(ctx context.Context, column string, key Key) error {
 	if err != nil {
 		return err
 	}
-	b := selectSQL{}
-	statement := "UPDATE " + t.Name + " SET " + column + " = " + column + " WHERE " + b.expr(where.Expr)
+	b := t.style().compiler()
+	statement := "UPDATE " + t.style().name(t.Name) + " SET " + t.style().name(column) + " = " + t.style().name(column) + " WHERE " + b.expr(where.Expr)
 	if b.err != nil {
 		return b.err
 	}
@@ -96,6 +107,9 @@ func inTransaction(db Queryer) bool {
 			}
 			return false
 		case loggedQueries:
+			db = d.db
+			continue
+		case observedQueries:
 			db = d.db
 			continue
 		case *sql.Tx:

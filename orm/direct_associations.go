@@ -39,8 +39,8 @@ func (h HasMany[T, R]) With(finders ...Finder[R]) HasMany[T, R] {
 
 func (h HasMany[T, R]) containIn(q *Query[T]) { q.many = append(q.many, h) }
 
-func (h HasMany[T, R]) load(ctx context.Context, db Queryer, items []T, source parentSelection) error {
-	query := (Table[R]{DB: db, Projection: h.Target}).Find().Contain(h.Contains...).OrderByID().With(h.finders...)
+func (h HasMany[T, R]) load(ctx context.Context, db Queryer, items []T, source parentSelection, style identifierStyle) error {
+	query := (Table[R]{DB: db, Dialect:style.dialect,quoted:style.enabled, Projection: h.Target}).Find().Contain(h.Contains...).OrderByID().With(h.finders...)
 	var condition Condition
 	switch h.Strategy {
 	case AssociationSelect:
@@ -56,7 +56,7 @@ func (h HasMany[T, R]) load(ctx context.Context, db Queryer, items []T, source p
 		if err != nil {
 			return err
 		}
-		condition = Condition{SQL: "{this}." + h.ForeignKey + " IN (" + statement + ")", Args: args}
+		condition = Condition{SQL: "{this}." + style.name(h.ForeignKey) + " IN (" + statement + ")", Args: args}
 	default:
 		return fmt.Errorf("orm: estratégia de associação inválida %d", h.Strategy)
 	}
@@ -72,12 +72,16 @@ type HasOne[T, R any] struct {
 	ID         func(*T) int64
 	OwnerID    func(*R) int64
 	Set        func(*T, *R)
+	Contains []Association[R]
+	finders []Finder[R]
 }
+
+func (h HasOne[T,R]) With(finders ...Finder[R]) HasOne[T,R] {h.finders=append(slices.Clone(h.finders),finders...);return h}
 
 func (h HasOne[T, R]) containIn(q *Query[T]) { q.many = append(q.many, h) }
 
-func (h HasOne[T, R]) load(ctx context.Context, db Queryer, items []T, _ parentSelection) error {
-	query := (Table[R]{DB: db, Projection: h.Target}).Find().OrderByID()
+func (h HasOne[T, R]) load(ctx context.Context, db Queryer, items []T, _ parentSelection, style identifierStyle) error {
+	query := (Table[R]{DB: db, Dialect:style.dialect,quoted:style.enabled, Projection: h.Target}).Find().Contain(h.Contains...).OrderByID().With(h.finders...)
 	return loadDirect(ctx, items, query, h.ForeignKey,
 		func(t *T) (int64, bool) { return h.ID(t), true }, h.OwnerID,
 		func(t *T, related []R) { h.Set(t, firstRelated(related)) }, Condition{})
@@ -90,13 +94,20 @@ type OptionalBelongsTo[T, R any] struct {
 	ForeignID func(*T) (int64, bool)
 	ID        func(*R) int64
 	Set       func(*T, *R)
+	BindingKey string
+	Contains []Association[R]
+	finders []Finder[R]
 }
+
+func (b OptionalBelongsTo[T,R]) With(finders ...Finder[R]) OptionalBelongsTo[T,R] {b.finders=append(slices.Clone(b.finders),finders...);return b}
 
 func (b OptionalBelongsTo[T, R]) containIn(q *Query[T]) { q.many = append(q.many, b) }
 
-func (b OptionalBelongsTo[T, R]) load(ctx context.Context, db Queryer, items []T, _ parentSelection) error {
-	query := (Table[R]{DB: db, Projection: b.Target}).Find().OrderByID()
-	return loadDirect(ctx, items, query, "id", b.ForeignID, b.ID,
+func (b OptionalBelongsTo[T, R]) load(ctx context.Context, db Queryer, items []T, _ parentSelection, style identifierStyle) error {
+	query := (Table[R]{DB: db, Dialect:style.dialect,quoted:style.enabled, Projection: b.Target}).Find().Contain(b.Contains...).OrderByID().With(b.finders...)
+	binding:=b.BindingKey
+	if binding==""{binding="id"}
+	return loadDirect(ctx, items, query, binding, b.ForeignID, b.ID,
 		func(t *T, related []R) { b.Set(t, firstRelated(related)) }, Condition{})
 }
 
@@ -140,15 +151,15 @@ func loadDirect[T, R any](ctx context.Context, items []T, query Query[R], column
 			return err
 		}
 	} else {
-		// Mantém cada lote abaixo do limite de parâmetros do SQL Server.
-		batchSize := min(1000, 2100-len(query.args))
+		// Mantém cada lote abaixo do limite portátil do SQLite e SQL Server.
+		batchSize := 999-len(query.args)
 		if batchSize < 1 {
 			return fmt.Errorf("orm: filtro de associação excede o limite de parâmetros")
 		}
 		for offset := 0; offset < len(ids); offset += batchSize {
 			batch := ids[offset:min(offset+batchSize, len(ids))]
 			marks := strings.TrimSuffix(strings.Repeat("?, ", len(batch)), ", ")
-			if err := load(Condition{SQL: "{this}." + column + " IN (" + marks + ")", Args: batch}); err != nil {
+			if err := load(Condition{SQL: "{this}." + query.table.style().name(column) + " IN (" + marks + ")", Args: batch}); err != nil {
 				return err
 			}
 		}

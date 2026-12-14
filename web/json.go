@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 
@@ -93,8 +94,24 @@ func JSONCommand[In, Out any](action func(context.Context, In) (Out, error)) htt
 func decodeJSON[In, Out any](action func(context.Context, In) (Out, error)) func(http.ResponseWriter, *http.Request) (Out, error) {
 	return func(w http.ResponseWriter, r *http.Request) (Out, error) {
 		var in In
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&in); err != nil {
+		if r.Body == nil {
 			var zero Out
+			return zero, ErrBadRequest
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+		err := decoder.Decode(&in)
+		if err == nil {
+			// Require a single complete JSON value, including the final EOF.
+			var extra json.RawMessage
+			if trailing := decoder.Decode(&extra); trailing != io.EOF {
+				if trailing == nil { trailing = ErrBadRequest }
+				err = trailing
+			}
+		}
+		if err != nil {
+			var zero Out
+			var limit *http.MaxBytesError
+			if errors.As(err,&limit) { return zero, HTTPError{Status:http.StatusRequestEntityTooLarge,Message:"Corpo da requisição excede o limite"} }
 			return zero, ErrBadRequest
 		}
 		return action(r.Context(), in)
@@ -135,6 +152,7 @@ func errorHeaders(w http.ResponseWriter) {
 }
 
 func writeJSONFailure(w http.ResponseWriter, page errorPage) {
+	if customError(w,JSONFormat,page){return}
 	errorHeaders(w)
 	body, _ := json.Marshal(map[string]string{"error": page.Message})
 	w.Header().Set("Content-Type", "application/json")
@@ -161,6 +179,7 @@ func writeHTML(w http.ResponseWriter, r *http.Request, v *view.View, template st
 }
 
 func writeHTMLFailure(w http.ResponseWriter, r *http.Request, v *view.View, page errorPage, flashes []view.Flash) {
+	if customError(w,HTMLFormat,page){return}
 	errorHeaders(w)
 	page.RequestID = w.Header().Get("X-Request-ID")
 	template := "Error/http_error"

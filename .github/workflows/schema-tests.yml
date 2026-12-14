@@ -1,0 +1,56 @@
+name: Schema tests
+on:
+  pull_request:
+    paths:
+      - 'schema/**'
+      - 'migrate/**'
+      - 'orm/**'
+      - 'collection/**'
+      - 'diagnostics/**'
+      - 'logging/**'
+      - 'telemetry/**'
+      - 'cache/**'
+      - 'mailer/**'
+      - 'view/**'
+      - 'web/**'
+      - 'httpclient/**'
+      - 'testsuite/**'
+      - 'container/**'
+      - 'event/**'
+      - 'validation/**'
+      - 'calendar/**'
+      - 'nested/**'
+      - 'i18n/**'
+      - 'text/**'
+      - 'app/**'
+      - 'command/**'
+      - 'console/**'
+      - 'examples/cms/migrations/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'examples/cms/go.mod'
+      - 'examples/cms/go.sum'
+      - '.github/workflows/schema-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: examples/cms/go.mod
+          cache-dependency-path: |
+            go.sum
+            examples/cms/go.sum
+      - name: Unit tests
+        run: go test ./schema ./orm ./collection ./diagnostics ./logging ./telemetry ./cache ./mailer ./view ./web ./httpclient ./testsuite ./container ./event ./validation ./calendar ./nested ./i18n ./text ./app ./command ./console
+      - name: Diagnostics concurrency
+        run: go test -race ./diagnostics ./telemetry
+      - name: Repeat SMTP authentication regression
+        run: go test ./mailer -run '^TestAuthComoCake$' -count=25
+      - name: SQLite integration tests
+        run: go -C examples/cms test ./migrations

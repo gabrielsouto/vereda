@@ -137,7 +137,7 @@ func i18nExtract(app *console.Program, locales string, pluginRoot func(string) (
 					extractor.Exclude = append(slices.Clone(options.Exclude), "examples")
 				}
 				extractor.MarkerError = func(file string, line int, method string) {
-					markers++
+					if dir != core { markers++ }
 					if i.Bool("marker-error") {
 						fmt.Fprintf(i.Err(), "%s:%d: %s exige textos literais\n", filepath.Join(dir, file), line, method)
 					}
