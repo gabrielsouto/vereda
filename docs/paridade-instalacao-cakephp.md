@@ -486,3 +486,7 @@ A [execução de instalação 49195398790](https://github.com/gabrielsouto/vered
 ### IP-21 e IP-22 · Associações e junções em lote
 
 BelongsToMany carrega IDs distintos em lotes de até 999 parâmetros, sem N+1. Matching vazio vira condição falsa; NotMatching usa NOT EXISTS (não é invalidado por NULL na junção). Link (replace), AppendLinks e Unlink usam a transação existente ou abrem uma nova, deduplicam IDs e propagam falha sem commit parcial quando controlam a transação. A fixture SQLite verifica associações aninhadas e filtradas, HasOne, HasMany, BelongsToMany, OptionalBelongsTo por chave de ligação não padrão, ausência de relação, quatro consultas para a árvore e três para a ligação opcional aninhada, além de rollback de junção. A fixture PHP compara a árvore HasOne/HasMany/BelongsToMany. Ainda faltam demais variantes (junções compostas, dados de junction, estratégias de match e concorrência entre escritores); revalidação pendente.
+
+### IP-12 · Contrato HTTP contra servidor local
+
+`httpclient/contract_test.go` inicia um httptest local e executa o Cake HTTP Client fixado contra ele, comparando GET/query, POST/PUT/PATCH/DELETE/OPTIONS, formulário, Basic Auth, cookie jar, redirects, gzip, HEAD, erro 404 e upload multipart. O teste Go adicional usa proxy autenticado em loopback e lê corpo em etapas; o restante dos testes já cobre rejeição/aceite de certificado, timeout, cancelamento, retry e JSON inválido. Os contratos de TLS, proxy e streams são os de net/http, não uma cópia dos adaptadores PHP. Execução da comparação pendente.
