@@ -1,0 +1,88 @@
+"""Valida o índice de evidências incrementais, sem confundir testes Go com paridade."""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+ITEMS = {f"IP-{n:02}" for n in range(1, 45)}
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT, stderr=subprocess.PIPE).decode().strip()
+
+def read(relative):
+    return (ROOT / relative).read_text(encoding="utf-8")
+
+def audit():
+    doc = read("docs/paridade-instalacao-cakephp.md")
+    rows = re.findall(r"^\| (IP-\d{2}) \| ([^|]+) \|", doc, re.M)
+    if len(rows) != 44 or {item for item, _ in rows} != ITEMS:
+        raise ValueError("roteiro deve ter exatamente IP-01 a IP-44")
+    statuses = {item: status.strip() for item, status in rows}
+    if set(statuses.values()) - {"Verificado", "Em andamento", "Conferir", "Implementar"}:
+        raise ValueError("status desconhecido")
+    index = json.loads(read("docs/evidencias-instalacao.json"))
+    if index["version"] != 1:
+        raise ValueError("versão de índice desconhecida")
+    known = set()
+    summary = Counter()
+    for entry in index["entries"]:
+        item, capability = entry["item"], entry["capability"]
+        key = (item, capability)
+        if item not in ITEMS or key in known:
+            raise ValueError(f"ID/capacidade inválida: {key}")
+        known.add(key)
+        for field in ("upstream", "command", "limitation", "kind"):
+            if not isinstance(entry[field], str) or not entry[field].strip():
+                raise ValueError(f"{key}: {field} vazio")
+        if not entry["paths"]:
+            raise ValueError(f"{key}: sem arquivos")
+        for file in entry["paths"]:
+            p = (ROOT / file).resolve()
+            if not p.is_relative_to(ROOT) or not p.is_file():
+                raise ValueError(f"{key}: arquivo inválido: {file}")
+        status = entry["status"]
+        if status not in {"pendente", "parcial", "verificado"}:
+            raise ValueError(f"{key}: status inválido")
+        if status != "pendente":
+            commit, run = entry["commit"], entry["run"]
+            if not re.fullmatch(r"[0-9a-f]{40}", commit or "") or not isinstance(run, int) or run <= 0:
+                raise ValueError(f"{key}: evidência executada sem commit/run")
+            git("merge-base", "--is-ancestor", commit, "HEAD")
+            for file in entry["paths"]:
+                git("cat-file", "-e", f"{commit}:{file}")
+        if status == "verificado" and entry["kind"] not in {"comparacao", "equivalente-documentado"}:
+            raise ValueError(f"{key}: regressão Go não é aceite integral")
+        summary[status] += 1
+    report = {
+        "revision": git("rev-parse", "HEAD"),
+        "roadmap": dict(Counter(statuses.values())),
+        "indexed_capabilities": dict(summary),
+        "indexed_items": sorted({item for item, _ in known}),
+        "items_without_structured_evidence": sorted(ITEMS - {item for item, _ in known}),
+        "open_items": sorted(item for item, status in statuses.items() if status != "Verificado"),
+    }
+    return report
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--require-complete", action="store_true")
+    args = parser.parse_args()
+    report = audit()
+    content = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+    print(content, end="")
+    if args.output:
+        args.output.write_text(content, encoding="utf-8")
+    if args.require_complete:
+        # A presença de uma entrada por IP nunca prova cobertura por símbolo.
+        # Até integrar o inventário integral, o gate de aceite permanece fechado.
+        print("Aceite integral bloqueado: exige inventário por símbolo e evidência de todas as variantes.", file=sys.stderr)
+        return 1
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())

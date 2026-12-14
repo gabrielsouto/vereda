@@ -1,0 +1,64 @@
+name: Installation parity
+on:
+  pull_request:
+    paths:
+      - 'scripts/validar-modulo.py'
+      - 'scripts/auditar-paridade-instalacao.py'
+      - 'docs/evidencias-instalacao.json'
+      - 'docs/paridade-instalacao-cakephp.md'
+      - 'testdata/compatibility/**'
+      - 'reference/cake-standard/**'
+      - 'bake/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/installation-parity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  clean-installation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: examples/cms/go.mod
+          cache-dependency-path: go.sum
+      - name: Audit installation evidence
+        run: python3 scripts/auditar-paridade-instalacao.py --output "$RUNNER_TEMP/evidence.json"
+      - name: Install consumer and generator from versioned archive (no replace)
+        run: python3 scripts/validar-modulo.py --revision HEAD
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: intl, mbstring, pdo_pgsql, pdo_sqlite, dom, xml, curl
+          tools: composer:v2
+          coverage: none
+      - name: Install exact development and production reference
+        run: |
+          for profile in dev prod; do
+            target="$RUNNER_TEMP/cake-$profile"
+            composer create-project --no-install --no-scripts --no-interaction cakephp/app "$target" 5.4.0
+            cp reference/cake-standard/composer.json reference/cake-standard/composer.lock "$target/"
+            if [ "$profile" = prod ]; then
+              composer --working-dir="$target" install --no-dev --no-interaction --prefer-dist
+            else
+              composer --working-dir="$target" install --no-interaction --prefer-dist
+            fi
+          done
+      - name: Inventory reference and publish report
+        run: python3 scripts/inventariar-cake-standard.py "$RUNNER_TEMP/cake-dev" "$RUNNER_TEMP/cake-inventory.json" --producao "$RUNNER_TEMP/cake-prod"
+      - name: Compare versioned installation against CakePHP reference
+        run: python3 scripts/validar-modulo.py --revision HEAD --console-cake "$RUNNER_TEMP/cake-dev"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installation-evidence
+          path: |
+            ${{ runner.temp }}/evidence.json
+            ${{ runner.temp }}/cake-inventory.json
+          if-no-files-found: warn
