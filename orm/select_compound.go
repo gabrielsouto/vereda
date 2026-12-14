@@ -99,7 +99,7 @@ func (q SelectQuery[T]) Paginate(ctx context.Context, dialect Dialect, req PageR
 		}
 	}
 	q.order = nil
-	b := selectSQL{}
+	b := q.compiler()
 	prefix := q.compileCTEs(&b)
 	statement = prefix + "SELECT COUNT(*) FROM (" + q.compileBody(&b) + ") AS vereda_count"
 	if b.err != nil {

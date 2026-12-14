@@ -15,15 +15,20 @@ type Dialect struct {
 	limit             func(statement string) string
 	outputIdentity    bool
 	returningIdentity bool
+	quoteIdentifier   func(string) string
 }
 
 var (
 	// SQLite usa LIMIT/OFFSET.
-	SQLite = Dialect{limit: func(s string) string { return s + " LIMIT @limit OFFSET @offset" }}
+	SQLite = Dialect{
+		limit: func(s string) string { return s + " LIMIT @limit OFFSET @offset" },
+		quoteIdentifier: func(s string) string { return "\"" + s + "\"" },
+	}
 	// SQLServer usa OFFSET/FETCH, que exige ORDER BY na consulta.
 	SQLServer = Dialect{
 		limit:          func(s string) string { return s + " OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY" },
 		outputIdentity: true,
+		quoteIdentifier: func(s string) string { return "[" + s + "]" },
 	}
 )
 

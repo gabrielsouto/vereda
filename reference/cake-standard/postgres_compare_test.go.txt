@@ -277,7 +277,14 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _,stmt:=range []string{`CREATE TABLE "Order" ("ID" integer PRIMARY KEY, "Select" integer NOT NULL)`,`INSERT INTO "Order" VALUES (1,8),(2,7),(3,9)`}{
+		if _,err:=conn.DB.ExecContext(ctx,stmt);err!=nil{t.Fatal(err)}
+	}
+	quoted,err:=orm.Select[int](conn.Queries,"Order",func(n *int)[]any{return []any{n}},orm.Col("Order.Select").As("Result")).
+		Where(orm.Gt(orm.Col("Order.ID"),orm.Value(1))).OrderBy(orm.Col("Order.ID"),false).QuoteIdentifiers(orm.PostgreSQL).All(ctx)
+	if err!=nil{t.Fatal(err)}
 	type comparison struct {
+		Quoted []int `json:"quoted"`
 		Advanced []advancedRow `json:"advanced"`
 		Tuples []int `json:"tuples"`
 		Typed struct {
@@ -298,7 +305,7 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 			Columns []string `json:"columns"`
 		} `json:"evolved"`
 	}
-	got := comparison{Book: found, Count: page.Paging.TotalCount, Advanced: advancedRows, Tuples: tupleRows}
+	got := comparison{Book: found, Count: page.Paging.TotalCount, Advanced: advancedRows, Tuples: tupleRows, Quoted:quoted}
 	got.Typed.UUID = string(savedUUID)
 	got.Typed.Number = string(doc["n"])
 	got.Typed.Null = string(doc["empty"])

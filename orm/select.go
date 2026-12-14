@@ -90,6 +90,8 @@ type SelectQuery[T any] struct {
 	distinct bool
 	unions   []selectUnion
 	ctes     []selectCTE
+	quoted   bool
+	quote    func(string) string
 }
 
 // Select inicia uma consulta. targets informa os destinos de Scan na mesma
@@ -128,9 +130,27 @@ func (q SelectQuery[T]) OrderBy(field Expr, descending bool) SelectQuery[T] {
 	return q
 }
 
+// QuoteIdentifiers enables identifier quoting for the entire SELECT,
+// including aliases, CTEs and nested SELECTs. Names remain restricted to
+// identifiers, not arbitrary SQL. Values must still use Value.
+// Without this option Build preserves the historical unquoted SQL.
+func (q SelectQuery[T]) QuoteIdentifiers(d Dialect) SelectQuery[T] {
+	q.quoted = true
+	q.quote = d.quoteIdentifier
+	return q
+}
+
+func (q SelectQuery[T]) compiler() selectSQL {
+	b := selectSQL{quote:q.quote}
+	if q.quoted && q.quote == nil {
+		b.fail("dialeto inválido para quoting de identificadores")
+	}
+	return b
+}
+
 // Build devolve o SQL e os parâmetros. No MySQL, use a conexão Positional.
 func (q SelectQuery[T]) Build() (string, []any, error) {
-	b := selectSQL{}
+	b := q.compiler()
 	statement := q.compile(&b)
 	if b.err != nil {
 		return "", nil, b.err
@@ -253,6 +273,7 @@ func (q SelectQuery[T]) Iter(ctx context.Context) iter.Seq2[T, error] {
 type selectSQL struct {
 	args []any
 	err  error
+	quote func(string) string
 }
 
 func (b *selectSQL) fail(message string) {
@@ -267,13 +288,16 @@ func (b *selectSQL) identifier(name string, qualified bool) string {
 		b.fail(fmt.Sprintf("alias inválido %q", name))
 		return ""
 	}
-	for _, part := range parts {
+	for i, part := range parts {
 		if !identifier.MatchString(part) {
 			b.fail(fmt.Sprintf("identificador inválido %q", name))
 			return ""
 		}
+		if b.quote != nil {
+			parts[i] = b.quote(part)
+		}
 	}
-	return name
+	return strings.Join(parts, ".")
 }
 
 func (b *selectSQL) expr(e Expr) string {

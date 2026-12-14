@@ -47,7 +47,11 @@ func (q SelectQuery[T]) compileCTEs(b *selectSQL) string {
 				b.fail(err.Error())
 				return ""
 			}
-			name += " (" + strings.Join(cte.columns, ", ") + ")"
+			names := make([]string,len(cte.columns))
+			for i, column := range cte.columns {
+				names[i] = b.identifier(column,false)
+			}
+			name += " (" + strings.Join(names, ", ") + ")"
 		}
 		parts = append(parts, name+" AS ("+b.subquery(cte.query)+")")
 	}

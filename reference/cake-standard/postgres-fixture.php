@@ -86,7 +86,15 @@ try {
     $tuples = $connection->selectQuery()->select(['id'])->from('query_sales')
         ->where(new TupleComparison(['team', 'amount'], [['A', 30], ['B', 5]], ['string', 'integer'], 'IN'))
         ->orderBy(['id' => 'ASC'])->execute()->fetchAll('assoc');
+    $connection->execute('CREATE TABLE "Order" ("ID" integer PRIMARY KEY, "Select" integer NOT NULL)');
+    $connection->execute('INSERT INTO "Order" VALUES (1,8),(2,7),(3,9)');
+    $connection->getDriver()->enableAutoQuoting();
+    $quoted = $connection->selectQuery()
+        ->select(['Result'=>'Order.Select'])->from('Order')
+        ->where(['Order.ID >'=>1])->orderBy(['Order.ID'=>'ASC'])->execute()->fetchAll('assoc');
+    $connection->getDriver()->disableAutoQuoting();
     echo json_encode([
+        'quoted'=>array_map(fn(array $r): int => (int)$r['Result'], $quoted),
         'advanced' => $advancedRows,
         'tuples' => array_map(fn(array $r): int => (int)$r['id'], $tuples),
         'typed' => $typed,
