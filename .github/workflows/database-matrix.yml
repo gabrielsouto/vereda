@@ -1,0 +1,75 @@
+name: Database matrix
+on:
+  pull_request:
+    paths:
+      - 'schema/**'
+      - 'migrate/**'
+      - 'orm/**'
+      - 'bake/**'
+      - 'reference/cake-standard/database_matrix_test.go.txt'
+      - 'go.mod'
+      - 'go.sum'
+      - '.github/workflows/database-matrix.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matrix:
+    strategy:
+      fail-fast: false
+      matrix:
+        driver: [mysql, sqlserver]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mysql:
+        image: ${{ matrix.driver == 'mysql' && 'mysql:8.4' || '' }}
+        env:
+          MYSQL_ROOT_PASSWORD: fixture-root
+          MYSQL_DATABASE: vereda_fixture
+          MYSQL_USER: vereda
+          MYSQL_PASSWORD: vereda-fixture
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      sqlserver:
+        image: ${{ matrix.driver == 'sqlserver' && 'mcr.microsoft.com/mssql/server:2022-latest' || '' }}
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: VeredaFixture2026!
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "VeredaFixture2026!" -C -b -Q "SELECT 1"'
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      VEREDA_MATRIX_DRIVER: ${{ matrix.driver }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: examples/cms/go.mod
+          cache-dependency-path: go.sum
+      - name: Configure MySQL fixture
+        if: matrix.driver == 'mysql'
+        run: echo 'VEREDA_MATRIX_DSN=vereda:vereda-fixture@tcp(127.0.0.1:3306)/vereda_fixture?parseTime=true' >> "$GITHUB_ENV"
+      - name: Configure SQL Server fixture
+        if: matrix.driver == 'sqlserver'
+        env:
+          CONTAINER: ${{ job.services.sqlserver.id }}
+        run: |
+          docker exec -e SQLCMDPASSWORD='VeredaFixture2026!' "$CONTAINER" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q 'CREATE DATABASE vereda_fixture'
+          echo 'VEREDA_MATRIX_DSN=sqlserver://sa:VeredaFixture2026%21@127.0.0.1:1433?database=vereda_fixture&encrypt=disable' >> "$GITHUB_ENV"
+      - name: Generate application and test real database
+        run: |
+          go run ./cmd/vereda bake project "$RUNNER_TEMP/vereda-matrix" --module example.com/vereda-matrix --replace "$GITHUB_WORKSPACE"
+          cp reference/cake-standard/database_matrix_test.go.txt "$RUNNER_TEMP/vereda-matrix/database_matrix_test.go"
+          go -C "$RUNNER_TEMP/vereda-matrix" mod tidy
+          go -C "$RUNNER_TEMP/vereda-matrix" test -v -count=1 -run '^TestDatabaseMatrix$' .

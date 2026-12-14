@@ -6,6 +6,8 @@ require 'config/bootstrap.php';
 
 use Cake\Database\Connection;
 use Cake\Database\Driver\Postgres;
+use Cake\Database\Expression\CommonTableExpression;
+use Cake\Database\Expression\TupleComparison;
 use Cake\ORM\Table;
 
 $dsn = parse_url(getenv('VEREDA_POSTGRES_TEST_DSN'));
@@ -65,7 +67,28 @@ try {
     $connection->execute('ALTER TABLE editions ALTER COLUMN label TYPE VARCHAR(80)');
     $connection->execute('ALTER TABLE editions RENAME COLUMN label TO title');
     $connection->execute('ALTER TABLE editions RENAME TO books');
+    $connection->execute('CREATE TABLE query_sales (id integer PRIMARY KEY, team text, amount integer)');
+    $connection->execute("INSERT INTO query_sales VALUES (1,'A',10),(2,'A',30),(3,'B',20),(4,'B',5),(5,'A',NULL)");
+    $filtered = $connection->selectQuery()->select(['id', 'team', 'amount'])->from('query_sales');
+    $filtered->where($filtered->newExpr()->between('amount', 5, 30, 'integer'));
+    $advanced = $connection->selectQuery();
+    $advanced->with((new CommonTableExpression())->name('eligible')->query($filtered))
+        ->select([
+            'id',
+            'rank' => $advanced->func()->rowNumber()->partition('team')->orderBy(['amount' => 'DESC']),
+            'total' => $advanced->func()->sum('amount', ['amount' => 'integer'])->over()
+                ->partition('team')->orderBy(['amount' => 'DESC'])->rows(null, 0),
+        ])->from('eligible')->orderBy(['id' => 'ASC']);
+    $advancedRows = array_map(
+        fn(array $r): array => ['id' => (int)$r['id'], 'rank' => (int)$r['rank'], 'total' => (int)$r['total']],
+        $advanced->execute()->fetchAll('assoc')
+    );
+    $tuples = $connection->selectQuery()->select(['id'])->from('query_sales')
+        ->where(new TupleComparison(['team', 'amount'], [['A', 30], ['B', 5]], ['string', 'integer'], 'IN'))
+        ->orderBy(['id' => 'ASC'])->execute()->fetchAll('assoc');
     echo json_encode([
+        'advanced' => $advancedRows,
+        'tuples' => array_map(fn(array $r): int => (int)$r['id'], $tuples),
         'typed' => $typed,
         'columns' => $schema->columns(),
         'book' => ['id' => (int)$row->id, 'title' => $row->title, 'active' => $row->active, 'price' => (string)$row->price],

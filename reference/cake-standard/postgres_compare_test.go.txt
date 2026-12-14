@@ -240,7 +240,46 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 	if _, err := conn.DB.ExecContext(ctx, "UPDATE authors SET id=1 WHERE id=42"); err != nil {
 		t.Fatal(err)
 	}
+	// Use a API do SELECT do Vereda para o mesmo resultado obtido pelo
+	// construtor de consultas do CakePHP no fixture PHP.
+	if _, err := conn.DB.ExecContext(ctx, "CREATE TABLE query_sales (id integer PRIMARY KEY, team text, amount integer)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.DB.ExecContext(ctx, "INSERT INTO query_sales VALUES (1,'A',10),(2,'A',30),(3,'B',20),(4,'B',5),(5,'A',NULL)"); err != nil {
+		t.Fatal(err)
+	}
+	type advancedRow struct {
+		ID    int `json:"id"`
+		Rank  int `json:"rank"`
+		Total int `json:"total"`
+	}
+	saleID, team, amount := orm.Col("id"), orm.Col("team"), orm.Col("amount")
+	filtered := orm.Select[int](nil, "query_sales", nil, saleID, team, amount).
+		Where(orm.Between(amount, orm.Value(5), orm.Value(30)))
+	window := orm.WindowSpec{PartitionBy: []orm.Expr{team}, OrderBy: []orm.WindowSort{{Field: amount, Descending: true}}}
+	zero := 0
+	running := window
+	running.Rows = &orm.RowsFrame{End: &zero}
+	advanced := orm.Select[advancedRow](conn.Queries, "eligible", func(r *advancedRow) []any { return []any{&r.ID, &r.Rank, &r.Total} },
+		saleID, orm.RowNumber(window).As("rank"), orm.Over(orm.Sum(amount), running).As("total")).
+		WithCTE("eligible", filtered).OrderBy(saleID, false)
+	advancedRows, err := advanced.All(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	advancedPage, err := advanced.Paginate(ctx, orm.PostgreSQL, orm.PageRequest{Page: 2, Limit: 2})
+	if err != nil || advancedPage.Paging.TotalCount != 4 || !reflect.DeepEqual(advancedPage.Items, advancedRows[2:]) {
+		t.Fatalf("página avançada: %+v (%v)", advancedPage, err)
+	}
+	tupleRows, err := orm.Select[int](conn.Queries, "query_sales", func(i *int) []any { return []any{i} }, saleID).
+		Where(orm.TupleIn([]orm.Expr{team, amount}, []orm.Expr{orm.Value("A"), orm.Value(30)}, []orm.Expr{orm.Value("B"), orm.Value(5)})).
+		OrderBy(saleID, false).All(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	type comparison struct {
+		Advanced []advancedRow `json:"advanced"`
+		Tuples []int `json:"tuples"`
 		Typed struct {
 			UUID string `json:"uuid"`
 			Number string `json:"number"`
@@ -259,7 +298,7 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 			Columns []string `json:"columns"`
 		} `json:"evolved"`
 	}
-	got := comparison{Book: found, Count: page.Paging.TotalCount}
+	got := comparison{Book: found, Count: page.Paging.TotalCount, Advanced: advancedRows, Tuples: tupleRows}
 	got.Typed.UUID = string(savedUUID)
 	got.Typed.Number = string(doc["n"])
 	got.Typed.Null = string(doc["empty"])
