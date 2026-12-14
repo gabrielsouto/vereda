@@ -61,6 +61,7 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 	}
 	t.Cleanup(func() { cleanup() })
 	conn := connections["default"]
+	testPostgresTemporalPrecision(t,conn.DB)
 	m, err := schema.Migration(1, "books", migrate.PostgreSQL,
 		schema.CreateTable(schema.Table{Name: "authors", PrimaryKey: []string{"id"}, Columns: []schema.Column{
 			schema.ID(), {Name: "name", Type: schema.String, Length: 80},
@@ -427,4 +428,34 @@ func TestComparacaoPostgreSQL(t *testing.T) {
 	if _, err := schema.Inspect(ctx, conn.DB, migrate.PostgreSQL, "books"); !errors.Is(err, schema.ErrTableNotFound) {
 		t.Fatal(fmt.Errorf("tabela após reversão: %w", err))
 	}
+}
+
+func testPostgresTemporalPrecision(t *testing.T,db *sql.DB) {
+	t.Helper()
+	ctx:=t.Context()
+	d:=migrate.PostgreSQL
+	table:=schema.Table{Name:"precision_fixture",PrimaryKey:[]string{"id"},Columns:[]schema.Column{
+		schema.ID(),
+		{Name:"civil",Type:schema.DateTime,TimePrecision:3},
+		{Name:"zoned",Type:schema.DateTimeTZ,TimePrecision:schema.WholeSeconds},
+	}}
+	m,err:=schema.Migration(1,"precision",d,schema.CreateTable(table))
+	if err!=nil{t.Fatal(err)}
+	for _,s:=range m.Up{if _,err:=db.ExecContext(ctx,s);err!=nil{t.Fatal(s,err)}}
+	got,err:=schema.Inspect(ctx,db,d,table.Name)
+	if err!=nil||!reflect.DeepEqual(got.Columns,table.Columns){t.Fatal(got,err)}
+	after:=table
+	after.Columns=slices.Clone(table.Columns)
+	after.Columns[1].TimePrecision=4
+	after.Columns[2].TimePrecision=2
+	ops,err:=schema.DiffForDialect(d,[]schema.Table{got},[]schema.Table{after})
+	if err!=nil||len(ops)!=2{t.Fatal(ops,err)}
+	diff,err:=schema.Migration(2,"precision change",d,ops...)
+	if err!=nil{t.Fatal(err)}
+	for _,phase:=range []struct{sql []string;want []schema.Column}{{diff.Up,after.Columns},{diff.Down,table.Columns}}{
+		for _,s:=range phase.sql{if _,err:=db.ExecContext(ctx,s);err!=nil{t.Fatal(s,err)}}
+		got,err:=schema.Inspect(ctx,db,d,table.Name)
+		if err!=nil||!reflect.DeepEqual(got.Columns,phase.want){t.Fatal(got,err)}
+	}
+	if _,err:=db.ExecContext(ctx,"DROP TABLE precision_fixture");err!=nil{t.Fatal(err)}
 }

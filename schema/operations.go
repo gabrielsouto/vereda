@@ -213,7 +213,7 @@ func validateColumnDialect(d migrate.Dialect, c Column) error {
 	if unsupportedType {
 		return fmt.Errorf("schema: %s: tipo %q indisponível em %s", c.Name, c.Type, d)
 	}
-	return nil
+	return validateTemporalPrecision(d,c)
 }
 
 func validateForeignKeyDialect(d migrate.Dialect, fk ForeignKey) error {

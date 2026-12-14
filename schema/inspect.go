@@ -274,10 +274,15 @@ WHERE c.object_id = OBJECT_ID(@p1, 'U') ORDER BY c.column_id`, object, func(rows
 			c.Type, c.Precision, c.Scale = Decimal, precision, scale
 		case "date":
 			c.Type = Date
-		case "datetime2", "datetime", "smalldatetime":
+		case "datetime2":
+			c.Type = DateTime
+			c.TimePrecision=catalogTemporalPrecision(migrate.SQLServer,c.Type,scale)
+		case "datetime", "smalldatetime":
+			// Legacy SQL Server datetime has different rounding semantics.
 			c.Type = DateTime
 		case "datetimeoffset":
 			c.Type = DateTimeTZ
+			c.TimePrecision=catalogTemporalPrecision(migrate.SQLServer,c.Type,scale)
 		case "uniqueidentifier":
 			c.Type = UUID
 		default:
@@ -352,11 +357,11 @@ ORDER BY fk.name, fkc.constraint_column_id`, object, func(rows *sql.Rows) error 
 
 func inspectMySQL(ctx context.Context, db Queryer, t *Table) error {
 	name := []any{t.Name}
-	err := each(ctx, db, `SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, CHARACTER_MAXIMUM_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, IS_NULLABLE, EXTRA
+	err := each(ctx, db, `SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, CHARACTER_MAXIMUM_LENGTH, NUMERIC_PRECISION, NUMERIC_SCALE, DATETIME_PRECISION, IS_NULLABLE, EXTRA
 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION`, name, func(rows *sql.Rows) error {
 		var column, dataType, columnType, nullable, extra string
-		var length, precision, scale sql.NullInt64
-		if err := rows.Scan(&column, &dataType, &columnType, &length, &precision, &scale, &nullable, &extra); err != nil {
+		var length, precision, scale, timePrecision sql.NullInt64
+		if err := rows.Scan(&column, &dataType, &columnType, &length, &precision, &scale, &timePrecision, &nullable, &extra); err != nil {
 			return err
 		}
 		c := Column{Name: column, Null: nullable == "YES", Identity: strings.Contains(extra, "auto_increment")}
@@ -382,6 +387,7 @@ FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME =
 			c.Type = Date
 		case "datetime", "timestamp":
 			c.Type = DateTime
+			if timePrecision.Valid {c.TimePrecision=catalogTemporalPrecision(migrate.MySQL,c.Type,int(timePrecision.Int64))}
 		case "json":
 			c.Type = JSON
 		default:

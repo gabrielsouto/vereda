@@ -48,6 +48,7 @@ func TestDatabaseMatrix(t *testing.T) {
 			ReferencedColumns: []string{"id"}, OnDelete: schema.Cascade, OnUpdate: schema.Cascade}}}
 	d := migrate.Dialect(driver)
 	testNativeTypes(t, conn.DB, d, suffix)
+	testTemporalPrecision(t,conn.DB,d,suffix)
 	testQuotedTable(t,conn,suffix)
 	v1, err := schema.Migration(1, "matrix", d, schema.CreateTable(parent), schema.CreateTable(child))
 	if err != nil {
@@ -226,4 +227,30 @@ func testQuotedTable(t *testing.T,conn orm.Connection,suffix string) {
 	page,err:=table.Find().WherePredicate(orm.Gte(orm.Col(name+".id"),orm.Value(1))).OrderByID().Paginate(ctx,orm.PageRequest{Page:2,Limit:1,Sort:"Select",Direction:"desc"})
 	if err!=nil||page.Paging.TotalCount!=3||len(page.Items)!=1||page.Items[0].Label!="second"{t.Fatal(page,err)}
 	if n,err:=table.DeleteByKey(ctx,orm.Key{id});err!=nil||n!=1{t.Fatal(n,err)}
+}
+
+func testTemporalPrecision(t *testing.T,db *sql.DB,d migrate.Dialect,suffix string) {
+	t.Helper()
+	ctx:=t.Context()
+	kind:=schema.DateTime
+	if d==migrate.SQLServer {kind=schema.DateTimeTZ}
+	table:=schema.Table{Name:"temporal_"+suffix,Columns:[]schema.Column{schema.ID(),{Name:"moment",Type:kind,TimePrecision:3,Null:true}},PrimaryKey:[]string{"id"}}
+	m,err:=schema.Migration(1,"precision",d,schema.CreateTable(table))
+	if err!=nil{t.Fatal(err)}
+	for _,s:=range m.Up{if _,err:=db.ExecContext(ctx,s);err!=nil{t.Fatal(err)}}
+	t.Cleanup(func(){ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel();if _,err:=db.ExecContext(ctx,"DROP TABLE IF EXISTS "+table.Name);err!=nil{t.Error(err)}})
+	got,err:=schema.Inspect(ctx,db,d,table.Name)
+	if err!=nil||!reflect.DeepEqual(got.Columns,table.Columns){t.Fatal(got,err)}
+	next:=table
+	next.Columns=append([]schema.Column(nil),table.Columns...)
+	next.Columns[1].TimePrecision=5
+	ops,err:=schema.DiffForDialect(d,[]schema.Table{got},[]schema.Table{next})
+	if err!=nil||len(ops)!=1{t.Fatal(ops,err)}
+	change,err:=schema.Migration(2,"change precision",d,ops...)
+	if err!=nil{t.Fatal(err)}
+	for _,phase:=range []struct{sql []string;want []schema.Column}{{change.Up,next.Columns},{change.Down,table.Columns}}{
+		for _,s:=range phase.sql{if _,err:=db.ExecContext(ctx,s);err!=nil{t.Fatal(s,err)}}
+		got,err:=schema.Inspect(ctx,db,d,table.Name)
+		if err!=nil||!reflect.DeepEqual(got.Columns,phase.want){t.Fatal(got,err)}
+	}
 }

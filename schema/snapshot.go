@@ -64,6 +64,23 @@ func diffForDialect(d migrate.Dialect, before, after []Table) ([]Operation, erro
 	if err != nil {
 		return nil, err
 	}
+	// Normalize effective temporal defaults without mutating caller snapshots.
+	// Diff without a dialect retains explicit declarations.
+	if d!="" {
+		for _,tables:=range []map[string]Table{oldTables,newTables}{
+			for name,table:=range tables{
+				table.Columns=slices.Clone(table.Columns)
+				for i,col:=range table.Columns{
+					if err:=validateColumnDialect(d,col);err!=nil{return nil,err}
+					if col.Type==DateTime||col.Type==DateTimeTZ{
+						col.TimePrecision=catalogTemporalPrecision(d,col.Type,temporalDigits(d,col))
+					}
+					table.Columns[i]=col
+				}
+				tables[name]=table
+			}
+		}
+	}
 	removed, err := dependencyOrder(oldTables, newTables)
 	if err != nil {
 		return nil, err

@@ -8,15 +8,15 @@ import (
 
 func inspectPostgreSQL(ctx context.Context, db Queryer, t *Table) error {
 	args := []any{t.Name}
-	err := each(ctx, db, `SELECT column_name, data_type, character_maximum_length, numeric_precision, numeric_scale,
+	err := each(ctx, db, `SELECT column_name, data_type, character_maximum_length, numeric_precision, numeric_scale, datetime_precision,
 	is_nullable = 'YES', (is_identity = 'YES' OR COALESCE(column_default LIKE 'nextval(%', false))
 FROM information_schema.columns
 WHERE table_schema = current_schema() AND table_name = $1
 ORDER BY ordinal_position`, args, func(rows *sql.Rows) error {
 		var c Column
 		var kind string
-		var length, precision, scale sql.NullInt64
-		if err := rows.Scan(&c.Name, &kind, &length, &precision, &scale, &c.Null, &c.Identity); err != nil {
+		var length, precision, scale, timePrecision sql.NullInt64
+		if err := rows.Scan(&c.Name, &kind, &length, &precision, &scale, &timePrecision, &c.Null, &c.Identity); err != nil {
 			return err
 		}
 		switch kind {
@@ -51,6 +51,9 @@ ORDER BY ordinal_position`, args, func(rows *sql.Rows) error {
 			c.Type = JSONB
 		default:
 			return fmt.Errorf("schema: tipo PostgreSQL %q em %s", kind, c.Name)
+		}
+		if (c.Type==DateTime||c.Type==DateTimeTZ)&&timePrecision.Valid {
+			c.TimePrecision=catalogTemporalPrecision("postgres",c.Type,int(timePrecision.Int64))
 		}
 		t.Columns = append(t.Columns, c)
 		return nil

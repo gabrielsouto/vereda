@@ -32,6 +32,16 @@ const (
 	JSONB      Type = "jsonb"
 )
 
+// TemporalPrecision specifies fractional second digits. Zero preserves the
+// existing dialect-specific default. WholeSeconds explicitly requests zero
+// fractional digits, including in PostgreSQL where the default is six.
+type TemporalPrecision int
+
+const (
+	DefaultTemporalPrecision TemporalPrecision = 0
+	WholeSeconds TemporalPrecision = -1
+)
+
 // Column descreve uma coluna. Identity gera a chave numérica do banco e exige
 // que a coluna seja a chave primária inteira da tabela.
 type Column struct {
@@ -40,6 +50,7 @@ type Column struct {
 	Length    int    `json:"length,omitempty"`
 	Precision int    `json:"precision,omitempty"`
 	Scale     int    `json:"scale,omitempty"`
+	TimePrecision TemporalPrecision `json:"time_precision,omitempty"`
 	Null      bool   `json:"null"`
 	Identity  bool   `json:"identity,omitempty"`
 }
@@ -124,6 +135,10 @@ func (c Column) validate() error {
 	case Integer, BigInteger, Text, Blob, Boolean, Date, DateTime, DateTimeTZ, UUID, JSON, JSONB:
 	default:
 		return fmt.Errorf("schema: %s: tipo desconhecido %q", c.Name, c.Type)
+	}
+	if c.TimePrecision!=DefaultTemporalPrecision &&
+		((c.Type!=DateTime&&c.Type!=DateTimeTZ)||c.TimePrecision<WholeSeconds||c.TimePrecision>7){
+		return fmt.Errorf("schema: %s: precisão temporal inválida",c.Name)
 	}
 	if c.Identity && (c.Null || (c.Type != Integer && c.Type != BigInteger)) {
 		return fmt.Errorf("schema: %s: Identity exige coluna inteira e não nula", c.Name)
@@ -274,9 +289,9 @@ func columnType(d migrate.Dialect, c Column) string {
 		return "DATE"
 	case DateTimeTZ:
 		if d == migrate.SQLServer {
-			return "DATETIMEOFFSET(7)"
+			return fmt.Sprintf("DATETIMEOFFSET(%d)",temporalDigits(d,c))
 		}
-		return "TIMESTAMP WITH TIME ZONE"
+		return timestampType(d,c)+" WITH TIME ZONE"
 	case UUID:
 		if d == migrate.SQLServer {
 			return "UNIQUEIDENTIFIER"
@@ -286,10 +301,13 @@ func columnType(d migrate.Dialect, c Column) string {
 		return strings.ToUpper(string(c.Type))
 	default: // DateTime
 		if d == migrate.PostgreSQL {
-			return "TIMESTAMP"
+			return timestampType(d,c)
 		}
 		if d == migrate.SQLServer {
-			return "DATETIME2(0)"
+			return fmt.Sprintf("DATETIME2(%d)",temporalDigits(d,c))
+		}
+		if d==migrate.MySQL && temporalDigits(d,c)!=0 {
+			return fmt.Sprintf("DATETIME(%d)",temporalDigits(d,c))
 		}
 		return "DATETIME"
 	}
