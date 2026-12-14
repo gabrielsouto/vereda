@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"html/template"
+	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -35,6 +36,10 @@ type RequestMetric struct {
 	TotalQueries int
 	SQLDuration time.Duration
 	Operations [telemetry.KindCount]OperationMetric
+	// Explicit developer diagnostics are kept only in memory, never on disk.
+	Deprecations map[string]int `json:"-"`
+	Variables map[string]Variable `json:"-"`
+	OmittedDiagnostics int `json:"-"`
 }
 
 type History struct {
@@ -86,6 +91,8 @@ func (h *History) Records() []RequestMetric {
 	result:=make([]RequestMetric,len(h.records))
 	for i,m:=range h.records {
 		m.Queries=slices.Clone(m.Queries)
+		m.Deprecations=maps.Clone(m.Deprecations)
+		m.Variables=maps.Clone(m.Variables)
 		result[len(result)-1-i]=m
 	}
 	return result
@@ -179,7 +186,10 @@ var panel=template.Must(template.New("debug").Parse(`<!doctype html><html lang="
 <h2>SQL</h2><p>Somente métricas; SQL e parâmetros não são armazenados.</p>
 <table><thead><tr><th>Conexão</th><th>Operação</th><th>Tempo</th><th>Falhou</th></tr></thead><tbody>
 {{range .Detail.Queries}}<tr><td>{{.Connection}}</td><td>{{.Operation}}</td><td>{{.Duration}}</td><td>{{.Failed}}</td></tr>{{end}}
-</tbody></table><h2>Operações</h2><p>Cache, e-mail, logs, sessões e renderização: somente métricas.</p><table><thead><tr><th>Operação</th><th>Total</th><th>Sem resultado</th><th>Falhas</th><th>Tempo acumulado</th></tr></thead><tbody>{{range .Operations}}<tr><td>{{.Name}}</td><td>{{.Count}}</td><td>{{.Misses}}</td><td>{{.Failures}}</td><td>{{.Duration}}</td></tr>{{end}}</tbody></table>{{else}}<h2>Histórico</h2><table><thead><tr><th>Request</th><th>Método</th><th>Status</th><th>Tempo</th><th>SQL</th></tr></thead><tbody>
+</tbody></table><h2>Operações</h2><p>Cache, e-mail, logs, sessões e renderização: somente métricas.</p><table><thead><tr><th>Operação</th><th>Total</th><th>Sem resultado</th><th>Falhas</th><th>Tempo acumulado</th></tr></thead><tbody>{{range .Operations}}<tr><td>{{.Name}}</td><td>{{.Count}}</td><td>{{.Misses}}</td><td>{{.Failures}}</td><td>{{.Duration}}</td></tr>{{end}}</tbody></table>
+<h2>Depreciações</h2><table><thead><tr><th>Código</th><th>Ocorrências</th></tr></thead><tbody>{{range $code,$count:=.Detail.Deprecations}}<tr><td>{{$code}}</td><td>{{$count}}</td></tr>{{else}}<tr><td colspan="2">Nenhuma depreciação declarada.</td></tr>{{end}}</tbody></table>
+<h2>Variáveis de diagnóstico</h2><p>Somente métricas numéricas e booleanas registradas explicitamente; não persistidas.</p><table><thead><tr><th>Nome</th><th>Valor</th></tr></thead><tbody>{{range $name,$value:=.Detail.Variables}}<tr><td>{{$name}}</td><td>{{$value}}</td></tr>{{else}}<tr><td colspan="2">Nenhuma variável registrada.</td></tr>{{end}}</tbody></table>
+<p>Diagnósticos omitidos pelo limite: {{.Detail.OmittedDiagnostics}}</p>{{else}}<h2>Histórico</h2><table><thead><tr><th>Request</th><th>Método</th><th>Status</th><th>Tempo</th><th>SQL</th></tr></thead><tbody>
 {{range .Records}}<tr><td><a href="/_vereda/debug/{{.ID}}">{{.ID}}</a></td><td>{{.Method}}</td><td>{{.Status}}</td><td>{{.Duration}}</td><td>{{.TotalQueries}}</td></tr>{{else}}<tr><td colspan="5">Nenhuma requisição registrada.</td></tr>{{end}}
 </tbody></table>{{end}}{{end}}</body></html>`))
 
