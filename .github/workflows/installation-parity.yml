@@ -5,6 +5,8 @@ on:
       - 'scripts/validar-modulo.py'
       - 'scripts/comparar-artigos.py'
       - 'scripts/auditar-paridade-instalacao.py'
+      - 'scripts/test_auditar_paridade.py'
+      - 'scripts/inventariar-cake-standard.py'
       - 'docs/evidencias-instalacao.json'
       - 'docs/paridade-instalacao-cakephp.md'
       - 'testdata/compatibility/**'
@@ -42,7 +44,9 @@ jobs:
           go-version-file: examples/cms/go.mod
           cache-dependency-path: go.sum
       - name: Audit installation evidence
-        run: python3 scripts/auditar-paridade-instalacao.py --output "$RUNNER_TEMP/evidence.json"
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_auditar_paridade.py'
+          python3 scripts/auditar-paridade-instalacao.py --output "$RUNNER_TEMP/evidence.json"
       - name: Install consumer and generator from versioned archive (no replace)
         run: python3 scripts/validar-modulo.py --revision HEAD
       - uses: shivammathur/setup-php@v2
@@ -64,7 +68,9 @@ jobs:
             fi
           done
       - name: Inventory reference and publish report
-        run: python3 scripts/inventariar-cake-standard.py "$RUNNER_TEMP/cake-dev" "$RUNNER_TEMP/cake-inventory.json" --producao "$RUNNER_TEMP/cake-prod"
+        run: |
+          python3 scripts/inventariar-cake-standard.py "$RUNNER_TEMP/cake-dev" "$RUNNER_TEMP/cake-inventory.json" --producao "$RUNNER_TEMP/cake-prod"
+          python3 scripts/auditar-paridade-instalacao.py --inventory "$RUNNER_TEMP/cake-inventory.json" --output "$RUNNER_TEMP/evidence.json"
       - name: Compare focused acceptance fixtures against locked PHP
         run: |
           (cd "$RUNNER_TEMP/cake-dev" && php "$GITHUB_WORKSPACE/reference/cake-standard/acceptance-fixture.php" "$RUNNER_TEMP/assets-fixture") > "$RUNNER_TEMP/acceptance.json"

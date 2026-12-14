@@ -161,14 +161,15 @@
       "capability": "direct-relationship-loaders",
       "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/ORM/Association",
       "paths": [
-        "orm/direct_associations.go"
+        "reference/cake-standard/association-fixture.php",
+        "examples/cms/migrations/association_acceptance_test.go"
       ],
       "command": "go -C examples/cms test ./migrations; go test ./orm",
-      "commit": "6582aa93c8f9e93e4d36ba92492c42982e01e87c",
-      "run": 49194782788,
-      "kind": "regressao-geral",
+      "commit": "6f8e9b32681e07efd2ccb67127d4286803767a75",
+      "run": 49196384818,
+      "kind": "comparacao",
       "status": "parcial",
-      "limitation": "Regressão geral aprovada, não evidência específica das novas variantes de associação."
+      "limitation": "Associações aninhadas, chaves e contagem de queries exercitadas; restantes variantes do IP-21 abertas."
     },
     {
       "item": "IP-22",
@@ -350,6 +351,21 @@
       "kind": "comparacao",
       "status": "verificado",
       "limitation": "Aceite dos efeitos e conteúdo; Go preserva destino webroot/plugins e recusa sobrescrever diretórios manuais; fallback testado em Go."
+    },
+    {
+      "item": "IP-12",
+      "capability": "http-client-acceptance",
+      "upstream": "https://github.com/cakephp/cakephp/tree/5.4.5/src/Http/Client",
+      "paths": [
+        "reference/cake-standard/http-client-fixture.php",
+        "httpclient/contract_test.go"
+      ],
+      "command": "VEREDA_CAKE_REFERENCE=/path/to/cake go test -v -count=1 ./httpclient",
+      "commit": "7ad5579f7f7321cbcec309f5d6930bbece643910",
+      "run": 49196574622,
+      "kind": "comparacao",
+      "status": "verificado",
+      "limitation": "Métodos e payloads comparados diretamente; proxy/TLS/streams/cancelamento via contratos nativos Go, sem reprodução dos adaptadores PHP."
     }
   ]
 }
