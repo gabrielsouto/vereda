@@ -191,11 +191,21 @@ func addForeignKey(table string, fk ForeignKey) operation {
 }
 
 func validateColumnDialect(d migrate.Dialect, c Column) error {
+	// Only INTEGER PRIMARY KEY aliases SQLite's signed 64-bit rowid.
+	if d == migrate.SQLite && c.Identity && c.Type != Integer {
+		return fmt.Errorf("schema: SQLite exige INTEGER na identidade de %s (rowid de 64 bits)", c.Name)
+	}
+	var unsupportedType bool
 	switch c.Type {
-	case DateTimeTZ, UUID, JSON, JSONB:
-		if d != migrate.PostgreSQL {
-			return fmt.Errorf("schema: %s: tipo %q indisponível em %s", c.Name, c.Type, d)
-		}
+	case DateTimeTZ, UUID:
+		unsupportedType = d != migrate.PostgreSQL && d != migrate.SQLServer
+	case JSON:
+		unsupportedType = d != migrate.PostgreSQL && d != migrate.MySQL
+	case JSONB:
+		unsupportedType = d != migrate.PostgreSQL
+	}
+	if unsupportedType {
+		return fmt.Errorf("schema: %s: tipo %q indisponível em %s", c.Name, c.Type, d)
 	}
 	return nil
 }

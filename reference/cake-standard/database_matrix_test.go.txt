@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"reflect"
@@ -46,6 +47,7 @@ func TestDatabaseMatrix(t *testing.T) {
 		ForeignKeys: []schema.ForeignKey{{Name: "fk_parent_" + suffix, Columns: []string{"parent_id"}, References: parent.Name,
 			ReferencedColumns: []string{"id"}, OnDelete: schema.Cascade, OnUpdate: schema.Cascade}}}
 	d := migrate.Dialect(driver)
+	testNativeTypes(t, conn.DB, d, suffix)
 	v1, err := schema.Migration(1, "matrix", d, schema.CreateTable(parent), schema.CreateTable(child))
 	if err != nil {
 		t.Fatal(err)
@@ -144,5 +146,51 @@ func TestDatabaseMatrix(t *testing.T) {
 	}
 	if _, err := schema.Inspect(ctx, conn.DB, d, child.Name); !errors.Is(err, schema.ErrTableNotFound) {
 		t.Fatalf("Down: %v", err)
+	}
+}
+
+func testNativeTypes(t *testing.T, db *sql.DB, d migrate.Dialect, suffix string) {
+	t.Helper()
+	ctx:=t.Context()
+	table:=schema.Table{Name:"native_"+suffix,Columns:[]schema.Column{schema.ID()},PrimaryKey:[]string{"id"}}
+	if d==migrate.MySQL {
+		table.Columns=append(table.Columns,schema.Column{Name:"payload",Type:schema.JSON,Null:true})
+	}else{
+		table.Columns=append(table.Columns,schema.Column{Name:"external_id",Type:schema.UUID,Null:true},schema.Column{Name:"event_time",Type:schema.DateTimeTZ,Null:true})
+	}
+	m,err:=schema.Migration(1,"native",d,schema.CreateTable(table))
+	if err!=nil {t.Fatal(err)}
+	for _,stmt:=range m.Up {
+		if _,err:=db.ExecContext(ctx,stmt);err!=nil {t.Fatal(err)}
+	}
+	t.Cleanup(func(){
+		ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second);defer cancel()
+		if _,err:=db.ExecContext(ctx,"DROP TABLE IF EXISTS "+table.Name);err!=nil {t.Error(err)}
+	})
+	got,err:=schema.Inspect(ctx,db,d,table.Name)
+	if err!=nil||!reflect.DeepEqual(got.Columns,table.Columns) {t.Fatalf("native schema: %+v (%v)",got,err)}
+	ops,err:=schema.DiffForDialect(d,[]schema.Table{got},[]schema.Table{table})
+	if err!=nil||len(ops)!=0 {t.Fatalf("unexpected native type diff: %d (%v)",len(ops),err)}
+	if d==migrate.MySQL {
+		const raw=`{"n":9007199254740993,"ok":true}`
+		if _,err:=db.ExecContext(ctx,"INSERT INTO "+table.Name+" (payload) VALUES (?), (NULL)",orm.JSONValue(raw));err!=nil {t.Fatal(err)}
+		var stored orm.JSONValue
+		if err:=db.QueryRowContext(ctx,"SELECT payload FROM "+table.Name+" WHERE id=1").Scan(&stored);err!=nil {t.Fatal(err)}
+		var v struct{N json.Number; OK bool}
+		if err:=json.Unmarshal(stored,&v);err!=nil||v.N.String()!="9007199254740993"||!v.OK {t.Fatal(string(stored),err)}
+		if err:=db.QueryRowContext(ctx,"SELECT payload FROM "+table.Name+" WHERE id=2").Scan(&stored);err!=nil||stored!=nil {t.Fatal(stored,err)}
+		if _,err:=db.ExecContext(ctx,"INSERT INTO "+table.Name+" (payload) VALUES (?)","invalid json");err==nil {t.Fatal("invalid JSON accepted")}
+	}else{
+		const id="12345678-1234-4234-8234-123456789abc"
+		wantTime:=time.Date(2026,12,13,10,20,30,123456700,time.FixedZone("fixture",-3*3600))
+		if _,err:=db.ExecContext(ctx,"INSERT INTO "+table.Name+" (external_id,event_time) VALUES (@p1,@p2),(NULL,NULL)",orm.UUID(id),wantTime);err!=nil {t.Fatal(err)}
+		var saved orm.UUID
+		var eventTime time.Time
+		if err:=db.QueryRowContext(ctx,"SELECT CONVERT(varchar(36),external_id),event_time FROM "+table.Name+" WHERE id=1").Scan(&saved,&eventTime);err!=nil||saved!=orm.UUID(id)||!eventTime.Equal(wantTime) {t.Fatal(saved,eventTime,err)}
+		_,offset:=eventTime.Zone()
+		if offset!=-3*3600 {t.Fatal(offset)}
+		var nullID sql.NullString
+		var nullTime sql.NullTime
+		if err:=db.QueryRowContext(ctx,"SELECT CONVERT(varchar(36),external_id),event_time FROM "+table.Name+" WHERE id=2").Scan(&nullID,&nullTime);err!=nil||nullID.Valid||nullTime.Valid {t.Fatal(nullID,nullTime,err)}
 	}
 }

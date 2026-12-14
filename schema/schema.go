@@ -273,8 +273,16 @@ func columnType(d migrate.Dialect, c Column) string {
 	case Date:
 		return "DATE"
 	case DateTimeTZ:
+		if d == migrate.SQLServer {
+			return "DATETIMEOFFSET(7)"
+		}
 		return "TIMESTAMP WITH TIME ZONE"
-	case UUID, JSON, JSONB:
+	case UUID:
+		if d == migrate.SQLServer {
+			return "UNIQUEIDENTIFIER"
+		}
+		return "UUID"
+	case JSON, JSONB:
 		return strings.ToUpper(string(c.Type))
 	default: // DateTime
 		if d == migrate.PostgreSQL {

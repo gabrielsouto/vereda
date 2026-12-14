@@ -123,10 +123,10 @@ func inspectSQLite(ctx context.Context, db Queryer, t *Table) error {
 		if err != nil {
 			return err
 		}
-		c.Null = notNull == 0 && pk == 0
+		c.Null = notNull == 0
 		if pk > 0 {
 			keys = append(keys, key{pk, name})
-			if c.Type == Integer {
+			if strings.EqualFold(strings.TrimSpace(declaredType), "INTEGER") {
 				integerKey = name
 			}
 		}
@@ -140,30 +140,37 @@ func inspectSQLite(ctx context.Context, db Queryer, t *Table) error {
 	for _, k := range keys {
 		t.PrimaryKey = append(t.PrimaryKey, k.name)
 	}
-	// INTEGER PRIMARY KEY é o alias do rowid: o banco gera o valor.
-	if len(keys) == 1 && integerKey != "" {
-		for i := range t.Columns {
-			t.Columns[i].Identity = t.Columns[i].Name == integerKey
-		}
-	}
 	type indexRow struct {
 		name   string
 		unique bool
 	}
 	var indexes []indexRow
+	separatePrimaryIndex := false
 	err = each(ctx, db, `SELECT name, "unique", origin FROM pragma_index_list(?)`, []any{t.Name}, func(rows *sql.Rows) error {
 		var name, origin string
 		var unique int
 		if err := rows.Scan(&name, &unique, &origin); err != nil {
 			return err
 		}
-		if origin != "pk" {
+		if origin == "pk" {
+			separatePrimaryIndex = true
+		} else {
 			indexes = append(indexes, indexRow{name, unique == 1})
 		}
 		return nil
 	})
 	if err != nil {
 		return err
+	}
+	// A single, exactly INTEGER primary key aliases rowid only if
+	// SQLite did not create a separate primary-key index.
+	if len(keys) == 1 && integerKey != "" && !separatePrimaryIndex {
+		for n := range t.Columns {
+			if t.Columns[n].Name == integerKey {
+				t.Columns[n].Identity = true
+				t.Columns[n].Null = false
+			}
+		}
 	}
 	for _, ix := range indexes {
 		index := Index{Name: ix.name, Unique: ix.unique}
@@ -269,6 +276,10 @@ WHERE c.object_id = OBJECT_ID(@p1, 'U') ORDER BY c.column_id`, object, func(rows
 			c.Type = Date
 		case "datetime2", "datetime", "smalldatetime":
 			c.Type = DateTime
+		case "datetimeoffset":
+			c.Type = DateTimeTZ
+		case "uniqueidentifier":
+			c.Type = UUID
 		default:
 			return fmt.Errorf("schema: tipo SQL Server %q em %s", typeName, name)
 		}
@@ -371,6 +382,8 @@ FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME =
 			c.Type = Date
 		case "datetime", "timestamp":
 			c.Type = DateTime
+		case "json":
+			c.Type = JSON
 		default:
 			return fmt.Errorf("schema: tipo MySQL %q em %s", dataType, column)
 		}
