@@ -558,3 +558,5 @@ As regressões usam tabelas/colunas reservadas e maiúsculas: SQLite inclui as q
 ### IP-37 · Bake com tipos específicos do dialeto
 
 `bake migration ... --dialect postgres|mysql|sqlserver|sqlite` permite declarar tipos exclusivos daquele banco, mantendo a exigência de portabilidade quando a opção é omitida. O código gerado recusa outro dialeto explicitamente. `datetime:3` e `datetimetz?:0` representam precisão fracionária três e zero (NULL permitido no segundo). Testes dos geradores cobrem validação, limites, portabilidade e guarda de dialeto. O workflow PostgreSQL gera e aplica uma migration com precisão e JSONB numa base isolada, consulta o catálogo e faz rollback. Execução pendente. A fixture Cake de quoting de Table usa `all()->toList()`; o `SelectQuery` da versão de referência não possui `toList()` diretamente.
+
+A comparação PostgreSQL amplia o CRUD citado para HasMany com nomes reservados e campos de ligação com maiúsculas, nas estratégias select e subquery, preservando a janela da primeira página. A fixture PHP usa `targetTable` e `bindingKey` explícitos. Execução pendente.

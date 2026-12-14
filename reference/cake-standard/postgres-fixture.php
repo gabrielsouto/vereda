@@ -104,9 +104,22 @@ try {
         $groups->find()->orderBy(['Group.id'=>'ASC'])->all()->toList());
     $groups->deleteOrFail($second);
     $remaining=$groups->find()->count();
+    $connection->execute('CREATE TABLE "OrderItems" (id integer PRIMARY KEY, "From" integer NOT NULL, "Select" varchar(40) NOT NULL)');
+    $connection->execute('INSERT INTO "Group" ( "Select" ) VALUES (\'another\')');
+    $connection->execute('INSERT INTO "OrderItems" VALUES (1,1,\'one\'),(2,1,\'two\'),(3,3,\'three\')');
+    $items = new Table(['alias'=>'OrderItems','table'=>'OrderItems','connection'=>$connection]);
+    $items->setPrimaryKey('id');
+    $assoc=$groups->hasMany('OrderItems',['targetTable'=>$items,'foreignKey'=>'From','bindingKey'=>'id','propertyName'=>'items','sort'=>['OrderItems.id'=>'ASC']]);
+    $quotedAssoc=[];
+    foreach(['select','subquery'] as $strategy){
+        $assoc->setStrategy($strategy);
+        $entities=$groups->find()->contain(['OrderItems'])->orderBy(['Group.id'=>'ASC'])->limit(1)->all()->toList();
+        $quotedAssoc[$strategy]=array_map(fn($entity)=>[(int)$entity->id,array_map(fn($item)=>$item->get('Select'),$entity->items)],$entities);
+    }
     $connection->getDriver()->disableAutoQuoting();
     echo json_encode([
         'quotedTable'=>['rows'=>$quotedTable,'remaining'=>$remaining],
+        'quotedAssoc'=>$quotedAssoc,
         'quoted'=>array_map(fn(array $r): int => (int)$r['Result'], $quoted),
         'advanced' => $advancedRows,
         'tuples' => array_map(fn(array $r): int => (int)$r['id'], $tuples),
