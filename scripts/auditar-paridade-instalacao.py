@@ -34,7 +34,7 @@ def inventory_keys(inventory):
             add(f"command:{mode}:{name}", entry["item"])
             # A ajuda completa permanece no inventário; cada opção longa
             # declarada nela também exige evidência individual.
-            for option in sorted(set(re.findall(r"(?m)^\\s*(?:-[a-zA-Z0-9],?\\s+)?(--[a-zA-Z0-9][a-zA-Z0-9_-]*)", entry["ajuda"]))):
+            for option in sorted(set(re.findall(r"(?m)^\s*(?:-[a-zA-Z0-9],?\s+)?(--[a-zA-Z0-9][a-zA-Z0-9_-]*)", entry["ajuda"]))):
                 add(f"option:{mode}:{name}:{option}", entry["item"])
     for file, entry in inventory["api"].items():
         for symbol in entry["simbolos"]:
