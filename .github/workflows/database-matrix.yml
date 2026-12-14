@@ -44,11 +44,6 @@ jobs:
           MSSQL_SA_PASSWORD: VeredaFixture2026!
         ports:
           - 1433:1433
-        options: >-
-          --health-cmd '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "VeredaFixture2026!" -C -b -Q "SELECT 1"'
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 20
     env:
       VEREDA_MATRIX_DRIVER: ${{ matrix.driver }}
     steps:
@@ -65,6 +60,18 @@ jobs:
         env:
           CONTAINER: ${{ job.services.sqlserver.id }}
         run: |
+          ready=false
+          for attempt in $(seq 1 30); do
+            if docker exec -e SQLCMDPASSWORD='VeredaFixture2026!' "$CONTAINER" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -l 3 -Q 'SELECT 1'; then
+              ready=true
+              break
+            fi
+            sleep 5
+          done
+          if [ "$ready" != true ]; then
+            docker logs "$CONTAINER"
+            exit 1
+          fi
           docker exec -e SQLCMDPASSWORD='VeredaFixture2026!' "$CONTAINER" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q 'CREATE DATABASE vereda_fixture'
           echo 'VEREDA_MATRIX_DSN=sqlserver://sa:VeredaFixture2026%21@127.0.0.1:1433?database=vereda_fixture&encrypt=disable' >> "$GITHUB_ENV"
       - name: Generate application and test real database
