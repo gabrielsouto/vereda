@@ -184,3 +184,79 @@ func TestRebuildSQLiteChecksForeignKeysWhenDisabled(t *testing.T) {
 		t.Fatalf("registro perdido: %d (%v)", count, err)
 	}
 }
+
+func TestRebuildSQLiteFromDialectDiff(t *testing.T) {
+	ctx, db := t.Context(), openSQLite(t)
+	parent, before, after := shelves(), volumes(), volumes()
+	after.Columns[2].Length = 200
+	after.Columns[2].Null = true
+	after.ForeignKeys[0].OnUpdate = schema.Cascade
+	v1, err := schema.Migration(1, "initial", migrate.SQLite, schema.CreateTable(parent), schema.CreateTable(before))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops, err := schema.DiffForDialect(migrate.SQLite, []schema.Table{parent, before}, []schema.Table{parent, after})
+	if err != nil || len(ops) != 1 {
+		t.Fatalf("diff: %d operações (%v)", len(ops), err)
+	}
+	v2, err := schema.Migration(2, "diff", migrate.SQLite, ops...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := migrate.Runner{DB: db, Dialect: migrate.SQLite, Migrations: []migrate.Migration{v1, v2}}
+	if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys = ON"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Change(ctx, migrate.ChangeOptions{Target: 1}); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		"INSERT INTO shelves (id, code) VALUES (1, 'A')",
+		"INSERT INTO volumes (id, shelf_id, title, available, copies) VALUES (7, 1, 'Book', 1, 2)",
+	} {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE shelves SET id=2 WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	var id int
+	if err := db.QueryRowContext(ctx, "SELECT shelf_id FROM volumes WHERE id=7").Scan(&id); err != nil || id != 2 {
+		t.Fatalf("FK: %d (%v)", id, err)
+	}
+	if err := r.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT shelf_id FROM volumes WHERE id=7").Scan(&id); err != nil || id != 2 {
+		t.Fatalf("rollback: %d (%v)", id, err)
+	}
+}
+
+func TestRebuildSQLiteRejectsUnmodeledCheck(t *testing.T) {
+	ctx, db := t.Context(), openSQLite(t)
+	before, after := shelves(), shelves()
+	after.Columns[1].Length = 40
+	v1, err := schema.Migration(1, "initial", migrate.SQLite, schema.CreateTable(before))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1.Up[0] = strings.TrimSuffix(v1.Up[0], ")") + ", CHECK (length(code) > 0))"
+	v2, err := schema.Migration(2, "rebuild", migrate.SQLite, schema.RebuildSQLiteTable(before, after))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := migrate.Runner{DB: db, Dialect: migrate.SQLite, Migrations: []migrate.Migration{v1, v2}}
+	if err := r.Change(ctx, migrate.ChangeOptions{Target: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Apply(ctx); err == nil {
+		t.Fatal("CHECK não modelado deveria impedir recriação")
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO shelves(code) VALUES ('')"); err == nil {
+		t.Fatal("CHECK original perdido")
+	}
+}

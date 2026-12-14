@@ -41,6 +41,21 @@ func Snapshot(ctx context.Context, db Queryer, d migrate.Dialect, names ...strin
 // precisam ser declaradas com RenameTable ou RenameColumn, pois dois schemas
 // não indicam se uma remoção e uma adição são a mesma estrutura renomeada.
 func Diff(before, after []Table) ([]Operation, error) {
+	return diffForDialect("", before, after)
+}
+
+// DiffForDialect planeja mudanças considerando as limitações do banco.
+// No SQLite, alterações de tipo, nulabilidade e chaves estrangeiras exigem
+// recriação explícita da tabela. Separe criação/remoção de outras tabelas
+// das recriações e forneça as definições completas de origem e destino.
+func DiffForDialect(d migrate.Dialect, before, after []Table) ([]Operation, error) {
+	if err := supported(d); err != nil {
+		return nil, err
+	}
+	return diffForDialect(d, before, after)
+}
+
+func diffForDialect(d migrate.Dialect, before, after []Table) ([]Operation, error) {
 	oldTables, err := tableMap(before)
 	if err != nil {
 		return nil, err
@@ -67,6 +82,29 @@ func Diff(before, after []Table) ([]Operation, error) {
 		newTable := newTables[name]
 		if !slices.Equal(oldTable.PrimaryKey, newTable.PrimaryKey) {
 			return nil, fmt.Errorf("schema: Diff não altera a chave primária de %s", name)
+		}
+		if d == migrate.SQLite && sqliteNeedsRebuild(oldTable, newTable) {
+			if len(created) != 0 || len(removed) != 0 {
+				return nil, fmt.Errorf("schema: separe a recriação SQLite de %s da criação/remoção de outras tabelas", name)
+			}
+			for _, tables := range []map[string]Table{oldTables, newTables} {
+				for _, table := range tables {
+					for _, fk := range table.ForeignKeys {
+						if fk.References == name {
+							return nil, fmt.Errorf("schema: recriação SQLite de %s tem referência de %s", name, table.Name)
+						}
+					}
+				}
+			}
+			op := RebuildSQLiteTable(oldTable, newTable)
+			if _, err := op.up(d); err != nil {
+				return nil, err
+			}
+			if _, err := op.down(d); err != nil {
+				return nil, err
+			}
+			columns = append(columns, op)
+			continue
 		}
 		keys := changed(oldTable.ForeignKeys, newTable.ForeignKeys, func(key ForeignKey) string { return key.Name })
 		for _, key := range keys {
@@ -100,6 +138,24 @@ func Diff(before, after []Table) ([]Operation, error) {
 		ops = append(ops, CreateTable(table))
 	}
 	return append(ops, addKeys...), nil
+}
+
+func sqliteNeedsRebuild(before, after Table) bool {
+	keyName := func(key ForeignKey) string { return key.Name }
+	if len(changed(before.ForeignKeys, after.ForeignKeys, keyName)) > 0 ||
+		len(changed(after.ForeignKeys, before.ForeignKeys, keyName)) > 0 {
+		return true
+	}
+	old := make(map[string]Column, len(before.Columns))
+	for _, c := range before.Columns {
+		old[c.Name] = c
+	}
+	for _, c := range after.Columns {
+		if previous, ok := old[c.Name]; ok && previous != c {
+			return true
+		}
+	}
+	return false
 }
 
 func tableMap(tables []Table) (map[string]Table, error) {

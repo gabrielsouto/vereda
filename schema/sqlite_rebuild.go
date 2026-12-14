@@ -48,7 +48,8 @@ func rebuildSQLite(d migrate.Dialect, before, after Table) ([]string, error) {
 	if d != migrate.SQLite {
 		return nil, fmt.Errorf("schema: recriação disponível somente no SQLite")
 	}
-	if _, err := createTable(before).up(d); err != nil {
+	original, err := createTable(before).up(d)
+	if err != nil {
 		return nil, err
 	}
 	ddl, err := createTable(after).up(d)
@@ -78,7 +79,19 @@ func rebuildSQLite(d migrate.Dialect, before, after Table) ([]string, error) {
 	}
 	columnInfo := "pragma_table_xinfo(" + literal + ", 'main')"
 	indexInfo := "pragma_index_list(" + literal + ", 'main')"
+	// Recuse DDL que o modelo não representa (CHECK, COLLATE, AUTOINCREMENT,
+	// índices de expressão etc.), mesmo quando os catálogos básicos coincidem.
+	// A igualdade é deliberadamente conservadora: o DDL de origem deve
+	// corresponder ao emitido por CreateTable.
+	mismatch := "(SELECT COUNT(*) FROM main.sqlite_schema WHERE type = 'table' AND name = " +
+		literal + " AND sql = " + sqliteLiteral(original[0]) + ") <> 1"
+	for i, ix := range before.Indexes {
+		mismatch += " OR (SELECT COUNT(*) FROM main.sqlite_schema WHERE type = 'index' AND name = " +
+			sqliteLiteral(ix.Name) + " AND tbl_name = " + literal + " AND sql = " + sqliteLiteral(original[i+1]) + ") <> 1"
+	}
 	guardSQL := "INSERT INTO temp." + guard + " SELECT CASE WHEN " +
+		mismatch + " OR " +
+		"EXISTS (SELECT 1 FROM temp.sqlite_schema WHERE type IN ('table', 'view') AND lower(name) = " + literal + ") OR " +
 		"EXISTS (SELECT 1 FROM main.sqlite_schema AS s JOIN pragma_foreign_key_list(s.name, 'main') AS f " +
 		"WHERE s.type = 'table' AND lower(f.[table]) = " + literal + ") OR " +
 		"EXISTS (SELECT 1 FROM main.sqlite_schema WHERE type = 'trigger' AND lower(tbl_name) = " + literal + ") OR " +
@@ -100,11 +113,19 @@ func rebuildSQLite(d migrate.Dialect, before, after Table) ([]string, error) {
 		"DROP TABLE main." + table,
 		"ALTER TABLE main." + temp + " RENAME TO " + table,
 	}
-	statements = append(statements, ddl[1:]...)
+	for _, stmt := range ddl[1:] {
+		// Qualificar o índice força sua criação no schema main.
+		stmt = strings.Replace(stmt, "INDEX ", "INDEX main.", 1)
+		statements = append(statements, stmt)
+	}
 	// Verifique inclusive quando a conexão não aplica foreign_keys.
 	statements = append(statements,
 		"INSERT INTO temp."+guard+" SELECT CASE WHEN EXISTS (SELECT 1 FROM pragma_foreign_key_check("+literal+", 'main')) THEN NULL ELSE 1 END",
 		"DROP TABLE temp."+guard,
 	)
 	return statements, nil
+}
+
+func sqliteLiteral(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
 }
