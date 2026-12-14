@@ -65,7 +65,7 @@ func TestAssociationAcceptance(t *testing.T){
  values,err:=sources.Find().OrderByID().Contain(optional).All(ctx)
  if err!=nil||calls!=3||len(values)!=3||values[0].Author==nil||values[0].Author.Profile==nil||values[1].Author!=nil||values[2].Author!=nil{t.Fatal(values,calls,err)}
 
- if err=tags.AppendLinks(ctx,db,1,3,3);err!=nil{t.Fatal(err)}
+ if err=tags.AppendLinks(ctx,db,1,[]int64{3,3});err!=nil{t.Fatal(err)}
  if err=tags.Unlink(ctx,db,1,1);err!=nil{t.Fatal(err)}
  if err=tags.Link(ctx,db,1,[]int64{2,2});err!=nil{t.Fatal(err)}
  // Force a junction constraint failure and verify the previous link survives.
