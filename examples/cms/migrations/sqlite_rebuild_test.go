@@ -111,6 +111,13 @@ func TestRebuildSQLiteRejectsUnsafeDependencies(t *testing.T) {
 		{"unknown index", []string{
 			"CREATE INDEX extra_shelves ON shelves(code)",
 		}},
+		{"extra column", []string{
+			"ALTER TABLE shelves ADD COLUMN extra TEXT",
+			"UPDATE shelves SET extra = 'preserve'",
+		}},
+		{"temporary trigger", []string{
+			"CREATE TEMP TRIGGER temp_audit AFTER UPDATE ON main.shelves BEGIN SELECT 1; END",
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, db := t.Context(), openSQLite(t)
@@ -124,6 +131,10 @@ func TestRebuildSQLiteRejectsUnsafeDependencies(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, err := db.ExecContext(ctx, "INSERT INTO shelves (id, code) VALUES (1,'A')"); err != nil {
+				t.Fatal(err)
+			}
+			// O bloqueio usa NOT NULL, inclusive com CHECK desabilitado.
+			if _, err := db.ExecContext(ctx, "PRAGMA ignore_check_constraints = ON"); err != nil {
 				t.Fatal(err)
 			}
 			for _, stmt := range tc.sql {
@@ -144,5 +155,32 @@ func TestRebuildSQLiteRejectsUnsafeDependencies(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRebuildSQLiteChecksForeignKeysWhenDisabled(t *testing.T) {
+	ctx, db := t.Context(), openSQLite(t)
+	before, after := volumes(), volumes()
+	before.ForeignKeys = nil
+	r := migrate.Runner{DB: db, Dialect: migrate.SQLite, Migrations: rebuildVersions(t, before, after, schema.CreateTable(shelves()))}
+	if _, err := db.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Change(ctx, migrate.ChangeOptions{Target: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO volumes (shelf_id, title, available, copies) VALUES (99, 'Orphan', 1, 1)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Apply(ctx); err == nil || !strings.Contains(err.Error(), "vereda_rebuild_safe") {
+		t.Fatalf("chave inválida deveria abortar a recriação: %v", err)
+	}
+	got, err := schema.Inspect(ctx, db, migrate.SQLite, "volumes")
+	if err != nil || len(got.ForeignKeys) != 0 {
+		t.Fatalf("a definição original deveria permanecer: %+v (%v)", got, err)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM volumes").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("registro perdido: %d (%v)", count, err)
 	}
 }

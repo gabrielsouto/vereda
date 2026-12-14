@@ -71,27 +71,40 @@ func rebuildSQLite(d migrate.Dialect, before, after Table) ([]string, error) {
 	if len(knownIndexes) > 0 {
 		unknownIndex += " AND name NOT IN (" + strings.Join(knownIndexes, ", ") + ")"
 	}
+	var names, columnLiterals []string
+	for _, c := range before.Columns {
+		names = append(names, c.Name)
+		columnLiterals = append(columnLiterals, "'"+c.Name+"'")
+	}
+	columnInfo := "pragma_table_xinfo(" + literal + ", 'main')"
+	indexInfo := "pragma_index_list(" + literal + ", 'main')"
 	guardSQL := "INSERT INTO temp." + guard + " SELECT CASE WHEN " +
 		"EXISTS (SELECT 1 FROM main.sqlite_schema AS s JOIN pragma_foreign_key_list(s.name, 'main') AS f " +
 		"WHERE s.type = 'table' AND lower(f.[table]) = " + literal + ") OR " +
 		"EXISTS (SELECT 1 FROM main.sqlite_schema WHERE type = 'trigger' AND lower(tbl_name) = " + literal + ") OR " +
-		"EXISTS (SELECT 1 FROM pragma_index_list(" + literal + ", 'main') WHERE " + unknownIndex + ") " +
-		"THEN 0 ELSE 1 END"
-	var names []string
-	for _, c := range before.Columns {
-		names = append(names, c.Name)
-	}
+		"EXISTS (SELECT 1 FROM temp.sqlite_schema WHERE type = 'trigger' AND lower(tbl_name) = " + literal + ") OR " +
+		"EXISTS (SELECT 1 FROM " + indexInfo + " WHERE (" + unknownIndex + ") OR partial <> 0 OR origin = 'u') OR " +
+		"(SELECT COUNT(*) FROM " + indexInfo + " WHERE origin <> 'pk') <> " + fmt.Sprint(len(before.Indexes)) + " OR " +
+		"EXISTS (SELECT 1 FROM " + columnInfo + " WHERE hidden <> 0 OR dflt_value IS NOT NULL OR name NOT IN (" + strings.Join(columnLiterals, ", ") + ")) OR " +
+		"(SELECT COUNT(*) FROM " + columnInfo + ") <> " + fmt.Sprint(len(before.Columns)) + " OR " +
+		"EXISTS (SELECT 1 FROM pragma_table_list(" + literal + ") WHERE [schema] = 'main' AND (type <> 'table' OR wr <> 0 OR strict <> 0)) " +
+		"THEN NULL ELSE 1 END"
 	columns := quoteAll(d, names)
 	// Preserve o nome das constraints e só troque o nome no CREATE TABLE.
 	create := strings.Replace(ddl[0], "CREATE TABLE "+table, "CREATE TABLE main."+temp, 1)
 	statements := []string{
-		"CREATE TEMP TABLE " + guard + " (safe INTEGER CONSTRAINT vereda_rebuild_safe CHECK (safe = 1))",
+		"CREATE TEMP TABLE " + guard + " (vereda_rebuild_safe INTEGER NOT NULL)",
 		guardSQL,
-		"DROP TABLE temp." + guard,
 		create,
 		"INSERT INTO main." + temp + " (" + columns + ") SELECT " + columns + " FROM main." + table,
 		"DROP TABLE main." + table,
 		"ALTER TABLE main." + temp + " RENAME TO " + table,
 	}
-	return append(statements, ddl[1:]...), nil
+	statements = append(statements, ddl[1:]...)
+	// Verifique inclusive quando a conexão não aplica foreign_keys.
+	statements = append(statements,
+		"INSERT INTO temp."+guard+" SELECT CASE WHEN EXISTS (SELECT 1 FROM pragma_foreign_key_check("+literal+", 'main')) THEN NULL ELSE 1 END",
+		"DROP TABLE temp."+guard,
+	)
+	return statements, nil
 }
